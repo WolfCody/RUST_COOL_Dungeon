@@ -284,8 +284,38 @@ public final class WolfJniTest {
         check(nativeStepV2(session, 0f, 0f, 0f, 0f, 0f, 0f,
                 false, false, false, false, true, 0, 5, 1f,
                 modifiers, state, model, out) >= 0);
+        check(state[ACTIVE_WEAPON] == BERSERK && model[0] != 123f);
+        check(state[MAGAZINE] == 0 && state[RESERVE_AMMO] == 0 && state[EXTRA_AUDIO_FLAGS] == 128);
+        revision = state[WEAPON_GEOMETRY_REVISION];
+        rest = model.clone();
+        model[0] = 123f;
+        int bladeEvents = 0;
+        for (int frame = 0; frame < 216; frame++) {
+            check(nativeStepV2(session, 1f / 60f, 0f, 0f, 0f, 0f, 0f,
+                    false, frame == 0, frame == 90, false, false, 0, 5, 1f,
+                    modifiers, state, model, out) >= 0);
+            check(state[WEAPON_GEOMETRY_REVISION] == revision && model[0] == 123f);
+            check(state[MAGAZINE] == 0 && state[RESERVE_AMMO] == 0 && state[RELOADING] == 0);
+            check(state[SHOT_TRACER_DATA_START + 6] == 0 && state[MUZZLE_FLASH] == 0);
+            if (frame == 41 || frame == 149) {
+                check(state[PARRY_STATUS] == (frame == 41 ? BLADE_SWEEP : BLADE_HEAVY));
+                check(Math.abs(state[BLADE_PROGRESS] - 0.5f) < 0.001f);
+            }
+            if (frame == 84 || frame == 210) {
+                check(state[PARRY_STATUS] == 0 && state[BLADE_PROGRESS] == 0);
+            }
+            if (frame == 33 || frame == 135) {
+                check(Math.abs(model[tail + 3] - rest[tail + 3]) > 0.01f);
+            }
+            bladeEvents |= (int)state[EXTRA_AUDIO_FLAGS];
+        }
+        // The sweep catches the approaching arena enemy; the heavy lands on the floor.
+        check(bladeEvents == ((1 << 9) | (1 << 10) | (1 << 13) | (1 << 14)));
+        check(nativeStepV2(session, 0f, 0f, 0f, 0f, 0f, 0f,
+                false, false, false, false, true, 0, 5, 1f,
+                modifiers, state, model, out) >= 0);
         check(state[ACTIVE_WEAPON] == 0 && model[0] != 123f);
-        System.out.println("Jack JNI: six slots, animated palette, ten distinct contacts, three fresh cues OK");
+        System.out.println("Seven JNI slots, Jack contacts, Berserk skin, sweep and heavy cues OK");
     }
 
     private static void fractureRoundTrip() {

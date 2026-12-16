@@ -6,7 +6,9 @@
 //! arms, flat shading, face culling and per-vertex perspective depth. Android uploads
 //! the model-space mesh to a dedicated depth-tested GLES foreground pass.
 
+mod berserk;
 mod jack_the_ripper;
+pub use berserk::update_berserk_palette;
 
 use std::sync::OnceLock;
 
@@ -139,21 +141,28 @@ pub enum ViewmodelKind {
     DesertEagle = 3,
     Mk14 = 4,
     JackTheRipper = 5,
+    Berserk = 6,
 }
 
 impl ViewmodelKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Ak102,
         Self::Saiga12,
         Self::Makarov,
         Self::DesertEagle,
         Self::Mk14,
         Self::JackTheRipper,
+        Self::Berserk,
     ];
+
+    pub const fn skinned(self) -> bool {
+        matches!(self, Self::JackTheRipper | Self::Berserk)
+    }
 
     fn triangle_count(self) -> Result<usize, ViewmodelError> {
         match self {
             Self::JackTheRipper => Ok(jack_the_ripper::TRIANGLES),
+            Self::Berserk => Ok(berserk::TRIANGLES),
             _ => Ok(selected_mesh(self)?.triangles.len()),
         }
     }
@@ -189,7 +198,9 @@ fn saiga12_mesh() -> Result<&'static ViewmodelMesh, ViewmodelError> {
 fn selected_mesh(kind: ViewmodelKind) -> Result<&'static ViewmodelMesh, ViewmodelError> {
     let (cache, obj, mtl) = match kind {
         // The skinned model uses its own packed vertices, not an OBJ.
-        ViewmodelKind::JackTheRipper => return Err(ViewmodelError::InvalidObjAsset),
+        ViewmodelKind::JackTheRipper | ViewmodelKind::Berserk => {
+            return Err(ViewmodelError::InvalidObjAsset)
+        }
         ViewmodelKind::Ak102 => return ak47_mesh(),
         ViewmodelKind::Saiga12 => return saiga12_mesh(),
         ViewmodelKind::Makarov => (
@@ -2651,6 +2662,7 @@ pub fn render_selected_viewmodel_gpu(
 ) -> Result<usize, ViewmodelError> {
     match kind {
         ViewmodelKind::JackTheRipper => jack_the_ripper::render(pose, output),
+        ViewmodelKind::Berserk => berserk::render(output),
         _ => render_mesh_viewmodel_gpu(selected_mesh(kind)?, pose, output),
     }
 }
@@ -2834,6 +2846,7 @@ pub fn bodycam_viewmodel_transform_for(
 ) -> Result<BodycamViewmodelTransform, ViewmodelError> {
     let active_saiga12 = kind == ViewmodelKind::Saiga12;
     let jack = kind == ViewmodelKind::JackTheRipper;
+    let blade = kind == ViewmodelKind::Berserk;
     let load = if jack && pose.shot_elapsed.is_none() {
         (pose.reload_progress.clamp(0.0, 1.0) * std::f32::consts::PI).sin()
     } else {
@@ -2873,7 +2886,7 @@ pub fn bodycam_viewmodel_transform_for(
 
     // The GLB already contains recoil. Applying the legacy kick again
     // would lift the wolf head into the centre of the screen.
-    let recoil = if jack {
+    let recoil = if kind.skinned() {
         0.0
     } else {
         pose.recoil.clamp(0.0, 1.0)
@@ -2885,6 +2898,7 @@ pub fn bodycam_viewmodel_transform_for(
         ViewmodelKind::Makarov | ViewmodelKind::DesertEagle => 0.78,
         ViewmodelKind::Mk14 => 0.62,
         ViewmodelKind::JackTheRipper => 1.84,
+        ViewmodelKind::Berserk => 1.35,
         ViewmodelKind::Ak102 => 0.78,
     };
 
@@ -2894,7 +2908,9 @@ pub fn bodycam_viewmodel_transform_for(
                 camera_position,
                 scale3(
                     forward,
-                    if jack {
+                    if blade {
+                        0.24
+                    } else if jack {
                         0.76
                     } else if active_saiga12 {
                         1.20
@@ -2905,15 +2921,22 @@ pub fn bodycam_viewmodel_transform_for(
             ),
             scale3(
                 right,
-                (if jack { 0.38 } else { 0.27 })
-                    + bob_x
+                (if blade {
+                    0.265
+                } else if jack {
+                    0.38
+                } else {
+                    0.27
+                }) + bob_x
                     + pose.camera_yaw_sway * 0.10
                     + lag.lateral,
             ),
         ),
         scale3(
             up,
-            (if jack {
+            (if blade {
+                -0.10
+            } else if jack {
                 -0.37 - 0.055 * load
             } else if active_saiga12 {
                 -0.20
@@ -2989,7 +3012,9 @@ pub fn bodycam_viewmodel_transform_for(
         1.0,
     ];
 
-    let socket = if jack {
+    let socket = if blade {
+        [0.; 3]
+    } else if jack {
         jack_the_ripper::socket(pose)
     } else {
         selected_mesh(kind)?.muzzle_socket
@@ -3002,7 +3027,9 @@ pub fn bodycam_viewmodel_transform_for(
         ),
         scale3(axis_z, local_muzzle.z),
     );
-    let flashlight_position = if jack {
+    let flashlight_position = if blade {
+        camera_position
+    } else if jack {
         muzzle_position
     } else {
         add3(

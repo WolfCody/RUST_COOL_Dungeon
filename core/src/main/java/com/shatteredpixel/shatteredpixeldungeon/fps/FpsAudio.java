@@ -231,7 +231,7 @@ public final class FpsAudio implements AutoCloseable {
         }
         // The legacy flags are a float snapshot; only combine the extra bits
         // here, after conversion to an integer for the existing audio JNI call.
-        int playableFlags = (flags & PLAYABLE_EVENT_FLAGS) | ((extraAudioFlags & 127) << 24);
+        long playableFlags = (flags & PLAYABLE_EVENT_FLAGS) | ((long)extraAudioFlags << 24);
         if (playableFlags == 0) {
             // Existing spatial tails follow the listener even without new sounds.
             bridge.updateNativeAudioListenerPose(playerX, playerY, playerYaw);

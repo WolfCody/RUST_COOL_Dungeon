@@ -11,6 +11,11 @@ utils=core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/utils
     echo 'package com.shatteredpixel.shatteredpixeldungeon.utils;'
     echo 'final class RustFpsBridge {'
     sed -n '/public static final int ENEMY_COUNT =/,/public static final int STATE_FLOATS =/p
+            /public static final int MAGAZINE =/p
+            /public static final int RESERVE_AMMO =/p
+            /public static final int RELOADING =/p
+            /public static final int RELOAD_PROGRESS =/,/public static final int BLADE_HEAVY =/p
+            /public static final int MUZZLE_FLASH =/p
             /public static final int GPU_VERTEX_STRIDE =/p
             /public static final int GPU_VIEWMODEL_METADATA_FLOATS =/p
             /private static native long nativeCreateV2(/,/float\[\] profile);/p

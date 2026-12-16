@@ -21,6 +21,46 @@ final class FpsHudLayout {
     static final Rect RELOAD = new Rect(0.714f, 0.748f, 0.136f, 0.101f);
     static final Rect FIRE = new Rect(0.865f, 0.638f, 0.111f, 0.211f);
     static final Rect QUICK_SLOTS = new Rect(0.252f, 0.875f, 0.496f, 0.100f);
+
+    /** One immutable map per on-foot layout. Drawing and touch use the same instances. */
+    static final class Controls {
+        final Rect status, pack, exit, leanLeft, leanRight, swap, light, jump;
+        final Rect grenade, reset, interact, parry, primary, secondary, feedback;
+        final boolean blade;
+
+        private Controls(boolean blade) {
+            this.blade = blade;
+            // On a phone the two index fingers rest on the outside pads.
+            // The heavy strike is one short move inwards from the sweep.
+            parry = blade ? new Rect(.032f, .046f, .124f, .198f) : PARRY;
+            primary = blade ? new Rect(.844f, .046f, .124f, .198f) : FIRE;
+            secondary = blade ? new Rect(.718f, .046f, .112f, .198f) : RELOAD;
+            status = blade ? new Rect(.170f, .046f, .136f, .198f) : STATUS;
+            feedback = blade ? new Rect(.316f, .175f, .388f, .085f)
+                    : new Rect(.25f, .175f, .50f, .085f);
+
+            // Menu and equipment flank the unchanged quick slots. Keep the
+            // exit away from the attack pads, even with the backpack open.
+            exit = blade ? new Rect(.024f, .875f, .098f, .100f) : EXIT;
+            pack = blade ? new Rect(.134f, .875f, .106f, .100f) : PACK;
+            swap = blade ? new Rect(.760f, .875f, .106f, .100f) : SWITCH;
+            light = blade ? new Rect(.878f, .875f, .098f, .100f) : LIGHT;
+            leanLeft = blade ? new Rect(.026f, .520f, .104f, .108f) : LEAN_LEFT;
+            leanRight = blade ? new Rect(.143f, .520f, .104f, .108f) : LEAN_RIGHT;
+            jump = blade ? new Rect(.860f, .705f, .116f, .145f) : JUMP;
+            interact = blade ? new Rect(.842f, .575f, .134f, .110f) : INTERACT;
+            grenade = blade ? new Rect(.865f, .322f, .111f, .107f) : THROW;
+            reset = blade ? new Rect(.742f, .322f, .111f, .107f) : RESET_SHOP;
+        }
+    }
+
+    private static final Controls STANDARD = new Controls(false);
+    private static final Controls BERSERK = new Controls(true);
+
+    static Controls onFoot(boolean blade) {
+        return blade ? BERSERK : STANDARD;
+    }
+
     static final Rect DEATH = new Rect(0.315f, 0.365f, 0.370f, 0.283f);
     static final Rect DEATH_EXIT = new Rect(0.373f, 0.505f, 0.254f, 0.110f);
     static final Rect RADIO = new Rect(0.242f, 0.170f, 0.516f, 0.662f);

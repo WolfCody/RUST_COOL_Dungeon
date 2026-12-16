@@ -6,6 +6,24 @@ use std::f32::consts::TAU;
 /// insert events from the legacy recordings. Java packs this at bit 30.
 pub const JACK_AUDIO: u32 = 1 << 6;
 
+/// Independent bits in the second, exactly representable f32 event word.
+/// The JNI audio adapter joins both words only after conversion to integers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum BladeSound {
+    Draw = 1 << 7,
+    Raise = 1 << 8,
+    Sweep = 1 << 9,
+    Heavy = 1 << 10,
+    Fast = 1 << 11,
+    Clang = 1 << 12,
+    Hit = 1 << 13,
+    Slam = 1 << 14,
+}
+
+/// Suppress only the procedural guard/counter cues for the animated sword.
+pub const BLADE_COUNTER: u32 = 1 << 15;
+
 pub const SAMPLE_RATE: u32 = 24_000;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]

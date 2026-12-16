@@ -192,7 +192,7 @@ pub struct ShotEvent {
     pub spread_radians: f32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Default, Debug, Clone, Copy, PartialEq)]
 pub struct WeaponFrame {
     pub shot: Option<ShotEvent>,
     pub reloaded_rounds: u16,

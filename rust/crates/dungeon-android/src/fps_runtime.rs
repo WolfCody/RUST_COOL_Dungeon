@@ -4,7 +4,7 @@
 //! Android layer supplies controls and the static map snapshot; Rust owns the
 //! controller, weapon/projectile entities, enemy brains, health and damage resolution.
 
-use dungeon_audio::live::JACK_AUDIO;
+use dungeon_audio::live::{BladeSound, BLADE_COUNTER, JACK_AUDIO};
 use dungeon_core::ballistics::{Ballistica, BallisticaParams, ProjectileMap};
 use dungeon_core::character_damage::CharacterVitals;
 use dungeon_core::geometry::PointI;
@@ -14,7 +14,7 @@ use dungeon_core::surface_town::{self, GROCERY_SHELVES};
 use dungeon_core::terrain_height::{HeightField, StairDirection, StairProfile};
 use dungeon_fps::clock::FixedStepClock;
 use dungeon_fps::hitscan::HitscanError;
-use dungeon_fps::runtime::{FpsStepBuffers, ParryEvent};
+use dungeon_fps::runtime::{BladeEvent, FpsStepBuffers, ParryEvent, BERSERK_HEAVY_REACH};
 use dungeon_fps::weapon::{
     AK102_GAMEPLAY_PROFILE, DESERT_EAGLE_GAMEPLAY_PROFILE, JACK_THE_RIPPER_GAMEPLAY_PROFILE,
     MAKAROV_GAMEPLAY_PROFILE, MK14_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE,
@@ -34,8 +34,9 @@ use dungeon_render::fracture_debris::FractureDebris;
 use dungeon_render::raycast::{GridRaycaster, RaycastError};
 use dungeon_render::viewmodel::{
     bodycam_viewmodel_transform_for, fps_viewmodel_triangle_count, render_selected_viewmodel_gpu,
-    update_jack_palette, BodycamViewmodelLag, ViewmodelKind, ViewmodelLagOffsets, ViewmodelPose,
-    GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE, MAX_VIEWMODEL_TRIANGLES,
+    update_berserk_palette, update_jack_palette, BodycamViewmodelLag, ViewmodelKind,
+    ViewmodelLagOffsets, ViewmodelPose, GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE,
+    MAX_VIEWMODEL_TRIANGLES,
 };
 use dungeon_render::world_mesh::{build_campaign_grid_mesh_with_roof, DoorPanel, WorldMesh};
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString};
@@ -519,8 +520,8 @@ struct AndroidFpsSession {
     exit_cell: Option<usize>,
     exit_triggered: bool,
     runtime: FpsRuntime,
-    /// Independent session-local weapon states; magazine/reserve survive swaps.
-    weapon_slots: [WeaponState; ViewmodelKind::ALL.len()],
+    /// Firearm IDs precede the melee slot. A sword has no magazine or reload timer.
+    weapon_slots: [WeaponState; ViewmodelKind::Berserk as usize],
     jack_idle_seconds: f32,
     active_weapon: ViewmodelKind,
     clock: FixedStepClock,
@@ -1170,7 +1171,7 @@ impl AndroidFpsSession {
         &mut self,
         pose: ViewmodelPose,
     ) -> Result<bool, dungeon_render::viewmodel::ViewmodelError> {
-        let skinned = self.active_weapon == ViewmodelKind::JackTheRipper;
+        let skinned = self.active_weapon.skinned();
         let key = (
             self.active_weapon,
             if skinned {
@@ -1180,12 +1181,17 @@ impl AndroidFpsSession {
             },
         );
         if self.gpu_weapon_key == Some(key) {
-            if skinned {
+            if self.active_weapon == ViewmodelKind::Berserk {
+                update_berserk_palette(self.runtime.blade_frame(), &mut self.gpu_weapon_vertices)?;
+            } else if skinned {
                 update_jack_palette(pose, &mut self.gpu_weapon_vertices)?;
             }
             return Ok(false);
         }
         render_selected_viewmodel_gpu(self.active_weapon, pose, &mut self.gpu_weapon_vertices)?;
+        if self.active_weapon == ViewmodelKind::Berserk {
+            update_berserk_palette(self.runtime.blade_frame(), &mut self.gpu_weapon_vertices)?;
+        }
         self.gpu_weapon_key = Some(key);
         self.gpu_weapon_revision = self.gpu_weapon_revision % MAX_WEAPON_GEOMETRY_REVISION + 1;
         Ok(true)
@@ -1203,22 +1209,29 @@ impl AndroidFpsSession {
         if kind == self.active_weapon {
             return;
         }
-        let previous = self
-            .runtime
-            .replace_weapon(self.weapon_slots[kind as usize]);
-        self.weapon_slots[self.active_weapon as usize] = previous;
+        if let Some(slot) = self.weapon_slots.get_mut(self.active_weapon as usize) {
+            *slot = self.runtime.weapon();
+        }
+        if let Some(&weapon) = self.weapon_slots.get(kind as usize) {
+            self.runtime.replace_weapon(weapon);
+            self.runtime.set_weapon_damage(match kind {
+                ViewmodelKind::Makarov => 12,
+                ViewmodelKind::DesertEagle => 32,
+                ViewmodelKind::Mk14 => 26,
+                _ => 18,
+            });
+        }
+        let blade = kind == ViewmodelKind::Berserk;
+        self.runtime.equip_berserk(blade);
+        if blade {
+            self.muzzle_flash_remaining = 0.;
+            self.bolt_cycle_remaining = 0.;
+        }
         self.active_weapon = kind;
-        self.runtime.set_weapon_damage(match kind {
-            ViewmodelKind::Ak102 | ViewmodelKind::Saiga12 => 18,
-            ViewmodelKind::Makarov => 12,
-            ViewmodelKind::DesertEagle => 32,
-            ViewmodelKind::Mk14 => 26,
-            ViewmodelKind::JackTheRipper => 18,
-        });
         self.pending_reload = false;
         self.last_reload_progress = 0.0;
         self.frame_event_flags = 0;
-        self.extra_audio_flags = 0;
+        self.extra_audio_flags = if blade { BladeSound::Draw as u32 } else { 0 };
     }
 
     /// Read the Rust controller's current forward tile without changing the
@@ -1366,6 +1379,37 @@ impl AndroidFpsSession {
         (0.01..=1.86).contains(&relative_z).then_some(cell)
     }
 
+    /// Only an unclaimed heavy impact can hit scenery. Use the existing
+    /// campaign rules for eligible shelves, door panels and blocked rays.
+    fn blade_surface_impact(&mut self, ray: AimRay) -> Result<(), String> {
+        if !self.live || self.branch != 0 || !(0..=4).contains(&self.depth) {
+            return Ok(());
+        }
+        let Some(distance) = world_surface_distance_with_fractures(
+            &self.height_field,
+            self.width,
+            self.height,
+            &self.solid,
+            &self.tile_types,
+            ray,
+            BERSERK_HEAVY_REACH,
+            Some(&FractureRayContext {
+                panels: &self.world_mesh.door_panels,
+                progress: &self.door_progress,
+                damaged: &self.fractured_doors,
+            }),
+        )?
+        else {
+            return Ok(());
+        };
+        if let Some(cell) = self.shelf_contact(ray, distance) {
+            self.damage_shelf(cell);
+        } else {
+            self.damage_door_in_range(ray, distance, BERSERK_HEAVY_REACH);
+        }
+        Ok(())
+    }
+
     fn grocery_gone(&self, cell: usize) -> bool {
         self.grocery_mask != 0
             && GROCERY_SHELVES
@@ -1378,6 +1422,12 @@ impl AndroidFpsSession {
     // Only a confirmed contact with an ordinary closed wooden panel may
     // modify its session-local visual geometry. Quest/locked doors are excluded.
     fn damage_door_at_contact(&mut self, ray: AimRay, distance: f32) {
+        self.damage_door_in_range(ray, distance, distance + 1.5);
+    }
+
+    /// An intact door reports its tile boundary first. Limit the actual
+    /// inset panel contact to the blade's reach as well as the grid query.
+    fn damage_door_in_range(&mut self, ray: AimRay, distance: f32, limit: f32) {
         if !self.fracture_enabled
             || !self.live
             || !(1..=4).contains(&self.depth)
@@ -1410,11 +1460,10 @@ impl AndroidFpsSession {
         }
         let origin = [ray.origin.x, ray.origin.y, ray.origin.z];
         let direction = [ray.direction.x, ray.direction.y, ray.direction.z];
-        let frame_hit = frame_distance(panel, origin, direction, distance + 1.5);
+        let frame_hit = frame_distance(panel, origin, direction, limit);
         let seed = (self.world_seed as u64) ^ (cell as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
         if let Some(existing) = self.fractured_doors.get_mut(&cell) {
-            let Some(hit) = pose.first_hit(existing.fracture(), origin, direction, distance + 1.5)
-            else {
+            let Some(hit) = pose.first_hit(existing.fracture(), origin, direction, limit) else {
                 return;
             };
             if frame_hit.is_some_and(|t| t <= hit.t + 0.0001) || (hit.t - distance).abs() > 0.01 {
@@ -1427,15 +1476,14 @@ impl AndroidFpsSession {
             self.fracture_debris
                 .emit(cell, pose, existing.fracture(), &removed, direction);
         } else {
-            let Some(bounds) = pose.bounds_distance(origin, direction, distance + 1.5) else {
+            let Some(bounds) = pose.bounds_distance(origin, direction, limit) else {
                 return;
             };
             if frame_hit.is_some_and(|t| t <= bounds + 0.0001) {
                 return;
             }
             let mut panel = FracturedPanel::new(seed);
-            let Some(hit) = pose.first_hit(panel.fracture(), origin, direction, distance + 1.5)
-            else {
+            let Some(hit) = pose.first_hit(panel.fracture(), origin, direction, limit) else {
                 return;
             };
             if frame_hit.is_some_and(|t| t <= hit.t + 0.0001) {
@@ -2311,7 +2359,8 @@ impl AndroidFpsSession {
                 self.ride = dungeon_core::lift_lab::RoofRide::board(p.x, p.y);
             }
         }
-        if self.live && vertical_input & 4 != 0 && self.ride.is_none() {
+        let blade = self.active_weapon == ViewmodelKind::Berserk;
+        if (self.live || blade) && vertical_input & 4 != 0 && self.ride.is_none() {
             self.runtime.press_parry();
         }
         self.pending_jump |= vertical_input & 1 != 0;
@@ -2353,7 +2402,11 @@ impl AndroidFpsSession {
         let jack = self.active_weapon == ViewmodelKind::JackTheRipper;
         if self.pending_reload {
             // Rust accepts or rejects reloads; these flags are presentation events only.
-            if self.runtime.start_reload().is_ok() {
+            if blade {
+                if self.ride.is_none() {
+                    self.runtime.press_heavy_strike();
+                }
+            } else if self.runtime.start_reload().is_ok() {
                 // Jack's insert cue follows the actual transfer, including interrupted reloads.
                 if !jack {
                     self.frame_event_flags |= EVENT_RELOAD_STARTED;
@@ -2473,7 +2526,7 @@ impl AndroidFpsSession {
             // No shot can be emitted without held input. During ordinary
             // movement, skip the duplicate controller preview and world ray
             // queries; the runtime still updates movement and weapon timers.
-            let (aim_ray_override, wall_distance, muzzle_position) = if trigger_held {
+            let (aim_ray_override, wall_distance, muzzle_position) = if trigger_held && !blade {
                 // Preview the exact controller state that FpsRuntime will apply
                 // inside step(), including this frame's look, movement and stair
                 // elevation. Hitscan occlusion must use the same ray as damage.
@@ -2637,6 +2690,28 @@ impl AndroidFpsSession {
                 };
                 if let Some((ray, distance)) = contact {
                     self.damage_door_at_contact(ray, distance);
+                }
+            }
+            if blade {
+                if self.runtime.parry_event().is_some() {
+                    self.extra_audio_flags |= BLADE_COUNTER;
+                }
+                if let Some(event) = self.runtime.blade_event() {
+                    if event == BladeEvent::Slam {
+                        self.blade_surface_impact(frame.aim_ray)?;
+                    }
+                    self.extra_audio_flags |= match event {
+                        BladeEvent::Raise => BladeSound::Raise,
+                        BladeEvent::Sweep => BladeSound::Sweep,
+                        BladeEvent::Heavy => BladeSound::Heavy,
+                        BladeEvent::Fast => BladeSound::Fast,
+                        BladeEvent::Clang => BladeSound::Clang,
+                        BladeEvent::Hit => BladeSound::Hit,
+                        BladeEvent::Slam => BladeSound::Slam,
+                    } as u32;
+                    if matches!(event, BladeEvent::Hit | BladeEvent::Slam) {
+                        self.camera_impact = self.camera_impact.max(0.28);
+                    }
                 }
             }
             self.frame_event_flags |= match self.runtime.parry_event() {
@@ -3059,12 +3134,13 @@ impl AndroidFpsSession {
             .map(|previous| previous.interpolate(current_render_camera, self.interpolation_alpha))
             .unwrap_or(current_render_camera);
 
+        let blade = self.active_weapon == ViewmodelKind::Berserk;
         let mut event_flags = self.frame_event_flags;
-        if frame.is_some_and(|value| value.weapon.jammed) {
+        if !blade && frame.is_some_and(|value| value.weapon.jammed) {
             event_flags |= EVENT_WEAPON_JAMMED;
         }
         let mut snapshot = [0.0_f32; OUTPUT_FLOATS];
-        snapshot[PARRY_STATUS_INDEX] = if self.live {
+        snapshot[PARRY_STATUS_INDEX] = if self.live || blade {
             self.runtime.parry_status() as f32
         } else {
             0.
@@ -3106,9 +3182,9 @@ impl AndroidFpsSession {
             controller.yaw_radians(),
             controller.pitch_radians(),
             self.runtime.player_health().vitals().hp() as f32,
-            weapon.magazine() as f32,
-            weapon.reserve() as f32,
-            weapon.recoil(),
+            if blade { 0. } else { weapon.magazine() as f32 },
+            if blade { 0. } else { weapon.reserve() as f32 },
+            if blade { 0. } else { weapon.recoil() },
             enemy_position.x,
             enemy_position.y,
             enemy_hp as f32,
@@ -3118,8 +3194,8 @@ impl AndroidFpsSession {
             muzzle_flash,
             self.runtime.player_health().vitals().is_alive() as u8 as f32,
             enemy_alive as u8 as f32,
-            frame.is_some_and(|value| value.weapon.reloading) as u8 as f32,
-            frame.is_some_and(|value| value.weapon.empty) as u8 as f32,
+            (!blade && frame.is_some_and(|value| value.weapon.reloading)) as u8 as f32,
+            (!blade && frame.is_some_and(|value| value.weapon.empty)) as u8 as f32,
             render_camera.bob_phase,
             render_camera.roll_radians,
             render_camera.offset_x,
@@ -3130,9 +3206,12 @@ impl AndroidFpsSession {
             effects.sensor_grain,
             effects.chromatic_aberration,
             effects.scanline_strength,
-            frame
-                .map(|value| value.weapon.reload_progress)
-                .unwrap_or(0.0),
+            // The active slot owns word 29. Berserk has no magazine.
+            if blade {
+                self.runtime.blade_action_progress()
+            } else {
+                frame.map_or(0., |value| value.weapon.reload_progress)
+            },
             event_flags as f32,
         ]);
         snapshot[BOLT_CYCLE_INDEX] = bolt_cycle;
@@ -4901,7 +4980,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         bob_phase: snapshot[19],
         camera_pitch: snapshot[RENDER_CAMERA_PITCH_INDEX],
         camera_yaw_sway: snapshot[23],
-        reload_progress: snapshot[29],
+        reload_progress: if session.active_weapon == ViewmodelKind::Berserk {
+            0.
+        } else {
+            snapshot[29]
+        },
         bolt_cycle: snapshot[BOLT_CYCLE_INDEX],
         muzzle_flash: snapshot[MUZZLE_FLASH_INDEX],
     };
@@ -4920,7 +5003,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             copied_floats += weapon_output_len;
             snapshot[WEAPON_GEOMETRY_REVISION_INDEX] = session.gpu_weapon_revision as f32;
         }
-        Ok(false) if session.active_weapon == ViewmodelKind::JackTheRipper => {
+        Ok(false) if session.active_weapon.skinned() => {
             // Keep the static VBO resident on Android. Transfer only socket + palette.
             let start = weapon_output_len - GPU_VIEWMODEL_METADATA_FLOATS;
             if env
@@ -6796,6 +6879,40 @@ mod tests {
     }
 
     #[test]
+    fn berserk_heavy_contact_respects_inset_panel_reach_and_protected_doors() {
+        let mut session = test_session();
+        session.live = true;
+        session.depth = 1;
+        let cell = 6 * session.width + 6;
+        session.solid[cell] = true;
+        session.tile_types[cell] = DOOR_TILE;
+        session.rebuild_world_mesh().unwrap();
+        let panel = session
+            .world_mesh
+            .door_panels
+            .iter()
+            .find(|p| p.cell == cell)
+            .unwrap();
+        let dir = if panel.along_y {
+            Vec3::new(1., 0., 0.)
+        } else {
+            Vec3::new(0., 1., 0.)
+        };
+        let ray = |d: f32| AimRay {
+            origin: Vec3::new(6.5 - d * dir.x, 6.5 - d * dir.y, 0.8),
+            direction: dir,
+        };
+        session.blade_surface_impact(ray(2.7)).unwrap();
+        assert_eq!(session.fracture_revision, 0);
+        session.tile_types[cell] = 10;
+        session.blade_surface_impact(ray(2.)).unwrap();
+        assert_eq!(session.fracture_revision, 0);
+        session.tile_types[cell] = DOOR_TILE;
+        session.blade_surface_impact(ray(2.)).unwrap();
+        assert_eq!(session.fracture_revision, 1);
+    }
+
+    #[test]
     fn experimental_door_impact_updates_only_the_separate_panel_stream() {
         let mut session = test_session();
         session.live = true;
@@ -7559,6 +7676,33 @@ mod tests {
     }
 
     #[test]
+    fn berserk_heavy_dents_one_shelf_at_the_authored_frame() {
+        let mut session =
+            AndroidFpsSession::new_with_live(town_config(Vec2::new(12.5, 71.5)), true).unwrap();
+        session.select_weapon(ViewmodelKind::Berserk);
+        let controls = FrameControls {
+            move_forward: 0.,
+            move_right: 0.,
+            look_x: 0.,
+            look_y: 0.,
+            sprint: false,
+            trigger_held: false,
+        };
+        session.step(0., controls, true, false).unwrap();
+        for _ in 0..131 {
+            session.step(1. / 120., controls, false, false).unwrap();
+            assert_eq!(session.grocery_mask, 0);
+        }
+        session.step(1. / 120., controls, false, false).unwrap();
+        assert_eq!(session.grocery_mask, 4);
+        assert_ne!(session.frame_event_flags & EVENT_SHELF_HIT, 0);
+        assert_eq!(session.extra_audio_flags, BladeSound::Slam as u32);
+        session.step(0., controls, false, false).unwrap();
+        assert_eq!(session.extra_audio_flags, 0);
+        assert_eq!(session.grocery_mask, 4);
+    }
+
+    #[test]
     fn grocery_impacts_respect_first_surface_and_share_the_touch_overlay() {
         for (live, expected) in [(false, 0.), (true, 4.)] {
             let mut session =
@@ -8166,7 +8310,7 @@ mod tests {
     }
 
     #[test]
-    fn all_six_firearms_cycle_with_independent_ammo_and_meshes() {
+    fn six_firearms_and_berserk_cycle_with_independent_ammo_and_meshes() {
         let mut session = test_session();
         for (kind, magazine) in [
             (ViewmodelKind::Saiga12, 8),
@@ -8174,12 +8318,13 @@ mod tests {
             (ViewmodelKind::DesertEagle, 7),
             (ViewmodelKind::Mk14, 20),
             (ViewmodelKind::JackTheRipper, 6),
+            (ViewmodelKind::Berserk, 0),
             (ViewmodelKind::Ak102, 30),
         ] {
             session.switch_weapon();
             assert_ne!(session.frame_event_flags & EVENT_WEAPON_SWITCH, 0);
             assert_eq!(session.active_weapon, kind);
-            assert_eq!(session.runtime.weapon().magazine(), magazine);
+            assert_eq!(session.state_snapshot()[5], magazine as f32);
             assert_eq!(
                 session.state_snapshot()[ACTIVE_WEAPON_INDEX],
                 kind as u8 as f32
@@ -8322,6 +8467,10 @@ mod tests {
         assert!(session.last_frame.as_ref().unwrap().tracer.is_some());
         session.step(0.0, idle, false, false).unwrap();
         assert_eq!(session.frame_event_flags, 0);
+        session.switch_weapon();
+        assert_eq!(session.active_weapon, ViewmodelKind::Berserk);
+        assert_eq!(session.extra_audio_flags, BladeSound::Draw as u32);
+        assert_eq!(session.runtime.add_reserve_ammo(8), 0);
         session.switch_weapon();
         assert_eq!(session.active_weapon, ViewmodelKind::Ak102);
         session.select_weapon(ViewmodelKind::JackTheRipper);

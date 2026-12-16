@@ -4,6 +4,8 @@
 #[cfg(target_os = "android")]
 mod audio_engine;
 #[cfg(any(target_os = "android", test))]
+mod berserk;
+#[cfg(any(target_os = "android", test))]
 mod jack;
 #[cfg(target_os = "android")]
 mod vehicle_audio;

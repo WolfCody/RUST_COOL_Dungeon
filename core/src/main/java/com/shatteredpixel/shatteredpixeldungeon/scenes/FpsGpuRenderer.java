@@ -54,7 +54,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private static final float[] BEAM_RADII = {0.0f, 0.44f, 0.82f, 1.0f};
     private static final float[] BEAM_ALPHA = {1.0f, 0.76f, 0.30f, 0.0f};
 
-    // Jack uses rigid skinning, the supplied unlit atlas and inverted outline.
+    // Both owner rigs share the unlit atlas shader and inverted outline.
     // The other viewmodels retain the original two-sided, lit foreground pass.
     private static final String JACK_VERTEX = String.join("\n",
             "#version 300 es",
@@ -70,6 +70,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "out vec3 v_tint;",
             "void main() {",
             "  vec4 local = u_joints[int(a_normal.x)] * vec4(a_position, 1.0);",
+            "  if (a_normal.z > 0.0) {",
+            "    vec4 other = u_joints[int(a_normal.y)] * vec4(a_position, 1.0);",
+            "    local = mix(local, other, a_normal.z);",
+            "  }",
             "  gl_Position = u_projViewTrans * (u_model * local);",
             "  v_uv = a_texCoord0;",
             "  v_tint = a_color.rgb;",
@@ -472,6 +476,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final ShaderProgram worldShader;
     private final ShaderProgram jackShader;
     private final Texture jackAtlas;
+    private final Texture bladeAtlas;
     private final ShaderProgram beamShader;
     private final ShaderProgram flashShader;
     private final ShaderProgram postShader;
@@ -611,6 +616,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         jackAtlas = new Texture(Gdx.files.internal("fps_models/jack_maw_texture.png"));
         jackAtlas.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        bladeAtlas = new Texture(Gdx.files.internal("fps_models/jack_blade_texture.png"));
+        bladeAtlas.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: world shader created");
         beamShader = new ShaderProgram(BEAM_VERTEX, BEAM_FRAGMENT);
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: beam shader created");
@@ -869,9 +876,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
                 // Separate foreground depth pass for the on-foot viewmodel.
                 gl.glClear(GL30.GL_DEPTH_BUFFER_BIT);
-                if ((int)state[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.JACK_THE_RIPPER) {
-                    // The flash and the ejected shell are already animated in this mesh.
-                    drawJack(gl, weaponVertexCount, weaponVertices, metadata + 3);
+                int slot = (int)state[RustFpsBridge.ACTIVE_WEAPON];
+                if (slot == RustFpsBridge.JACK_THE_RIPPER || slot == RustFpsBridge.BERSERK) {
+                    drawSkinned(gl, weaponVertexCount, weaponVertices, metadata + 3,
+                            slot == RustFpsBridge.BERSERK ? bladeAtlas : jackAtlas);
                 } else {
                     drawWeaponMesh(weaponVertexCount, flashPosition, flash,
                             flashlightPosition, flashlightDirection, flashlightIntensity);
@@ -1474,14 +1482,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
     }
 
-    private void drawJack(GL30 gl, int vertexCount, float[] vertices, int paletteOffset) {
+    private void drawSkinned(GL30 gl, int vertexCount, float[] vertices, int paletteOffset, Texture atlas) {
         // Back-face culling is essential for the black inverted hull.
         gl.glEnable(GL30.GL_CULL_FACE);
         gl.glCullFace(GL30.GL_BACK);
         gl.glFrontFace(GL30.GL_CCW);
         jackShader.begin();
         try {
-            jackAtlas.bind(0);
+            atlas.bind(0);
             jackShader.setUniformi("u_atlas", 0);
             jackShader.setUniformMatrix("u_projViewTrans", weaponCamera.combined);
             jackShader.setUniformMatrix("u_model", modelMatrix);
@@ -3448,6 +3456,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         clearFractureMeshes();
         flashlightBeamMesh.dispose();
         muzzleFlashMesh.dispose();
+        bladeAtlas.dispose();
         jackAtlas.dispose();
         jackShader.dispose();
         worldShader.dispose();

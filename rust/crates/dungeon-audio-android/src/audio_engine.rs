@@ -16,7 +16,7 @@ use dungeon_audio::live::{Cue, SAMPLE_RATE};
 use glam::{Quat, Vec3};
 use jni::{
     objects::{GlobalRef, JBooleanArray, JByteArray, JClass, JObject},
-    sys::{jboolean, jfloat, jint},
+    sys::{jboolean, jfloat, jint, jlong},
     JNIEnv,
 };
 use kira::{
@@ -69,6 +69,7 @@ struct WeaponAudioEngine {
     magazine_release: StaticSoundData,
     saiga_shot: StaticSoundData,
     jack: JackBank,
+    blade: crate::berserk::BladeBank,
     footsteps: Vec<StaticSoundData>,
     live_cues: [Option<StaticSoundData>; Cue::ALL.len()],
     footstep_rng: u32,
@@ -171,6 +172,7 @@ impl WeaponAudioEngine {
             magazine_release,
             saiga_shot,
             jack,
+            blade: crate::berserk::BladeBank::decode()?,
             footsteps,
             live_cues: Default::default(),
             footstep_rng: 0xF007_5700,
@@ -294,7 +296,7 @@ impl WeaponAudioEngine {
 
     fn play_events(
         &mut self,
-        flags: u32,
+        events: u64,
         volume: f32,
         player_x: f32,
         player_y: f32,
@@ -313,6 +315,9 @@ impl WeaponAudioEngine {
         self.transient_emitters
             .retain(|emitter| emitter.expires_at > now);
 
+        let flags = self.blade.emit(events, |voice| {
+            let _ = self.local_report_track.play(voice);
+        });
         let (jack, flags) = crate::split_jack_events(flags);
         if jack != 0 {
             let room = if jack & FIRE != 0 {
@@ -910,14 +915,14 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativePlayAudioEvents(
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
-    flags: jint,
+    flags: jlong,
     volume: jfloat,
     player_x: jfloat,
     player_y: jfloat,
     player_yaw: jfloat,
 ) {
     if let Some(engine) = lock_audio_engine().as_mut() {
-        engine.play_events(flags as u32, volume, player_x, player_y, player_yaw);
+        engine.play_events(flags as u64, volume, player_x, player_y, player_yaw);
     }
 }
 

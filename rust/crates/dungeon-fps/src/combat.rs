@@ -34,7 +34,7 @@ pub struct ShotImpact {
 }
 
 /// One simulation-step result for a weapon and its hitscan query.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Default, Debug, Clone, PartialEq)]
 pub struct CombatFrame {
     /// Ammo, recoil and reload state after this simulation step.
     pub weapon: WeaponFrame,
