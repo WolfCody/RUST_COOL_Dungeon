@@ -1538,3 +1538,4 @@ mod tests {
 }
 
 pub mod mob_pathing;
+pub mod patch_room;

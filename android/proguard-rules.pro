@@ -101,3 +101,6 @@
 -keep class com.shatteredpixel.shatteredpixeldungeon.levels.features.Maze {
     native <methods>;
 }
+-keep class com.shatteredpixel.shatteredpixeldungeon.levels.rooms.standard.PatchRoom {
+    native <methods>;
+}

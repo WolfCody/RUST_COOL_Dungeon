@@ -33,7 +33,8 @@ tasks.register('testCampaignVision', Exec) {
 [
     TerrainMasks: 'TerrainMasksTest',
     MazeParity: 'features.MazeParityTest',
-    PatchParity: 'PatchParityTest'
+    PatchParity: 'PatchParityTest',
+    PatchRoomParity: 'rooms.standard.PatchRoomParityTest'
 ].each { taskLabel, testClass ->
     tasks.register("test${taskLabel}", JavaExec) {
         dependsOn testClasses

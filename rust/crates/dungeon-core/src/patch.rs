@@ -63,6 +63,11 @@ pub struct PatchBuffers {
 }
 
 impl PatchBuffers {
+    /// Last generated mask, including any in-place doorway or edge edits.
+    pub fn mask(&self) -> &[u8] {
+        &self.off
+    }
+
     /// Reserve both masks before advancing the caller's stream.
     pub fn reserve(&mut self, length: usize) -> Result<(), std::collections::TryReserveError> {
         for buffer in [&mut self.off, &mut self.cur] {

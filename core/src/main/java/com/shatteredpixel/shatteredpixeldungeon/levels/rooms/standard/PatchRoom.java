@@ -23,7 +23,9 @@ package com.shatteredpixel.shatteredpixeldungeon.levels.rooms.standard;
 
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Patch;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 import com.watabou.utils.BArray;
+import com.watabou.utils.Random;
 import com.watabou.utils.PathFinder;
 
 //This room type uses the patch system to fill itself in in some manner
@@ -37,7 +39,60 @@ public abstract class PatchRoom extends StandardRoom {
 	protected abstract boolean ensurePath();
 	protected abstract boolean cleanEdges();
 	
+	private static volatile boolean available = true;
+	private static final int[] NO_DOORS = new int[0];
+	private static native long nativeSetup(long seed, long draws, int kind, int w, int h,
+			int[] doors, boolean[] result);
+	private static native boolean nativePaint(int w, int h, boolean[] mask, int[] map,
+			int left, int top, int stride, int terrain);
+
+	// Match exact built-in types only. Mods may override center(), fill(),
+	// clustering(), cleanDiagonalEdges() or the patch coordinate mapping.
+	private int nativeKind() {
+		Class<?> type = getClass();
+		if (type == CaveRoom.class) return 1;
+		if (type == ChasmRoom.class) return 2;
+		if (type == RegionDecoPatchRoom.class) return 3;
+		if (type == RitualRoom.class) return 4;
+		if (type == RuinsRoom.class) return 5;
+		if (type == BurnedRoom.class) return 6;
+		if (type == CircleBasinRoom.class) return 7;
+		return 0;
+	}
+
+	final boolean trySetup(Level level) {
+		int kind = nativeKind(), w = width()-2, h = height()-2;
+		if (kind == 0 || w < 1 || h < 1 || (long) w*h > Integer.MAX_VALUE) return false;
+		boolean paths = ensurePath();
+		int[] doors = paths ? new int[connected.size()*2] : NO_DOORS;
+		if (paths) {
+			int n = 0;
+			for (Door door : connected.values()) {
+				doors[n++] = door.x-left;
+				doors[n++] = door.y-top;
+			}
+		}
+		boolean[] result = new boolean[w*h];
+		try {
+			RustLibrary.ensureLoaded();
+			if (!Random.runNativeBatch((seed, draws) ->
+					nativeSetup(seed, draws, kind, w, h, doors, result))) return false;
+		} catch (UnsatisfiedLinkError missing) {
+			available = false;
+			return false;
+		}
+		patch = result;
+		// Preserve the public work arrays visible after the old retry loop.
+		if (paths) PathFinder.setMapSize(level.width(), level.height());
+		return true;
+	}
+
 	protected void setupPatch(Level level){
+		if (available && trySetup(level)) return;
+		setupPatchJava(level);
+	}
+
+	private void setupPatchJava(Level level){
 
 		int attempts = 0;
 		if (ensurePath()){
@@ -92,7 +147,20 @@ public abstract class PatchRoom extends StandardRoom {
 	}
 
 	//convenience method for the common case of just setting all terrain in the patch to a value
+	final boolean tryPaint(Level level, int terrain) {
+		if (nativeKind() == 0) return false;
+		try {
+			RustLibrary.ensureLoaded();
+			return nativePaint(width()-2, height()-2, patch, level.map,
+					left+1, top+1, level.width(), terrain);
+		} catch (UnsatisfiedLinkError missing) {
+			available = false;
+			return false;
+		}
+	}
+
 	protected void fillPatch(Level level, int terrain){
+		if (available && tryPaint(level, terrain)) return;
 		for (int i = top + 1; i < bottom; i++) {
 			for (int j = left + 1; j < right; j++) {
 				if (patch[xyToPatchCoords(j, i)]) {
