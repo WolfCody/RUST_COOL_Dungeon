@@ -359,6 +359,20 @@ public final class RustFpsBridge implements AutoCloseable {
         return nativeTacticalScroll(handle, token, action);
     }
 
+    public static final int REALTIME_STATUS_WORDS = 21;
+
+    public long[] realtimeStatus() {
+        requireOpen();
+        long[] words = new long[REALTIME_STATUS_WORDS];
+        return nativeRealtimeStatus(handle, words, false) ? words : null;
+    }
+
+    public boolean restoreRealtimeStatus(long[] words) {
+        requireOpen();
+        return words != null && words.length == REALTIME_STATUS_WORDS
+                && nativeRealtimeStatus(handle, words, true);
+    }
+
     public float[] state() {
         return state;
     }
@@ -986,6 +1000,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native int nativeFacingCell(long handle);
     private static native int nativeAddReserveAmmo(long handle, int amount);
     private static native int nativeHealPlayer(long handle, int amount);
+    private static native boolean nativeRealtimeStatus(long handle, long[] words, boolean restore);
     private static native long nativeTacticalUse(long handle, int[] potions, int[] scrolls,
             int family, int appearance, int quantity, int targetFamily, int targetAppearance,
             int targetQuantity);

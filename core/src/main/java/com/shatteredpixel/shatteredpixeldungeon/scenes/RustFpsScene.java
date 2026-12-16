@@ -828,6 +828,11 @@ public final class RustFpsScene extends PixelScene {
                 activeLevelSnapshot = FpsLevelSnapshot.captureCurrentFloor();
             }
             bridge = new RustFpsBridge(activeLevelSnapshot, redMoon);
+            if (live && activeLevelSnapshot != null && Dungeon.hero != null && Dungeon.hero.fpsRealtimeStatus() != null
+                    && !bridge.restoreRealtimeStatus(Dungeon.hero.fpsRealtimeStatus())) {
+                Gdx.app.error("WolfStatus", "Rejected invalid realtime status snapshot");
+                Dungeon.hero.fpsRealtimeStatus(null);
+            }
             if (live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
                     && Dungeon.level instanceof SewerLevel && Dungeon.branch == 0 && Dungeon.depth <= 4) {
                 if (!bridge.restoreFractureData(Dungeon.level.fpsFractureData())) {
@@ -1238,6 +1243,16 @@ public final class RustFpsScene extends PixelScene {
         return changed;
     }
 
+    /** Save only the active campaign owner's Rust snapshot, never a preview. */
+    public static void captureRealtimeStatus(Hero owner) {
+        RustFpsScene scene = activeCampaignScene;
+        if (scene != null && scene.bridge != null && scene.live && owner == Dungeon.hero
+                && scene.activeLevelSnapshot != null && scene.activeLevelSnapshot.isCurrentFloor()) {
+            long[] words = scene.bridge.realtimeStatus();
+            if (words != null) owner.fpsRealtimeStatus(words);
+        }
+    }
+
     private void syncCampaignStateBack() {
         copyCampaignLoadout();
         if (campaignStateSynced || bridge == null || activeLevelSnapshot == null
@@ -1245,6 +1260,7 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
         campaignStateSynced = true;
+        captureRealtimeStatus(Dungeon.hero);
         syncFractureToCampaign();
         syncRustActorsToCampaign(bridge.state());
     }
