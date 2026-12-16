@@ -23,6 +23,8 @@ import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.items.Gold;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.Potion;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.DriedRose;
@@ -269,6 +271,10 @@ public final class RustFpsScene extends PixelScene {
     private Item selectedBackpackReference;
     private String backpackStatus = "SELECT AN ITEM";
     private Item assigningQuickSlotItem;
+    private Scroll tacticalScrollSource;
+    private Item tacticalScrollTarget;
+    private long tacticalScrollToken;
+    private int tacticalScrollQuantity;
     private String fpsHudFeedback;
     private float fpsHudFeedbackSeconds;
     private float bossTickSeconds;
@@ -1041,11 +1047,128 @@ public final class RustFpsScene extends PixelScene {
         clearInputState();
     }
 
+    private static int tacticalFamily(Item item) {
+        return item instanceof Potion ? 0 : item instanceof Scroll ? 1 : -1;
+    }
+
+    private static int tacticalAppearance(Item item) {
+        if (item instanceof Potion) return ((Potion)item).fpsAppearance();
+        if (item instanceof Scroll) return ((Scroll)item).fpsAppearance();
+        return -1;
+    }
+
+    private void revealTacticalItem(Item item) {
+        if (item instanceof Potion) ((Potion)item).setKnown();
+        else if (item instanceof Scroll) ((Scroll)item).setKnown();
+    }
+
+    private void debitTacticalItem(Item item) {
+        if (item.quantity() > 1) item.quantity(item.quantity() - 1);
+        else item.detach(Dungeon.hero.belongings.backpack);
+        Item.updateQuickslot();
+    }
+
+    /** UI only forwards the owned item and saved appearance; Rust resolves effects. */
+    private boolean useTacticalItem(Item item) {
+        if (tacticalFamily(item) < 0 && tacticalScrollSource == null) return false;
+        if (!live || bridge == null || Dungeon.hero == null || !Dungeon.hero.isAlive()) return true;
+        if (tacticalScrollToken != 0) {
+            showFpsHudFeedback("SCROLL CAST IN PROGRESS");
+            return true;
+        }
+        if (tacticalScrollSource != null) {
+            Scroll source = tacticalScrollSource;
+            if (item == source || item == null) {
+                clearTacticalScroll();
+                showFpsHudFeedback("SCROLL CANCELED");
+                return true;
+            }
+            if (!isCampaignItemOwned(source) || !source.canReadForFps(Dungeon.hero)
+                    || !isCampaignItemOwned(item) || tacticalAppearance(item) < 0
+                    || source.quantity() <= 0 || item.quantity() <= 0) {
+                clearTacticalScroll();
+                showFpsHudFeedback("SCROLL TARGET UNAVAILABLE");
+                return true;
+            }
+            long token = bridge.tacticalUse(Potion.fpsMapping(), Scroll.fpsMapping(), 1,
+                    source.fpsAppearance(), source.quantity(), tacticalFamily(item),
+                    tacticalAppearance(item), item.quantity());
+            if (token <= 0) {
+                clearTacticalScroll();
+                showFpsHudFeedback("SCROLL ACTION UNAVAILABLE");
+                return true;
+            }
+            tacticalScrollToken = token;
+            tacticalScrollTarget = item;
+            tacticalScrollQuantity = source.quantity();
+            setInventoryOpen(false);
+            showFpsHudFeedback("READING SCROLL");
+            return true;
+        }
+        if (!isCampaignItemOwned(item) || item.quantity() <= 0 || tacticalAppearance(item) < 0) {
+            showFpsHudFeedback("ITEM UNAVAILABLE");
+            return true;
+        }
+        if (item instanceof Scroll) {
+            Scroll source = (Scroll)item;
+            if (!source.canReadForFps(Dungeon.hero)) {
+                showFpsHudFeedback("CANNOT READ SCROLL");
+                return true;
+            }
+            tacticalScrollSource = source;
+            showFpsHudFeedback("SELECT A POTION OR SCROLL TO TARGET / TAP SOURCE TO CANCEL");
+            return true;
+        }
+        long used = bridge.tacticalUse(Potion.fpsMapping(), Scroll.fpsMapping(), 0,
+                tacticalAppearance(item), item.quantity(), -1, -1, 0);
+        if (used > 0) {
+            revealTacticalItem(item);
+            debitTacticalItem(item);
+            setInventoryOpen(false);
+            showFpsHudFeedback("POTION USED");
+            syncCampaignWorldAfterInventoryMutation();
+        } else {
+            showFpsHudFeedback("POTION ACTION UNAVAILABLE");
+        }
+        return true;
+    }
+
+    private void clearTacticalScroll() {
+        tacticalScrollToken = 0;
+        tacticalScrollSource = null;
+        tacticalScrollTarget = null;
+        tacticalScrollQuantity = 0;
+    }
+
+    private void validateTacticalScroll() {
+        if (tacticalScrollToken != 0 && (!isCampaignItemOwned(tacticalScrollSource)
+                || tacticalScrollSource.quantity() != tacticalScrollQuantity
+                || !isCampaignItemOwned(tacticalScrollTarget))) {
+            bridge.tacticalScroll(tacticalScrollToken, 2);
+            clearTacticalScroll();
+        }
+    }
+
+    private void finishTacticalScroll() {
+        if (tacticalScrollToken == 0 || bridge == null) return;
+        int status = bridge.tacticalScroll(tacticalScrollToken, 0);
+        if (status == 0) return;
+        if (status == 1) {
+            revealTacticalItem(tacticalScrollSource);
+            revealTacticalItem(tacticalScrollTarget);
+            debitTacticalItem(tacticalScrollSource);
+            bridge.tacticalScroll(tacticalScrollToken, 1);
+            showFpsHudFeedback("SCROLL USED / ITEM IDENTIFIED");
+        }
+        clearTacticalScroll();
+    }
+
     private void useFpsQuickSlot(int slot) {
         if (slot < 0 || slot >= QuickSlot.SIZE || Dungeon.hero == null) {
             return;
         }
         Item item = Dungeon.quickslot.getItem(slot);
+        if (useTacticalItem(item)) return;
         if (item instanceof F1) {
             throwPressed = true;
         } else if (item instanceof OperatorRadio) {
@@ -2414,6 +2537,7 @@ public final class RustFpsScene extends PixelScene {
 
     private void useSelectedBackpackItem() {
         Item item = selectedBackpackItem();
+        if (useTacticalItem(item)) return;
         if (item == null || Dungeon.hero == null) {
             backpackStatus = "SELECT AN ITEM FIRST";
         } else if (item instanceof F1) {
@@ -2746,9 +2870,9 @@ public final class RustFpsScene extends PixelScene {
         }
         boolean fire = fireAllowed && bridge.state()[RustFpsBridge.LIFT_ACTION] < 2f
                 && fireInput.active(Gdx.input.isKeyPressed(Input.Keys.SPACE));
-        boolean reload = controlsAvailable && !inventoryOpen && !radioShopOpen
+        boolean reload = tacticalScrollToken == 0 && controlsAvailable && !inventoryOpen && !radioShopOpen
                 && (reloadPressed || Gdx.input.isKeyJustPressed(Input.Keys.R));
-        boolean weaponSwitch = controlsAvailable && !inventoryOpen && !radioShopOpen
+        boolean weaponSwitch = tacticalScrollToken == 0 && controlsAvailable && !inventoryOpen && !radioShopOpen
                 && (weaponSwitchPressed || Gdx.input.isKeyJustPressed(Input.Keys.T));
         boolean leanLeft = !inventoryOpen && !radioShopOpen
                 && (leanLeftHeld || Gdx.input.isKeyPressed(Input.Keys.Q));
@@ -2790,10 +2914,12 @@ public final class RustFpsScene extends PixelScene {
             bridge.setTavernImpairment(redMoon || Dungeon.hero == null ? 0 : Dungeon.hero.tavernStrength());
             bridge.setTavernRollScale(SPDSettings.screenShake() / 4f);
             FpsHudLayout.Controls previousLayout = controls();
+            validateTacticalScroll();
             bridge.step(inCabin ? 0f : Game.elapsed, forward, right,
                     lookDeltaX, lookDeltaY, leanAxis, sprint, fire, reload,
                     flashlightToggle, weaponSwitch, jump, canFallThroughCampaignChasm(), parry, lift, shelf,
                     playerDefenseSkill, playerDefenseRollMultiplier, enemyAttackRollMultipliers);
+            finishTacticalScroll();
             float[] state = bridge.state();
             if (bridge.pollThrowSound()) {
                 com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.BLAST);
@@ -4935,6 +5061,11 @@ public final class RustFpsScene extends PixelScene {
         if (redMoon && Game.incomingScene() instanceof RustFpsScene && pendingLevelSnapshot == null) {
             pendingRedMoon = true; // Preserve the lab scene across resize/recreation.
         }
+        if (bridge != null && tacticalScrollToken != 0) {
+            finishTacticalScroll();
+            if (tacticalScrollToken != 0) bridge.tacticalScroll(tacticalScrollToken, 2);
+        }
+        clearTacticalScroll();
         syncCampaignStateBack();
         if (activeCampaignScene == this) {
             activeCampaignScene = null;

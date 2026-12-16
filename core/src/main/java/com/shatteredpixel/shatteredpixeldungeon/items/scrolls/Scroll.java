@@ -191,6 +191,13 @@ public abstract class Scroll extends Item {
 		}
 	}
 	
+	/** The same restrictions as legacy reading, without spending an actor turn. */
+	public boolean canReadForFps(Hero hero) {
+		return hero.buff(MagicImmune.class) == null && hero.buff(Blindness.class) == null
+				&& (hero.buff(UnstableSpellbook.bookRecharge.class) == null
+				|| !hero.buff(UnstableSpellbook.bookRecharge.class).isCursed());
+	}
+
 	public abstract void doRead();
 
 	public void readAnimation() {
@@ -208,6 +215,15 @@ public abstract class Scroll extends Item {
 
 	}
 	
+	/** FPS reads the original campaign mapping; it never rolls new labels. */
+	public static int[] fpsMapping() {
+		return handler == null ? new int[0] : handler.fpsMapping();
+	}
+
+	public int fpsAppearance() {
+		return anonymous || handler == null ? -1 : handler.fpsAppearance(this);
+	}
+
 	public boolean isKnown() {
 		return anonymous || (handler != null && handler.isKnown( this ));
 	}

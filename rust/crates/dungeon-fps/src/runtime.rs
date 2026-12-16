@@ -801,7 +801,7 @@ impl FpsRuntime {
             identity,
             target,
         });
-        self.rune_fx = Some(RuneFx::new(seed, tint));
+        self.rune_fx = Some(RuneFx::new(seed, tint).with_appearance(source.label));
         Ok(reservation.token)
     }
 

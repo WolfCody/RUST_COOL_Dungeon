@@ -200,6 +200,22 @@ public class ItemStatusHandler<T extends Item> {
 		known.add( itemCls );
 	}
 	
+	/** Export the exact saved appearance permutation, followed by known bits. */
+	public int[] fpsMapping() {
+		ArrayList<String> labels = new ArrayList<>(labelImages.keySet());
+		int[] mapping = new int[items.length + 1];
+		for (int i = 0; i < items.length; i++) {
+			mapping[i] = labels.indexOf(itemLabels.get(items[i]));
+			if (known.contains(items[i])) mapping[items.length] |= 1 << i;
+		}
+		return mapping;
+	}
+
+	public int fpsAppearance(T item) {
+		if (!contains(item)) return -1;
+		return new ArrayList<>(labelImages.keySet()).indexOf(label(item));
+	}
+
 	public HashSet<Class<? extends T>> known() {
 		return known;
 	}

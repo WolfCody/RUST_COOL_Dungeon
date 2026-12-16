@@ -3625,6 +3625,7 @@ mod tests {
             reach: 1.0,
             unfold: 1.0,
             tint: [1.0, 0.4, 0.1],
+            appearance: 4,
             paper: [scroll::PaperCell {
                 alpha: 1.0,
                 glow: 0.5,
