@@ -184,7 +184,10 @@ mod impact_tests {
                 family: Family::Potion,
                 code,
             };
-            assert_eq!(PotionImpact::from_identity(identity).is_some(), (3..=5).contains(&code));
+            assert_eq!(
+                PotionImpact::from_identity(identity).is_some(),
+                (3..=5).contains(&code)
+            );
         }
         assert_eq!(
             PotionImpact::from_identity(Identity {

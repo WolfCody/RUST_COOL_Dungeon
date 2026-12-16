@@ -190,7 +190,9 @@ impl AndroidFpsSession {
             return 0;
         };
         let token = if let Some(potion) = potion {
-            self.expedition.item.reserve_with_pulse(count, aim, potion.impact.area_ticks())
+            self.expedition
+                .item
+                .reserve_with_pulse(count, aim, potion.impact.area_ticks())
         } else {
             self.expedition.item.reserve(count, aim)
         };
@@ -234,7 +236,11 @@ impl AndroidFpsSession {
             }
             if let Some(origin) = origin {
                 let reaches = |target: Vec3| {
-                    let delta = Vec3::new(target.x - origin.x, target.y - origin.y, target.z - origin.z);
+                    let delta = Vec3::new(
+                        target.x - origin.x,
+                        target.y - origin.y,
+                        target.z - origin.z,
+                    );
                     let length = delta.length();
                     length <= potion.impact.radius()
                         && (length < 0.001
@@ -319,7 +325,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let Some(source) = tactical_entry(1, 0, appearance, count) else {
         return 0;
     };
-    let Some(impact) = book.resolve(source.appearance).and_then(PotionImpact::from_identity) else {
+    let Some(impact) = book
+        .resolve(source.appearance)
+        .and_then(PotionImpact::from_identity)
+    else {
         return 0;
     };
     let mut guard = sessions();
@@ -329,10 +338,13 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if !session.live {
         return 0;
     }
-    session.reserve_payload(count, Some(PotionFlight {
-        appearance: source.appearance.label,
-        impact,
-    }))
+    session.reserve_payload(
+        count,
+        Some(PotionFlight {
+            appearance: source.appearance.label,
+            impact,
+        }),
+    )
 }
 
 #[allow(unsafe_code)]

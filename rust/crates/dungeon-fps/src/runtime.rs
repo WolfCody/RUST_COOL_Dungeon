@@ -2095,11 +2095,17 @@ mod tests {
         game.apply_potion_area(PotionImpact::Toxic, true, |_| false)
             .unwrap();
         assert!(game.player_realtime_status().is_active(StatusKind::Poison));
-        assert!(!game.enemies[0].health.status_effects().is_active(StatusKind::Poison));
+        assert!(!game.enemies[0]
+            .health
+            .status_effects()
+            .is_active(StatusKind::Poison));
         game.apply_potion_area(PotionImpact::Flame, false, |_| true)
             .unwrap();
         assert!(!game.player_realtime_status().is_active(StatusKind::Burning));
-        assert!(game.enemies[0].health.status_effects().is_active(StatusKind::Burning));
+        assert!(game.enemies[0]
+            .health
+            .status_effects()
+            .is_active(StatusKind::Burning));
     }
 
     #[test]

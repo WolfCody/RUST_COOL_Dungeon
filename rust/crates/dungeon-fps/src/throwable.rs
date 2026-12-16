@@ -40,7 +40,9 @@ impl Throwable {
     }
 
     pub fn reserve_with_pulse(&mut self, count: i32, aim: AimRay, pulse_ticks: u16) -> i32 {
-        if self.busy() || count <= 0 || !aim.origin.length().is_finite()
+        if self.busy()
+            || count <= 0
+            || !aim.origin.length().is_finite()
             || !(1..=600).contains(&pulse_ticks)
         {
             return 0;
