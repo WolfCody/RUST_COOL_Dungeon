@@ -2678,24 +2678,30 @@ pub fn render_selected_viewmodel_gpu(
     }
 }
 
-/// Render an experimental scroll with the existing unskinned left wolf paw.
-/// The standard path remains unchanged and reload takes precedence.
+/// Render a scroll with the existing wolf paw. A blade lowers out of view;
+/// an in-progress reload takes precedence.
 pub fn render_scroll_viewmodel_gpu(
     kind: ViewmodelKind,
     pose: ViewmodelPose,
     visual: &scroll::ScrollVisual,
     output: &mut [f32],
 ) -> Result<usize, ViewmodelError> {
-    if kind.skinned() || pose.reload_progress > 0.0 {
+    if pose.reload_progress > 0.0 {
         return Err(ViewmodelError::UnsupportedScrollRig);
     }
     visual.validate()?;
+    let hands_only = kind.skinned();
+    let rig = if hands_only {
+        ViewmodelKind::Ak102
+    } else {
+        kind
+    };
     render_mesh_viewmodel_gpu_inner(
-        selected_mesh(kind)?,
+        selected_mesh(rig)?,
         pose,
         Some(visual),
         None,
-        false,
+        hands_only,
         output,
     )
 }
@@ -3729,6 +3735,18 @@ mod tests {
             }; scroll::PAPER_CELLS],
             ash: [scroll::Ash::default(); scroll::MAX_ASH],
         };
+        let hands = mesh
+            .triangles
+            .iter()
+            .filter(|triangle| matches!(triangle.part, MeshPart::SupportPaw | MeshPart::GripPaw))
+            .count();
+        for blade in [ViewmodelKind::JackTheRipper, ViewmodelKind::Berserk] {
+            let mut lowered = vec![0.0; len];
+            let count = render_scroll_viewmodel_gpu(blade, pose, &visual, &mut lowered).unwrap();
+            assert_eq!(count, hands + 2 * scroll::PAPER_CELLS);
+            let skin_first_matrix_w = len - GPU_VIEWMODEL_METADATA_FLOATS + 3 + 15;
+            assert_eq!(lowered[skin_first_matrix_w], 0.0);
+        }
         let with_scroll = render_scroll_viewmodel_gpu(kind, pose, &visual, &mut cast).unwrap();
         assert_eq!(with_scroll, count + 2 * scroll::PAPER_CELLS);
         let stride = 3 * GPU_VIEWMODEL_VERTEX_STRIDE;

@@ -953,7 +953,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 // Separate foreground depth pass for the on-foot viewmodel.
                 gl.glClear(GL30.GL_DEPTH_BUFFER_BIT);
                 int slot = (int)state[RustFpsBridge.ACTIVE_WEAPON];
-                // During a drink Rust temporarily sends the ordinary paw rig,
+                // During a potion or scroll animation Rust sends the ordinary paw rig,
                 // whose skin matrices are zero; the equipped slot stays unchanged.
                 if ((slot == RustFpsBridge.JACK_THE_RIPPER || slot == RustFpsBridge.BERSERK)
                         && weaponVertices[metadata + 3 + 15] != 0f) {

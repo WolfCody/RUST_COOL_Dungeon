@@ -959,7 +959,7 @@ impl FpsRuntime {
             || self.pending_scroll.is_some()
             || self.scroll_receipt.is_some()
             || self.weapon.is_reloading()
-            || self.berserk.is_some()
+            || self.blade_action_busy()
         {
             return Err(UseError::CastBusy);
         }

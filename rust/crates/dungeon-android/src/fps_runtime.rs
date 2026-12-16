@@ -1335,7 +1335,7 @@ impl AndroidFpsSession {
                 pose.gpu_geometry_key()?
             },
         );
-        let rune = if skinned || pose.reload_progress > 0.0 {
+        let rune = if pose.reload_progress > 0.0 {
             None
         } else {
             self.runtime.rune_fx()
@@ -1349,9 +1349,9 @@ impl AndroidFpsSession {
             && self.gpu_rune_key == rune
             && self.gpu_drink_key == drink
         {
-            if drink.is_none() && self.active_weapon == ViewmodelKind::Berserk {
+            if rune.is_none() && drink.is_none() && self.active_weapon == ViewmodelKind::Berserk {
                 update_berserk_palette(self.runtime.blade_frame(), &mut self.gpu_weapon_vertices)?;
-            } else if drink.is_none() && skinned {
+            } else if rune.is_none() && drink.is_none() && skinned {
                 update_jack_palette(pose, &mut self.gpu_weapon_vertices)?;
             }
             return Ok(false);
@@ -1399,7 +1399,7 @@ impl AndroidFpsSession {
         } else {
             render_selected_viewmodel_gpu(self.active_weapon, pose, &mut self.gpu_weapon_vertices)?;
         }
-        if drink.is_none() && self.active_weapon == ViewmodelKind::Berserk {
+        if rune.is_none() && drink.is_none() && self.active_weapon == ViewmodelKind::Berserk {
             update_berserk_palette(self.runtime.blade_frame(), &mut self.gpu_weapon_vertices)?;
         }
         self.gpu_weapon_key = Some(key);
@@ -6377,7 +6377,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             0
         };
     }
-    if session.active_weapon.skinned() || session.runtime.weapon().is_reloading() {
+    if session.runtime.weapon().is_reloading() {
         return 0;
     }
     let target = if target_family == -1 {
