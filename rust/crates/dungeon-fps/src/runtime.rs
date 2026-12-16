@@ -2185,6 +2185,13 @@ impl FpsRuntime {
         query: &mut dyn FnMut(AimRay) -> Result<Option<f32>, HitscanError>,
     ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
         let mut rune_cast_marker = false;
+        // Status can change after reservation (for example on a campaign
+        // callback). Losing the ability to read must not commit the scroll.
+        if self.player_blindness_remaining > 0.0
+            && (self.pending_scroll.is_some() || self.pending_exotic_scroll.is_some())
+        {
+            self.cancel_uncommitted_cast();
+        }
         self.player_blindness_remaining =
             (self.player_blindness_remaining - input.delta_seconds).max(0.0);
         for enemy in &mut self.enemies {
@@ -3737,6 +3744,50 @@ mod tests {
         game.bind_consumables(book, &[ordinary]).unwrap();
         assert_eq!(game.selected_consumable(), Some((appearance, None)));
         assert_eq!(game.start_scroll(None, 6), Err(UseError::TargetRequired));
+    }
+
+    #[test]
+    fn blindness_before_the_cast_marker_retains_standard_and_exotic_scrolls() {
+        use crate::tactical_slot::{Item, ItemKind};
+        let book = IdentificationBook::seeded(83);
+        let appearance = book
+            .appearance(Identity {
+                family: Family::Scroll,
+                code: 7, // Magic Mapping
+            })
+            .unwrap();
+        let item = Item {
+            id: 64,
+            kind: ItemKind::Scroll,
+            count: 2,
+        };
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        for exotic in [false, true] {
+            let mut game = runtime(Vec2::new(18.0, 18.0));
+            let token = if exotic {
+                game.start_exotic_scroll(ExoticScrollKind::Divination, 16, item.count, 6)
+                    .unwrap()
+            } else {
+                game.bind_consumables(book, &[Entry { item, appearance }])
+                    .unwrap();
+                game.start_scroll(None, 6).unwrap()
+            };
+            for _ in 0..53 {
+                game.step(input(STEP, false, &[], None), collision).unwrap();
+            }
+            assert!(game.restore_player_blindness_remaining(1.0));
+            let frame = game.step(input(STEP, false, &[], None), collision).unwrap();
+            assert!(!frame.rune_cast_marker);
+            assert!(game.rune_fx().is_none());
+            assert!(!game.has_committed_consumable(token));
+            assert!(game.tactical_slot().pending().is_none());
+            assert_eq!(game.tactical_slot().entries()[0].unwrap().count, item.count);
+            if !exotic {
+                assert_eq!(game.selected_consumable(), Some((appearance, None)));
+                assert_eq!(game.scanner_remaining, 0.0);
+            }
+        }
     }
 
     #[test]

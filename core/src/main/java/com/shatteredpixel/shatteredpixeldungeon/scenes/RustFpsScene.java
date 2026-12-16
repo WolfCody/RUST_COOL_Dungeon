@@ -1550,6 +1550,8 @@ public final class RustFpsScene extends PixelScene {
     private void validateTacticalScroll() {
         if (tacticalScrollToken != 0 && (!isCampaignItemOwned(tacticalScrollSource)
                 || tacticalScrollSource.quantity() != tacticalScrollQuantity
+                || (tacticalScrollSource instanceof Scroll
+                        && !((Scroll)tacticalScrollSource).canReadForFps(Dungeon.hero))
                 || (tacticalSpiritTarget != null
                         && ScrollOfRemoveCurse
                                 .adjacentSpirit(Dungeon.hero) != tacticalSpiritTarget)
