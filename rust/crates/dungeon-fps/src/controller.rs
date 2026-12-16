@@ -651,6 +651,13 @@ impl PlayerController {
         self.position
     }
 
+    /// Sleep interrupts horizontal movement but must not cancel a jump or fall.
+    pub(crate) fn stop_ground_motion(&mut self) {
+        if self.grounded() {
+            self.velocity = Vec2::default();
+        }
+    }
+
     /// Synchronize a position changed by an authoritative legacy campaign callback.
     /// Teleports clear velocity so the next fixed step cannot carry stale momentum.
     pub fn sync_campaign_position(&mut self, position: Vec2) -> Result<(), ControllerError> {

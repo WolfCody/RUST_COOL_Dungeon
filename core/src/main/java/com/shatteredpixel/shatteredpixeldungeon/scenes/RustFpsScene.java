@@ -1417,9 +1417,13 @@ public final class RustFpsScene extends PixelScene {
             if (!drink && identity == 6) {
                 com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.TELEPORT);
             }
+            if (!drink && identity == 7) {
+                com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.LULLABY);
+            }
             debitTacticalItem(tacticalScrollSource);
             bridge.tacticalScroll(tacticalScrollToken, 1);
             showFpsHudFeedback(drink ? "POTION USED"
+                    : identity == 7 ? "LULLABY / DROWSY"
                     : tacticalScrollTarget != null ? "SCROLL USED / ITEM IDENTIFIED" : "SCROLL USED");
         } else {
             showFpsHudFeedback("ACTION CANCELED / ITEM RETAINED");
@@ -4918,6 +4922,8 @@ public final class RustFpsScene extends PixelScene {
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_BURN_SECONDS], "BURN");
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_POISON_SECONDS], "POIS");
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_SLOW_SECONDS], "SLOW");
+            appendDebuffLabel(realtimeEffects, state[RustFpsBridge.LULLABY_DROWSY_SECONDS], "DROWSY");
+            appendDebuffLabel(realtimeEffects, state[RustFpsBridge.LULLABY_SLEEP_SECONDS], "SLEEP");
             boolean harmful = realtimeEffects.length() != 0;
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_HASTE_SECONDS], "FAST");
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_INVIS_SECONDS], "HIDE");

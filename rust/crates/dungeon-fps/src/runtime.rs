@@ -24,7 +24,7 @@ use crate::controller::{ControlInput, ControllerError, GridCollision, PlayerCont
 use crate::drink_fx::DrinkFx;
 use crate::enemy::{
     EnemyAttackEvent, EnemyAttackStyle, EnemyBrain, EnemyError, EnemyFrame, EnemyPerception,
-    EnemyStatusEffect, NoiseStimulus,
+    EnemyStatusEffect, Lullaby, NoiseStimulus,
 };
 use crate::enemy_alert::EnemyAlertNetwork;
 use crate::hitscan::{CylinderHitbox, HitscanError};
@@ -223,6 +223,9 @@ impl FpsEnemyUnit {
     ) -> Result<(), FpsRuntimeError> {
         // A cell-entry callback can change HP while echoing the live position.
         // Resetting the brain on that echo interrupts pursuit and attack timers.
+        if alive && hp < self.health.vitals().hp() {
+            self.brain.wake_from_lullaby();
+        }
         if !alive {
             self.brain.mark_dead();
         } else if !self.health.vitals().is_alive()
@@ -455,6 +458,7 @@ pub struct FpsRuntime {
     berserk: Option<berserk::Berserk>,
     tavern_impairment: u8,
     rune_fx: Option<RuneFx>,
+    lullaby: Lullaby,
 }
 
 impl Clone for FpsRuntime {
@@ -493,6 +497,7 @@ impl FpsRuntime {
             berserk: self.berserk,
             tavern_impairment: self.tavern_impairment,
             rune_fx: self.rune_fx,
+            lullaby: self.lullaby,
         }
     }
 
@@ -543,16 +548,14 @@ impl FpsRuntime {
             berserk: None,
             tavern_impairment: 0,
             rune_fx: None,
+            lullaby: Lullaby::default(),
         })
     }
 
     /// Start a cosmetic scroll sequence. Inventory ownership is a separate
     /// transaction; this method alone does not consume an item or apply magic.
     pub fn start_rune_fx(&mut self, seed: u64, tint: RuneTint) -> bool {
-        if !self.player_health.vitals().is_alive()
-            || self.rune_fx.is_some()
-            || self.drink_fx.is_some()
-        {
+        if !self.player_health.vitals().is_alive() || self.hands_busy() {
             return false;
         }
         self.rune_fx = Some(RuneFx::new(seed, tint));
@@ -575,7 +578,11 @@ impl FpsRuntime {
     /// The viewmodel's hands are occupied until the fixed-step animation ends.
     /// A committed inventory receipt alone does not keep the hands occupied.
     pub const fn hands_busy(&self) -> bool {
-        self.rune_fx.is_some() || self.drink_fx.is_some()
+        self.rune_fx.is_some() || self.drink_fx.is_some() || self.lullaby.asleep()
+    }
+
+    pub fn lullaby_timers(&self) -> [f32; 2] {
+        [self.lullaby.drowsy_seconds(), self.lullaby.sleep_seconds()]
     }
 
     /// Experimental tavern status, bounded to the two supported drink strengths.
@@ -668,11 +675,13 @@ impl FpsRuntime {
             self.berserk = self.berserk.map(|_| Default::default());
         }
         if player_hp < self.player_health.vitals().hp() {
+            self.lullaby.wake();
             self.parry.break_streak();
         }
         self.player_health
             .sync_campaign_health(player_hp, player_alive);
         if !self.player_health.vitals().is_alive() {
+            self.lullaby.wake();
             self.cancel_uncommitted_cast();
         }
         for (enemy, (position, hp, alive)) in self.enemies.iter_mut().zip(enemies.iter().copied()) {
@@ -786,8 +795,8 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
-        if self.rune_fx.is_some()
-            || self.drink_fx.is_some()
+        if self.hands_busy()
+            || self.lullaby.drowsy_seconds() > 0.0
             || self.pending_scroll.is_some()
             || self.scroll_receipt.is_some()
             || self.weapon.is_reloading()
@@ -934,8 +943,8 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
-        if self.rune_fx.is_some()
-            || self.drink_fx.is_some()
+        if self.hands_busy()
+            || self.lullaby.drowsy_seconds() > 0.0
             || self.pending_scroll.is_some()
             || self.scroll_receipt.is_some()
             || self.weapon.is_reloading()
@@ -970,14 +979,14 @@ impl FpsRuntime {
                     return Err(UseError::InvalidTarget);
                 }
             }
-            5 | 10 if target.is_none() => {}
+            5 | 6 | 10 if target.is_none() => {}
             _ => return Err(UseError::Unsupported),
         }
         let tint = if catalog.book.inspect(source).is_none() {
             RuneTint::Ember
         } else if identity.code == 5 {
             RuneTint::Azure
-        } else if identity.code == 10 {
+        } else if matches!(identity.code, 6 | 10) {
             RuneTint::Violet
         } else {
             RuneTint::Emerald
@@ -1085,7 +1094,17 @@ impl FpsRuntime {
         self.player_health
             .status_effects_mut()
             .clear(StatusKind::Invisibility);
-        if pending.identity.code == 10 {
+        if pending.identity.code == 6 {
+            self.lullaby.apply();
+            for (index, enemy) in self.enemies.iter_mut().enumerate() {
+                if enemy.terror_vulnerable
+                    && enemy.health.vitals().is_alive()
+                    && sense_for_enemy(senses, index, enemy.id()).player_visible
+                {
+                    enemy.brain.apply_lullaby();
+                }
+            }
+        } else if pending.identity.code == 10 {
             let position = self.player.position();
             for (index, enemy) in self.enemies.iter_mut().enumerate() {
                 let other = enemy.brain.position();
@@ -1253,6 +1272,9 @@ impl FpsRuntime {
                 .health
                 .apply_damage_event(event, DamageModifiers::neutral())
                 .map_err(FpsRuntimeError::Damage)?;
+            if result.hp_after < result.hp_before {
+                enemy.brain.wake_from_lullaby();
+            }
             if result.target_died {
                 enemy.brain.mark_dead();
                 self.adrenaline.register_kill();
@@ -1342,8 +1364,13 @@ impl FpsRuntime {
         query: &mut dyn FnMut(AimRay) -> Result<Option<f32>, HitscanError>,
     ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
         let mut rune_cast_marker = false;
-        let hands_busy = self.hands_busy();
+        // Keep controls blocked for the entire tick in which sleep expires.
+        let was_asleep = self.lullaby.asleep();
+        self.lullaby.advance(input.delta_seconds);
+        let asleep = was_asleep || self.lullaby.asleep();
+        let hands_busy = self.hands_busy() || asleep;
         if !self.player_health.vitals().is_alive() {
+            self.lullaby.wake();
             self.cancel_uncommitted_cast();
         } else if let Some(fx) = &mut self.rune_fx {
             rune_cast_marker = fx
@@ -1381,9 +1408,15 @@ impl FpsRuntime {
             .advance(input.delta_seconds)
             .map_err(FpsRuntimeError::Suppression)?;
         let movement_multiplier = self.player_status_effects.movement_multiplier();
-        let movement_intent = if input.controls.sprint {
-            (input.controls.move_forward * input.controls.move_forward
-                + input.controls.move_right * input.controls.move_right)
+        let mut controls = if asleep {
+            self.player.stop_ground_motion();
+            ControlInput::default()
+        } else {
+            input.controls
+        };
+        let movement_intent = if controls.sprint {
+            (controls.move_forward * controls.move_forward
+                + controls.move_right * controls.move_right)
                 .sqrt()
                 .clamp(0.0, 1.0)
         } else {
@@ -1395,7 +1428,6 @@ impl FpsRuntime {
             self.adrenaline.stamina_recovery_multiplier(),
         );
         let movement_multiplier = movement_multiplier * self.stamina.movement_multiplier();
-        let mut controls = input.controls;
         controls.move_forward *= movement_multiplier;
         controls.move_right *= movement_multiplier;
         self.player
@@ -1591,7 +1623,11 @@ impl FpsRuntime {
         let player_id = self.player_id();
         advance_realtime_status(&mut self.player_health, input.delta_seconds, damage)?;
         for enemy in &mut self.enemies {
+            let hp_before = enemy.health.vitals().hp();
             let died = advance_realtime_status(&mut enemy.health, input.delta_seconds, damage)?;
+            if enemy.health.vitals().hp() < hp_before {
+                enemy.brain.wake_from_lullaby();
+            }
             if let Some(source_id) = died {
                 enemy.brain.mark_dead();
                 if source_id == player_id {
@@ -1703,6 +1739,7 @@ impl FpsRuntime {
         let mut closest_spotter: Option<(f32, u64, Vec2)> = None;
         for (index, enemy) in self.enemies.iter().enumerate() {
             if player_invisible
+                || enemy.brain.asleep()
                 || !enemy.health.vitals().is_alive()
                 || !sense_for_enemy(input.enemy_senses, index, enemy.id()).player_visible
             {
@@ -1862,6 +1899,7 @@ impl FpsRuntime {
         }
 
         if !self.player_health.vitals().is_alive() {
+            self.lullaby.wake();
             self.parry = parry::Parry::default();
             self.cancel_uncommitted_cast();
         }
@@ -1870,6 +1908,7 @@ impl FpsRuntime {
             .max(0)
             .min(u16::MAX as i32) as u16;
         if damage_taken > 0 {
+            self.lullaby.wake();
             self.parry.break_streak();
         }
         self.stress.register_damage(damage_taken);
@@ -2262,6 +2301,69 @@ mod tests {
             .shot
             .is_some());
         assert_eq!(game.weapon().magazine(), magazine - 1);
+    }
+
+    #[test]
+    fn lullaby_commits_once_blocks_sleeping_controls_and_wakes_on_campaign_damage() {
+        use crate::tactical_slot::{Item, ItemKind};
+        let book = IdentificationBook::seeded(71);
+        let appearance = book
+            .appearance(Identity {
+                family: Family::Scroll,
+                code: 6,
+            })
+            .unwrap();
+        let entry = Entry {
+            item: Item {
+                id: 41,
+                kind: ItemKind::Scroll,
+                count: 2,
+            },
+            appearance,
+        };
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let mut game = runtime(Vec2::new(18.5, 18.5));
+        game.set_enemy_terror_vulnerable(0, true);
+        game.bind_consumables(book, &[entry]).unwrap();
+        let token = game.start_scroll(None, 9).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            ..FpsEnemySense::default()
+        }];
+        for _ in 0..53 {
+            game.step(input(STEP, false, &senses, None), collision)
+                .unwrap();
+            assert_eq!(game.lullaby_timers(), [0.0, 0.0]);
+            assert!(game.scroll_receipt().is_none());
+        }
+        game.step(input(STEP, false, &senses, None), collision)
+            .unwrap();
+        assert_eq!(game.lullaby_timers(), [5.0, 0.0]);
+        assert_eq!(game.scroll_receipt().unwrap().consumed.remaining_count, 1);
+        assert!(game.acknowledge_scroll_receipt(token));
+        for _ in 0..601 {
+            game.step(input(STEP, false, &senses, None), collision)
+                .unwrap();
+        }
+        assert!(game.lullaby_timers()[1] > 7.9);
+        assert!(game.enemies[0].brain.asleep());
+        let position = game.player.position();
+        let magazine = game.weapon.magazine();
+        let mut blocked = input(STEP, true, &senses, None);
+        blocked.controls.move_forward = 1.0;
+        game.step(blocked, collision).unwrap();
+        assert_eq!(game.player.position(), position);
+        assert_eq!(game.weapon.magazine(), magazine);
+        assert!(game.start_reload().is_err());
+        assert!(game.start_scroll(None, 10).is_err());
+        let enemy_position = game.enemies[0].brain.position();
+        game.sync_campaign_snapshot(position, 99, true, &[(enemy_position, 39, true)])
+            .unwrap();
+        assert_eq!(game.lullaby_timers(), [0.0, 0.0]);
+        assert!(!game.enemies[0].brain.asleep());
+        assert_eq!(game.tactical_slot.selected().unwrap().count, 1);
     }
 
     #[test]

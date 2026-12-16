@@ -184,6 +184,45 @@ impl Default for EnemyPerception {
     }
 }
 
+/// Shared fixed-step Lullaby state, separate from serialized campaign status slots.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub(crate) struct Lullaby {
+    remaining: f64,
+}
+
+impl Lullaby {
+    const DROWSY_SECONDS: f64 = 5.0;
+    const SLEEP_SECONDS: f64 = 8.0;
+
+    pub(crate) fn apply(&mut self) {
+        self.remaining = Self::DROWSY_SECONDS + Self::SLEEP_SECONDS;
+    }
+
+    pub(crate) fn advance(&mut self, delta_seconds: f32) {
+        self.remaining = (self.remaining - f64::from(delta_seconds)).max(0.0);
+    }
+
+    pub(crate) const fn asleep(self) -> bool {
+        self.remaining > 0.0 && self.remaining <= Self::SLEEP_SECONDS
+    }
+
+    pub(crate) fn drowsy_seconds(self) -> f32 {
+        (self.remaining - Self::SLEEP_SECONDS).max(0.0) as f32
+    }
+
+    pub(crate) fn sleep_seconds(self) -> f32 {
+        if self.asleep() {
+            self.remaining as f32
+        } else {
+            0.0
+        }
+    }
+
+    pub(crate) fn wake(&mut self) {
+        self.remaining = 0.0;
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnemyMode {
     Idle,
@@ -242,6 +281,7 @@ pub struct EnemyBrain {
     memory_remaining: f32,
     timer_remaining: f32,
     fear_remaining: f32,
+    lullaby: Lullaby,
     investigation_arrived: bool,
     investigation_search_elapsed: f32,
     windup_target_id: Option<u64>,
@@ -265,6 +305,7 @@ impl EnemyBrain {
             memory_remaining: 0.0,
             timer_remaining: 0.0,
             fear_remaining: 0.0,
+            lullaby: Lullaby::default(),
             investigation_arrived: false,
             investigation_search_elapsed: 0.0,
             windup_target_id: None,
@@ -296,6 +337,7 @@ impl EnemyBrain {
         self.investigation_arrived = false;
         self.investigation_search_elapsed = 0.0;
         self.fear_remaining = 0.0;
+        self.lullaby.wake();
         // This method is called by campaign sync only for living actors. A
         // reserved boss slot may have been inactive between fight phases.
         self.mode = EnemyMode::Idle;
@@ -348,11 +390,32 @@ impl EnemyBrain {
         {
             return;
         }
+        self.lullaby.wake();
         self.mode = EnemyMode::Recovering;
         self.timer_remaining = self.timer_remaining.max(duration_seconds);
         self.windup_target_id = None;
         self.velocity.x *= 0.12;
         self.velocity.y *= 0.12;
+    }
+
+    /// Start a drowsy period; interrupt an attack without changing health.
+    pub(crate) fn apply_lullaby(&mut self) {
+        if self.mode != EnemyMode::Dead {
+            self.lullaby.apply();
+            self.fear_remaining = 0.0;
+            self.velocity = Vec2::default();
+            self.mode = EnemyMode::Recovering;
+            self.timer_remaining = 0.0;
+            self.windup_target_id = None;
+        }
+    }
+
+    pub(crate) fn wake_from_lullaby(&mut self) {
+        self.lullaby.wake();
+    }
+
+    pub(crate) const fn asleep(self) -> bool {
+        self.lullaby.asleep()
     }
 
     /// A fear spell interrupts the current attack without changing health.
@@ -361,6 +424,7 @@ impl EnemyBrain {
         {
             return;
         }
+        self.lullaby.wake();
         self.fear_remaining = self.fear_remaining.max(duration_seconds.min(10.0));
         self.timer_remaining = 0.0;
         self.windup_target_id = None;
@@ -376,6 +440,7 @@ impl EnemyBrain {
     /// Mark the agent dead after the authoritative health system reports death.
     pub fn mark_dead(&mut self) {
         self.mode = EnemyMode::Dead;
+        self.lullaby.wake();
         self.fear_remaining = 0.0;
         self.velocity = Vec2::default();
         self.last_known_target = None;
@@ -505,6 +570,7 @@ impl EnemyBrain {
         }
 
         if !perception.player_alive {
+            self.lullaby.wake();
             self.fear_remaining = 0.0;
             self.mode = EnemyMode::Idle;
             self.last_known_target = None;
@@ -512,6 +578,17 @@ impl EnemyBrain {
             self.timer_remaining = 0.0;
             self.windup_target_id = None;
             self.advance_position(delta_seconds, None, 0.0, collision);
+            return Ok(self.frame(false, None));
+        }
+
+        // An affected enemy cannot attack or broadcast new visual contact
+        // while asleep. Drowsiness also interrupts the current attack.
+        self.lullaby.advance(delta_seconds);
+        if self.lullaby.drowsy_seconds() > 0.0 || self.lullaby.asleep() {
+            self.mode = EnemyMode::Recovering;
+            self.velocity = Vec2::default();
+            self.timer_remaining = 0.0;
+            self.windup_target_id = None;
             return Ok(self.frame(false, None));
         }
 
@@ -1718,6 +1795,31 @@ mod tests {
         assert_eq!(ai.windup_target_id, None);
         assert!(ai.timer_remaining >= 0.24);
         assert!(ai.velocity.length() < Vec2::new(2.0, 1.0).length());
+    }
+
+    #[test]
+    fn lullaby_has_bounded_phases_and_confirmed_hits_wake_the_enemy() {
+        let map = vec![false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let mut ai = enemy();
+        ai.apply_lullaby();
+        assert_eq!(ai.lullaby.drowsy_seconds(), 5.0);
+        for _ in 0..601 {
+            let frame = ai
+                .advance(1.0 / 120.0, perception(2.5, 2.0, true), collision)
+                .unwrap();
+            assert!(frame.attack.is_none());
+        }
+        assert!(ai.asleep());
+        assert!(ai.lullaby.sleep_seconds() > 7.9);
+        ai.apply_suppression(0.2);
+        assert!(ai.asleep());
+        ai.apply_hit_stagger(0.2);
+        assert!(!ai.asleep());
+        assert_eq!(ai.lullaby.drowsy_seconds(), 0.0);
+        ai.apply_lullaby();
+        ai.mark_dead();
+        assert_eq!(ai.lullaby, Lullaby::default());
     }
 
     #[test]
