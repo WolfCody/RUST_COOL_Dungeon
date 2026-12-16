@@ -118,7 +118,13 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int PELLET_FX_HEADER = 2;
     public static final int PELLET_FX_STRIDE = 3;
     public static final int MAX_PELLET_IMPACTS = 10;
-    public static final int STATE_FLOATS = DEBRIS_START + DEBRIS_STRIDE * DEBRIS_CAPACITY + PELLET_FX_HEADER + MAX_PELLET_IMPACTS * PELLET_FX_STRIDE;
+    public static final int LEGACY_STATE_FLOATS = DEBRIS_START + DEBRIS_STRIDE * DEBRIS_CAPACITY + PELLET_FX_HEADER + MAX_PELLET_IMPACTS * PELLET_FX_STRIDE;
+    public static final int REALTIME_BURN_SECONDS = LEGACY_STATE_FLOATS;
+    public static final int REALTIME_POISON_SECONDS = REALTIME_BURN_SECONDS + 1;
+    public static final int REALTIME_HASTE_SECONDS = REALTIME_POISON_SECONDS + 1;
+    public static final int REALTIME_INVIS_SECONDS = REALTIME_HASTE_SECONDS + 1;
+    public static final int REALTIME_SLOW_SECONDS = REALTIME_INVIS_SECONDS + 1;
+    public static final int STATE_FLOATS = REALTIME_SLOW_SECONDS + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;

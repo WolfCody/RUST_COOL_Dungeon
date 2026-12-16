@@ -9,6 +9,40 @@ public final class WolfJniTest {
         if (!ok) throw new AssertionError("Wolf JNI frame or upload mismatch");
     }
 
+    private static void realtimeStatusTail() {
+        int w = 12, n = w*w, cell = w*2+2;
+        int[] tiles = new int[n], directions = new int[n], empty = new int[0];
+        Arrays.fill(tiles, 1);
+        Arrays.fill(directions, -1);
+        float[] ceiling = new float[n];
+        Arrays.fill(ceiling, 2.8f);
+        boolean[] free = new boolean[n], blocked = new boolean[n];
+        Arrays.fill(free, true);
+        long session = nativeCreateFromLevelV2(w,w,cell,-1,1L,1,0,2.5f,2.5f,0f,
+                20,20,new float[n],ceiling,directions,new int[n],new float[n],blocked,blocked,free,
+                blocked,empty,tiles,empty,empty,empty,"",new float[5],true);
+        check(session != 0);
+        try {
+            int[] mapping = new int[13];
+            for (int i = 0; i < 12; i++) mapping[i] = i;
+            check(nativeTacticalUse(session,mapping,mapping,0,6,1,-1,-1,0) > 0);
+            float[] state = new float[STATE_FLOATS];
+            float[] legacy = new float[LEGACY_STATE_FLOATS];
+            float[] model = new float[nativeAk47TriangleCount()*3*GPU_VERTEX_STRIDE+GPU_VIEWMODEL_METADATA_FLOATS];
+            float[] profile = new FpsRenderStats().buffer;
+            check(nativeStepV2(session,0f,0f,0f,0f,0f,0f,false,false,false,false,false,
+                    0,5,1f,new float[0],legacy,model,profile)>=0);
+            check(nativeStepV2(session,0f,0f,0f,0f,0f,0f,false,false,false,false,false,
+                    0,5,1f,new float[0],state,model,profile)>=0);
+            check(state[REALTIME_HASTE_SECONDS] == 8f && state[REALTIME_POISON_SECONDS] == 0f);
+            check(nativeStepV2(session,1f/60f,0f,0f,0f,0f,0f,false,false,false,false,false,
+                    0,5,1f,new float[0],state,model,profile)>=0);
+            check(state[REALTIME_HASTE_SECONDS] > 0f && state[REALTIME_HASTE_SECONDS] < 8f);
+        } finally {
+            nativeDestroy(session);
+        }
+    }
+
     private static void campaignRide(int depth, boolean live, int hz) {
         int w = 12, n = w*w, cell = w*2+2;
         int[] tiles = new int[n], directions = new int[n], empty = new int[0];
@@ -403,6 +437,7 @@ public final class WolfJniTest {
     public static void main(String[] args) {
         System.load(args[0]);
         campaignLoadoutRoundTrip();
+        realtimeStatusTail();
         campaignRide(1,false,60);
         for (int hz : new int[]{30,60,120}) {
             campaignRide(1,true,hz);

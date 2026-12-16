@@ -264,6 +264,18 @@ const OUTPUT_FLOATS: usize = DEBRIS_START
     + DEBRIS_CAPACITY * DEBRIS_STRIDE
     + PELLET_FX_HEADER
     + MAX_PELLET_IMPACTS * PELLET_FX_STRIDE;
+// Optional fixed tail, beyond the maximum historical variable-length frame.
+const REALTIME_STATUS_FLOATS: usize = 5;
+const EXTENDED_OUTPUT_FLOATS: usize = OUTPUT_FLOATS + REALTIME_STATUS_FLOATS;
+
+fn valid_output_len(len: usize) -> bool {
+    len == OUTPUT_FLOATS || len == EXTENDED_OUTPUT_FLOATS
+}
+
+fn realtime_status_timers(runtime: &FpsRuntime) -> [f32; REALTIME_STATUS_FLOATS] {
+    use dungeon_fps::status_effects::StatusKind;
+    StatusKind::ALL.map(|kind| runtime.player_realtime_status().remaining_seconds(kind))
+}
 
 // Append the marks after the live debris, preserving every existing JNI offset.
 // Java reuses its array, so both counts are always sent, even on empty frames.
@@ -5052,7 +5064,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Ok(value) => value as usize,
         Err(_) => return -1,
     };
-    if output_len != OUTPUT_FLOATS {
+    if !valid_output_len(output_len) {
         throw_argument(&mut env, "FPS state output array has an invalid length");
         return -1;
     }
@@ -5210,6 +5222,19 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return -1;
     };
     copied_floats += count;
+    if output_len == EXTENDED_OUTPUT_FLOATS {
+        if env
+            .set_float_array_region(
+                &output,
+                OUTPUT_FLOATS as jint,
+                &realtime_status_timers(&session.runtime),
+            )
+            .is_err()
+        {
+            return -1;
+        }
+        copied_floats += REALTIME_STATUS_FLOATS;
+    }
     let version = session.door_panel_version();
     if let Some(start) = started {
         let profile = session
@@ -5264,7 +5289,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Ok(length) => length as usize,
         Err(_) => return 0,
     };
-    if output_len != OUTPUT_FLOATS {
+    if !valid_output_len(output_len) {
         throw_argument(&mut env, "Campaign sync output array has an invalid length");
         return 0;
     }
@@ -5445,7 +5470,19 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let copied = write_snapshot(&snapshot, &session.enemy_visual_kinds, |offset, data| {
         env.set_float_array_region(&output, offset, data)
     });
-    copied.is_ok() as jboolean
+    if copied.is_err() {
+        return 0;
+    }
+    if output_len == EXTENDED_OUTPUT_FLOATS {
+        return env
+            .set_float_array_region(
+                &output,
+                OUTPUT_FLOATS as jint,
+                &realtime_status_timers(&session.runtime),
+            )
+            .is_ok() as jboolean;
+    }
+    1
 }
 
 /// Return the cached static world-mesh vertex count for a live FPS session.
@@ -6575,6 +6612,15 @@ mod tests {
         assert_eq!(config.attack_skill, 11);
         assert_eq!(config.attack_damage_range, Some((3, 10)));
         assert_eq!(config.melee_damage_range, Some((2, 8)));
+    }
+
+    #[test]
+    fn realtime_hud_extension_preserves_historical_frame_size() {
+        assert!(valid_output_len(OUTPUT_FLOATS));
+        assert!(valid_output_len(EXTENDED_OUTPUT_FLOATS));
+        assert!(!valid_output_len(OUTPUT_FLOATS + 1));
+        assert!(!valid_output_len(OUTPUT_FLOATS - 1));
+        assert_eq!(EXTENDED_OUTPUT_FLOATS - OUTPUT_FLOATS, 5);
     }
 
     #[test]
