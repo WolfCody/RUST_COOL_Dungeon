@@ -724,6 +724,15 @@ impl FpsRuntime {
     /// Resolve a supported drink and its identification atomically. The
     /// receipt is the only consumption delta the durable inventory owner needs.
     pub fn drink_selected_consumable(&mut self) -> Result<Receipt, UseError> {
+        self.drink_selected_consumable_with_rules(false, 1)
+    }
+
+    /// Campaign policy is supplied as data; all effect math and consumption stay in Rust.
+    pub fn drink_selected_consumable_with_rules(
+        &mut self,
+        no_healing: bool,
+        hero_level: u16,
+    ) -> Result<Receipt, UseError> {
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
@@ -740,17 +749,50 @@ impl FpsRuntime {
             .book
             .resolve(appearance)
             .ok_or(UseError::InvalidBinding)?;
-        let (kind, duration, potency) = drink_effect(identity).ok_or(UseError::Unsupported)?;
         let mut effects = *self.player_health.status_effects();
-        effects
-            .apply(kind, duration, potency, self.player_id())
-            .map_err(|_| UseError::EffectRejected)?;
+        let healing = identity.family == Family::Potion && identity.code == 1;
+        let mut heal_amount = 0;
+        let mut campaign_effects = self.player_status_effects;
+        if healing {
+            // FPS analogue of the original healing potion. The short combat
+            // action restores the original budget immediately, capped at max HP.
+            effects.clear(StatusKind::Poison);
+            effects.clear(StatusKind::Slow);
+            for kind in [
+                EnemyStatusEffect::Weakness,
+                EnemyStatusEffect::Vulnerable,
+                EnemyStatusEffect::Cripple,
+            ] {
+                campaign_effects.remaining_seconds[kind.snapshot_slot()] = 0.0;
+            }
+            if no_healing {
+                // Legacy challenge: poison instead of restoring HP. Convert
+                // its turn-based damage to bounded, one-second FPS pulses.
+                let duration = f32::from(4 + hero_level.clamp(1, 30) / 2);
+                let total = dungeon_core::poison::total_incoming_damage(duration);
+                let potency = ((total as f32 / duration).ceil() as u16).max(1);
+                effects
+                    .apply(StatusKind::Poison, duration, potency, self.player_id())
+                    .map_err(|_| UseError::EffectRejected)?;
+            } else {
+                heal_amount = (0.8 * self.player_health.vitals().max_hp() as f32 + 14.0) as i32;
+            }
+        } else {
+            let (kind, duration, potency) = drink_effect(identity).ok_or(UseError::Unsupported)?;
+            effects
+                .apply(kind, duration, potency, self.player_id())
+                .map_err(|_| UseError::EffectRejected)?;
+        }
         let item = slot.commit(reservation.token)?;
         catalog
             .book
             .identify(appearance)
             .map_err(|_| UseError::InvalidBinding)?;
         *self.player_health.status_effects_mut() = effects;
+        self.player_status_effects = campaign_effects;
+        if heal_amount > 0 {
+            self.heal_player(heal_amount);
+        }
         self.tactical_slot = slot;
         self.consumable_catalog = Some(catalog);
         Ok(Receipt {
@@ -2021,6 +2063,50 @@ mod tests {
     }
 
     #[test]
+    fn healing_potion_cures_and_respects_campaign_challenge() {
+        use crate::tactical_slot::{Item, ItemKind};
+        let book = IdentificationBook::seeded(12);
+        let appearance = book
+            .appearance(Identity {
+                family: Family::Potion,
+                code: 1,
+            })
+            .unwrap();
+        let entry = Entry {
+            item: Item {
+                id: 36,
+                kind: ItemKind::Potion,
+                count: 1,
+            },
+            appearance,
+        };
+        for restricted in [false, true] {
+            let mut game = runtime(Vec2::new(18.0, 18.0));
+            game.player_health.sync_campaign_health(10, true);
+            game.apply_status_effect(1, StatusKind::Poison, 5.0, 2, 7)
+                .unwrap();
+            game.apply_status_effect(1, StatusKind::Slow, 5.0, 0, 7)
+                .unwrap();
+            game.player_status_effects.apply(EnemyStatusEffect::Weakness);
+            game.player_status_effects.apply(EnemyStatusEffect::Hex);
+            game.bind_consumables(book, &[entry]).unwrap();
+            let receipt = game
+                .drink_selected_consumable_with_rules(restricted, 8)
+                .unwrap();
+            assert_eq!(receipt.remaining_count, 0);
+            assert_eq!(game.player_health().vitals().hp(), if restricted { 10 } else { 100 });
+            assert_eq!(
+                game.player_realtime_status().is_active(StatusKind::Poison),
+                restricted
+            );
+            assert!(!game.player_realtime_status().is_active(StatusKind::Slow));
+            assert!(!game.player_status_effects.is_active(EnemyStatusEffect::Weakness));
+            assert!(game.player_status_effects.is_active(EnemyStatusEffect::Hex));
+            assert!(game.identification_book().unwrap().inspect(appearance).is_some());
+        }
+    }
+
+    #[test]
     fn unsupported_potion_does_not_spend_or_reveal_the_item() {
         use crate::identification::Family;
         use crate::tactical_slot::{Item, ItemKind};
@@ -2029,7 +2115,7 @@ mod tests {
         let appearance = book
             .appearance(Identity {
                 family: Family::Potion,
-                code: 1,
+                code: 0,
             })
             .unwrap();
         let entry = Entry {
