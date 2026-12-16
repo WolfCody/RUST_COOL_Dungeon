@@ -3234,12 +3234,62 @@ fn render_mesh_viewmodel_gpu_inner(
     if let (Some(visual), Some(anchor)) = (scroll, paw_anchor) {
         let start = triangle_count * 3 * GPU_VIEWMODEL_VERTEX_STRIDE;
         triangle_count += visual.write_geometry(anchor, &mut output[start..]);
+        illuminate_scroll_paw(mesh, visual, anchor, &mut output[..start]);
     }
 
     // Unskinned meshes only use the first three floats in the common tail.
     let metadata = output.len() - GPU_VIEWMODEL_METADATA_FLOATS;
     output[metadata..metadata + 3].copy_from_slice(&mesh.muzzle_socket);
     Ok(triangle_count)
+}
+
+/// Small local reflection of the runes on the fur, calculated on existing
+/// support-paw vertices. No light entity, extra triangles or JNI frame fields.
+fn illuminate_scroll_paw(
+    mesh: &ViewmodelMesh,
+    visual: &scroll::ScrollVisual,
+    anchor: [f32; 3],
+    vertices: &mut [f32],
+) {
+    let energy = visual.paper.iter().fold(0.0_f32, |maximum, cell| {
+        maximum.max(cell.glow.max(cell.heat) * cell.alpha)
+    }) * visual.reach;
+    if energy <= 0.0 {
+        return;
+    }
+    let shift = visual.offset();
+    let light = [
+        anchor[0] + shift[0] + 0.04,
+        anchor[1] + shift[1] + 0.20,
+        anchor[2] + shift[2],
+    ];
+    let triangle_stride = 3 * GPU_VIEWMODEL_VERTEX_STRIDE;
+    for (triangle, data) in mesh
+        .triangles
+        .iter()
+        .zip(vertices.chunks_exact_mut(triangle_stride))
+    {
+        if triangle.part != MeshPart::SupportPaw {
+            continue;
+        }
+        for vertex in data.chunks_exact_mut(GPU_VIEWMODEL_VERTEX_STRIDE) {
+            let delta = [
+                light[0] - vertex[0],
+                light[1] - vertex[1],
+                light[2] - vertex[2],
+            ];
+            let squared_distance = delta.iter().map(|v| v * v).sum::<f32>();
+            let direction = normalize(delta);
+            let facing =
+                (vertex[3] * direction[0] + vertex[4] * direction[1] + vertex[5] * direction[2])
+                    .max(0.0);
+            let attenuation = (1.0 - squared_distance / 0.42_f32.powi(2)).max(0.0);
+            let strength = energy * attenuation * (0.18 + 0.82 * facing) * 0.12;
+            for (channel, tint) in vertex[8..11].iter_mut().zip(visual.tint) {
+                *channel = (*channel + tint * strength).min(1.0);
+            }
+        }
+    }
 }
 
 /// Create the FPS camera pose from the authoritative player snapshot.
@@ -3649,6 +3699,27 @@ mod tests {
             cast[len - GPU_VIEWMODEL_METADATA_FLOATS..]
         );
         assert!(cast.iter().all(|value| value.is_finite()));
+        let mut unlit = visual.clone();
+        for cell in &mut unlit.paper {
+            cell.glow = 0.0;
+        }
+        let mut cold = vec![0.0; len];
+        render_scroll_viewmodel_gpu(kind, pose, &unlit, &mut cold).unwrap();
+        let mut reflected = false;
+        for (index, triangle) in mesh.triangles.iter().enumerate() {
+            let start = index * stride;
+            for corner in 0..3 {
+                let offset = start + corner * GPU_VIEWMODEL_VERTEX_STRIDE;
+                assert_eq!(&cast[offset..offset + 8], &cold[offset..offset + 8]);
+                if triangle.part == MeshPart::SupportPaw {
+                    reflected |= cast[offset + 8] > cold[offset + 8];
+                    assert!(cast[offset + 8] >= cold[offset + 8]);
+                } else {
+                    assert_eq!(&cast[offset..offset + 12], &cold[offset..offset + 12]);
+                }
+            }
+        }
+        assert!(reflected, "at least one paw vertex receives rune light");
     }
 
     #[test]
