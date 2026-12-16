@@ -743,6 +743,16 @@ public final class FpsLevelSnapshot {
         return current;
     }
 
+    /** Commit a Rust-selected hidden door into the authoritative campaign map. */
+    public boolean revealDoorForFps(int cell) {
+        Level level = requireCurrentFloor();
+        if (cell < 0 || cell >= level.map.length || level.map[cell] != Terrain.SECRET_DOOR) {
+            return false;
+        }
+        Level.set(cell, Terrain.discover(level.map[cell]), level);
+        return true;
+    }
+
     /**
      * Open a normal wooden door without invoking the old GameScene/CharSprite
      * presentation callbacks. Rust's world mesh receives the updated cell via

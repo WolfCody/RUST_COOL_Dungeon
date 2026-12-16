@@ -3451,6 +3451,13 @@ public final class RustFpsScene extends PixelScene {
                     }
                 }
 
+                if (!phaseChanged && !campaignCellTeleported && controlsAvailable
+                        && !inventoryOpen && !radioShopOpen && Dungeon.hero.isAlive()
+                        && !Game.switchingScene() && state[RustFpsBridge.NEARBY_SECRET_DOOR] >= 0f) {
+                    campaignContentChanged |= activeLevelSnapshot.revealDoorForFps(
+                            (int) state[RustFpsBridge.NEARBY_SECRET_DOOR]);
+                }
+
                 // A Rust kill invokes the original Mob.die hook above. Refresh
                 // Rust's heap/enemy snapshot even when the player did not enter
                 // another cell during this frame.
