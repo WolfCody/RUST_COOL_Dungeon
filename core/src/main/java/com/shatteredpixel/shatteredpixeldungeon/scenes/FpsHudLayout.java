@@ -42,14 +42,22 @@ final class FpsHudLayout {
                 .26f, .112f);
     }
 
+    private static final float[] DEFAULT_FIELD_THEME = {
+            .035f, .044f, .047f, .60f, .055f, .060f, .050f, .80f,
+            .23f, .17f, .09f, .92f, .65f, .52f, .31f, .75f
+    };
+
     /** One immutable map per on-foot layout. Drawing and touch use the same instances. */
     static final class Controls {
         final Rect status, pack, exit, leanLeft, leanRight, swap, light, jump;
-        final Rect grenade, reset, interact, parry, primary, secondary, feedback;
+        final Rect grenade, reset, interact, parry, primary, secondary, feedback, tactical;
+        final float[] theme;
         final boolean blade;
 
         private Controls(boolean blade) {
             this.blade = blade;
+            tactical = TACTICAL;
+            theme = DEFAULT_FIELD_THEME;
             // On a phone the two index fingers rest on the outside pads.
             // The heavy strike is one short move inwards from the sweep.
             parry = blade ? new Rect(.032f, .046f, .124f, .198f) : PARRY;
@@ -72,6 +80,17 @@ final class FpsHudLayout {
             grenade = blade ? new Rect(.865f, .322f, .111f, .107f) : THROW;
             reset = blade ? new Rect(.742f, .322f, .111f, .107f) : RESET_SHOP;
         }
+
+        private Controls(boolean blade, Rect[] rects, float[] theme) {
+            this.blade = blade;
+            this.theme = theme;
+            status = rects[0]; pack = rects[1]; exit = rects[2];
+            leanLeft = rects[3]; leanRight = rects[4]; swap = rects[5];
+            light = rects[6]; jump = rects[7]; grenade = rects[8];
+            reset = rects[9]; interact = rects[10]; parry = rects[11];
+            primary = rects[12]; secondary = rects[13]; feedback = rects[14];
+            tactical = rects[15];
+        }
     }
 
     private static final Controls STANDARD = new Controls(false);
@@ -79,6 +98,26 @@ final class FpsHudLayout {
 
     static Controls onFoot(boolean blade) {
         return blade ? BERSERK : STANDARD;
+    }
+
+    /** Validate the Rust packet once; retain the historical layout as fallback. */
+    static Controls nativeOnFoot(boolean blade, float[] data) {
+        if (data == null || data.length != 80) return onFoot(blade);
+        for (float value : data) {
+            if (!Float.isFinite(value) || value < 0f || value > 1f) return onFoot(blade);
+        }
+        Rect[] rects = new Rect[16];
+        for (int i = 0; i < rects.length; i++) {
+            int p = i * 4;
+            if (data[p + 2] <= 0f || data[p + 3] <= 0f
+                    || data[p] + data[p + 2] > 1f || data[p + 1] + data[p + 3] > 1f) {
+                return onFoot(blade);
+            }
+            rects[i] = new Rect(data[p], data[p + 1], data[p + 2], data[p + 3]);
+        }
+        float[] theme = new float[16];
+        System.arraycopy(data, 64, theme, 0, theme.length);
+        return new Controls(blade, rects, theme);
     }
 
     static final Rect DEATH = new Rect(0.315f, 0.365f, 0.370f, 0.283f);

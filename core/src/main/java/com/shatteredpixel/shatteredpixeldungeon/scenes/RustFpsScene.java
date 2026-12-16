@@ -236,9 +236,12 @@ public final class RustFpsScene extends PixelScene {
     private final java.util.BitSet clearedShelves = new java.util.BitSet();
     private int lastCleared;
 
+    private FpsHudLayout.Controls fieldHudStandard = FpsHudLayout.onFoot(false);
+    private FpsHudLayout.Controls fieldHudBlade = FpsHudLayout.onFoot(true);
+
     private FpsHudLayout.Controls controls() {
-        return FpsHudLayout.onFoot(bridge != null
-                && (int)bridge.state()[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.BERSERK);
+        return bridge != null && (int)bridge.state()[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.BERSERK
+                ? fieldHudBlade : fieldHudStandard;
     }
 
     private boolean showParry() {
@@ -836,6 +839,8 @@ public final class RustFpsScene extends PixelScene {
                 activeLevelSnapshot = FpsLevelSnapshot.captureCurrentFloor();
             }
             bridge = new RustFpsBridge(activeLevelSnapshot, redMoon);
+            fieldHudStandard = FpsHudLayout.nativeOnFoot(false, RustFpsBridge.fieldHudLayout(false));
+            fieldHudBlade = FpsHudLayout.nativeOnFoot(true, RustFpsBridge.fieldHudLayout(true));
             if (live && activeLevelSnapshot != null && Dungeon.hero != null && Dungeon.hero.fpsRealtimeStatus() != null
                     && !bridge.restoreRealtimeStatus(Dungeon.hero.fpsRealtimeStatus())) {
                 Gdx.app.error("WolfStatus", "Rejected invalid realtime status snapshot");
@@ -3555,7 +3560,7 @@ public final class RustFpsScene extends PixelScene {
             float seconds = (System.nanoTime() - tacticalStartNanos) / 1_000_000_000f;
             if (seconds < .30f) return;
             tacticalHoldChecked = true;
-            float scale = Math.max(1f, FpsHudLayout.TACTICAL.w(Gdx.graphics.getWidth()));
+            float scale = Math.max(1f, controls().tactical.w(Gdx.graphics.getWidth()));
             int decision = RustFpsBridge.tacticalGesture(seconds,
                     (tacticalLastX - tacticalStartX) / scale,
                     (tacticalLastY - tacticalStartY) / scale,
@@ -3689,7 +3694,7 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
             if (!inventoryOpen && tacticalQuickMask() != 0
-                    && FpsHudLayout.TACTICAL.contains(screenX, screenY, width, height)) {
+                    && controls().tactical.contains(screenX, screenY, width, height)) {
                 consumePointer(pointer);
                 if (tacticalPointer == -1) {
                     tacticalPointer = pointer;
@@ -3913,12 +3918,12 @@ public final class RustFpsScene extends PixelScene {
                 } else if (tacticalWheelOpen) {
                     int choice = tacticalWheelChoiceAt(screenX, screenY);
                     if (choice >= 0) tacticalQuickSelection = choice;
-                    if (choice >= 0 || tacticalWheelTap || !FpsHudLayout.TACTICAL.contains(
+                    if (choice >= 0 || tacticalWheelTap || !controls().tactical.contains(
                             screenX, screenY, Gdx.graphics.getWidth(), Gdx.graphics.getHeight())) {
                         clearInputState();
                     }
                 } else {
-                    float scale = Math.max(1f, FpsHudLayout.TACTICAL.w(Gdx.graphics.getWidth()));
+                    float scale = Math.max(1f, controls().tactical.w(Gdx.graphics.getWidth()));
                     resolveTacticalGesture((System.nanoTime() - tacticalStartNanos) / 1_000_000_000f,
                             (screenX - tacticalStartX) / scale, (screenY - tacticalStartY) / scale);
                 }
@@ -4285,6 +4290,24 @@ public final class RustFpsScene extends PixelScene {
             renderer.rect(x + border, y + border, w - border * 2.0f, h - border * 2.0f);
         }
 
+        /** Field pads share the cached Rust palette; no extra batches or assets. */
+        private void drawFieldButton(ShapeRenderer renderer, FpsHudLayout.Rect rect,
+                float width, float height, boolean emphasis, boolean pressed) {
+            float x = rect.x(width), y = rect.bottom(height);
+            float w = rect.w(width), h = rect.h(height);
+            float border = Math.max(1f, height / 360f);
+            float[] theme = controls().theme;
+            int fill = pressed ? 8 : emphasis ? 4 : 0;
+            renderer.setColor(theme[fill], theme[fill + 1], theme[fill + 2], theme[fill + 3]);
+            renderer.rect(x, y, w, h);
+            float edgeAlpha = theme[15] * (pressed ? 1f : emphasis ? .85f : .55f);
+            renderer.setColor(theme[12], theme[13], theme[14], edgeAlpha);
+            renderer.rect(x, y + h - border, w, border);
+            renderer.rect(x, y + h * .35f, border, h * .65f);
+            renderer.rect(x + w * .74f, y, w * .26f, border);
+            renderer.rect(x + w - border, y, border, h * .28f);
+        }
+
         private void drawLabel(SpriteBatch target, BitmapFont type, CharSequence label,
                 float x, float y, float width, int align) {
             type.draw(target, label, x, y, 0, label.length(), Math.max(1.0f, width),
@@ -4326,8 +4349,8 @@ public final class RustFpsScene extends PixelScene {
         private void drawMenuButtons(float width, float height) {
             FpsHudLayout.Controls pads = controls();
             shapes.begin(ShapeRenderer.ShapeType.Filled);
-            if (!redMoon) drawActionButton(shapes, pads.pack, width, height, inventoryOpen, false);
-            drawActionButton(shapes, pads.exit, width, height, false, false);
+            if (!redMoon) drawFieldButton(shapes, pads.pack, width, height, inventoryOpen, false);
+            drawFieldButton(shapes, pads.exit, width, height, false, false);
             shapes.end();
             batch.begin();
             font.setColor(0.89f, 0.86f, 0.78f, 1.0f);
@@ -4451,10 +4474,10 @@ public final class RustFpsScene extends PixelScene {
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             drawCrosshair(width, height);
             drawMovementHint(width, height);
-            drawActionButton(shapes, pads.leanLeft, width, height, false, leanLeftHeld);
-            drawActionButton(shapes, pads.leanRight, width, height, false, leanRightHeld);
-            drawActionButton(shapes, pads.swap, width, height, false, weaponSwitchPressed);
-            drawActionButton(shapes, pads.light, width, height, false, light);
+            drawFieldButton(shapes, pads.leanLeft, width, height, false, leanLeftHeld);
+            drawFieldButton(shapes, pads.leanRight, width, height, false, leanRightHeld);
+            drawFieldButton(shapes, pads.swap, width, height, false, weaponSwitchPressed);
+            drawFieldButton(shapes, pads.light, width, height, false, light);
             if (blade) {
                 FpsBladeHud.draw(shapes, pads, width, height, parryState,
                         state[RustFpsBridge.BLADE_PROGRESS], fireInput.touchHeld());
@@ -4466,26 +4489,25 @@ public final class RustFpsScene extends PixelScene {
                 bladeCaption(1, pads.secondary, bladeHeavy, resized);
                 bladeCaption(2, pads.primary, bladeSweep, resized);
             } else {
-                drawActionButton(shapes, pads.secondary, width, height, jammed || magazine <= 5, reloading);
-                drawActionButton(shapes, pads.primary, width, height, true, fireInput.touchHeld());
+                drawFieldButton(shapes, pads.secondary, width, height, jammed || magazine <= 5, reloading);
+                drawFieldButton(shapes, pads.primary, width, height, true, fireInput.touchHeld());
                 if (showParry()) {
-                    drawActionButton(shapes, pads.parry, width, height,
+                    drawFieldButton(shapes, pads.parry, width, height,
                             parryState >= 1 && parryState <= 4, parryState == 2 || parryState == 4);
                     int cue = parryState >= 0 && parryState < parryLabels.length ? parryState : 0;
                     positionOverlayLabel(5, parryLabels[cue], pads.parry);
                 }
             }
-            if (canResetShop()) drawActionButton(shapes, pads.reset,
+            if (canResetShop()) drawFieldButton(shapes, pads.reset,
                     width, height, false, resetShelvesPressed);
-            if (throwStack != null || bridge.throwVisible()) drawActionButton(shapes,
+            if (throwStack != null || bridge.throwVisible()) drawFieldButton(shapes,
                     pads.grenade, width, height, false, bridge.throwVisible());
-            drawActionButton(shapes, pads.jump, width, height, false,
+            drawFieldButton(shapes, pads.jump, width, height, false,
                     state[RustFpsBridge.PLAYER_GROUNDED] < 0.5f);
             if (interaction) {
-                drawActionButton(shapes, pads.interact, width, height, true, false);
+                drawFieldButton(shapes, pads.interact, width, height, true, false);
             }
-            shapes.setColor(0.018f, 0.020f, 0.022f, 0.87f);
-            shapes.rect(plateX, plateY, plate.w(width), plateH);
+            drawFieldButton(shapes, plate, width, height, true, false);
             shapes.setColor(0.25f, 0.24f, 0.20f, 1.0f);
             shapes.rect(barX, barY, barWidth, barH);
             if (healthRatio >= 0.5f) {
@@ -4562,8 +4584,8 @@ public final class RustFpsScene extends PixelScene {
                 drawLabel(batch, font, hudText.begin().append("F-1 ").append(throwStack == null ? 0 : throwStack.quantity()),
                         pads.grenade, width, height);
             }
-            drawLabel(batch, font, "SWITCH", pads.swap, width, height);
-            drawLabel(batch, font, blade ? "LIGHT" : light ? "LIGHT ON" : "LIGHT OFF",
+            drawLabel(batch, font, "SWAP", pads.swap, width, height);
+            drawLabel(batch, font, light ? "LIGHT ON" : "LIGHT",
                     pads.light, width, height);
             CharSequence reloadText = reloading
                     ? hudText.begin().append((int)(state[RustFpsBridge.RELOAD_PROGRESS] * 100.0f)).append('%')
@@ -4844,9 +4866,9 @@ public final class RustFpsScene extends PixelScene {
             if (selected == null) return;
             int mask = tacticalQuickMask();
             int count = Integer.bitCount(mask);
-            FpsHudLayout.Rect box = FpsHudLayout.TACTICAL;
+            FpsHudLayout.Rect box = controls().tactical;
             radioUiShapes.begin(ShapeRenderer.ShapeType.Filled);
-            drawActionButton(radioUiShapes, box, width, height, true, tacticalWheelOpen);
+            drawFieldButton(radioUiShapes, box, width, height, true, tacticalWheelOpen);
             if (tacticalWheelOpen) {
                 radioUiShapes.setColor(.54f, .43f, .25f, .82f);
                 radioUiShapes.circle(width * .5f, height * .53f, height * .322f, 40);
@@ -4855,7 +4877,7 @@ public final class RustFpsScene extends PixelScene {
                 int rank = 0;
                 for (int i = 0; i < Math.min(8, QuickSlot.SIZE); i++) {
                     if ((mask & (1 << i)) == 0) continue;
-                    drawActionButton(radioUiShapes,
+                    drawFieldButton(radioUiShapes,
                             FpsHudLayout.tacticalChoice(rank++, count, width, height),
                             width, height, Dungeon.quickslot.getItem(i) == selected, false);
                 }
@@ -4942,7 +4964,7 @@ public final class RustFpsScene extends PixelScene {
                 Item item = Dungeon.quickslot.getItem(slot);
                 slotEquipped[slot] = item instanceof EquipableItem && isCampaignGearEquipped(item);
                 boolean radioSelected = radioShopOpen && item instanceof OperatorRadio;
-                drawActionButton(radioUiShapes, slotBoxes[slot], width, height,
+                drawFieldButton(radioUiShapes, slotBoxes[slot], width, height,
                         assigningQuickSlotItem != null || slotEquipped[slot] || radioSelected,
                         radioSelected);
             }

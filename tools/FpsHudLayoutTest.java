@@ -12,6 +12,7 @@ final class FpsHudLayoutTest {
         checkHealthIcon(Path.of(args[0]));
         checkFireInput();
         checkTouchSprint();
+        checkNativeLayoutPacket();
         checkIndependentTouches();
         check(1536, 691); // Berserk on the owner's phone
         check(2400, 1080);
@@ -19,6 +20,24 @@ final class FpsHudLayoutTest {
         check(1280, 720);
         check(480, 360); // compact 4:3 landscape
         System.out.println("FPS HUD layout and touch mapping OK for 20:9, 16:9 and 4:3");
+    }
+
+    private static void checkNativeLayoutPacket() {
+        float[] data = new float[80];
+        for (int i = 0; i < 16; i++) {
+            data[i * 4] = i * .02f;
+            data[i * 4 + 1] = .1f;
+            data[i * 4 + 2] = .1f;
+            data[i * 4 + 3] = .1f;
+        }
+        data[64] = .35f;
+        FpsHudLayout.Controls pads = FpsHudLayout.nativeOnFoot(true, data);
+        expect(pads.blade && pads.primary.left == data[48], "Rust primary pad index");
+        expect(pads.tactical.left == data[60], "Rust tactical pad index");
+        expect(pads.theme[0] == .35f, "Rust palette index");
+        data[64] = Float.NaN;
+        expect(FpsHudLayout.nativeOnFoot(true, data) == FpsHudLayout.onFoot(true), "invalid packet fallback");
+        expect(FpsHudLayout.nativeOnFoot(false, null) == FpsHudLayout.onFoot(false), "old native fallback");
     }
 
     private static void checkTouchSprint() {
