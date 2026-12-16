@@ -729,6 +729,16 @@ impl PlayerController {
         input: ControlInput,
         collision: GridCollision<'_>,
     ) -> Result<(), ControllerError> {
+        self.update_with_speed_multiplier(delta_seconds, input, collision, 1.0)
+    }
+
+    pub(crate) fn update_with_speed_multiplier(
+        &mut self,
+        delta_seconds: f32,
+        input: ControlInput,
+        collision: GridCollision<'_>,
+        speed_multiplier: f32,
+    ) -> Result<(), ControllerError> {
         if !delta_seconds.is_finite() || delta_seconds <= 0.0 {
             return Err(ControllerError::InvalidDelta);
         }
@@ -787,7 +797,7 @@ impl PlayerController {
             self.config.walk_speed
         };
         let target_velocity = if has_input {
-            desired_direction.scaled(target_speed)
+            desired_direction.scaled(target_speed * speed_multiplier)
         } else {
             Vec2::default()
         };

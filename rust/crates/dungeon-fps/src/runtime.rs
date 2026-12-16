@@ -29,6 +29,7 @@ use crate::projectile::{
 };
 use crate::ray::{AimRay, Vec3};
 use crate::stamina::Stamina;
+use crate::status_effects::{StatusEffects, StatusError, StatusKind};
 use crate::stress::StressResponse;
 use crate::suppression::{SuppressionConfig, SuppressionError, SuppressionState};
 use crate::target_damage::{FpsDamageEvent, FpsDamageKind, FpsTargetState, TargetDamageError};
@@ -619,6 +620,37 @@ impl FpsRuntime {
         &self.player_health
     }
 
+    /// Apply a new real-time effect to a living actor. Unknown/dead targets
+    /// return false without consuming an item in a future tactical transaction.
+    pub fn apply_status_effect(
+        &mut self,
+        target_id: u64,
+        kind: StatusKind,
+        duration_seconds: f32,
+        potency: u16,
+        source_id: u64,
+    ) -> Result<bool, StatusError> {
+        let target = if target_id == self.player_id() {
+            Some(&mut self.player_health)
+        } else {
+            self.enemies
+                .iter_mut()
+                .find(|enemy| enemy.id() == target_id)
+                .map(|enemy| &mut enemy.health)
+        };
+        let Some(target) = target.filter(|target| target.vitals().is_alive()) else {
+            return Ok(false);
+        };
+        target
+            .status_effects_mut()
+            .apply(kind, duration_seconds, potency, source_id)?;
+        Ok(true)
+    }
+
+    pub fn player_realtime_status(&self) -> &StatusEffects {
+        self.player_health.status_effects()
+    }
+
     pub fn player_status_effect_remaining(&self, effect: EnemyStatusEffect) -> f32 {
         self.player_status_effects.remaining_seconds(effect)
     }
@@ -824,7 +856,12 @@ impl FpsRuntime {
         controls.move_forward *= movement_multiplier;
         controls.move_right *= movement_multiplier;
         self.player
-            .update(input.delta_seconds, controls, collision)
+            .update_with_speed_multiplier(
+                input.delta_seconds,
+                controls,
+                collision,
+                self.player_health.status_effects().movement_multiplier(),
+            )
             .map_err(FpsRuntimeError::Controller)?;
         let adrenaline_focus = self.adrenaline.intensity();
         let handling_penalty_scale = 1.0 - 0.18 * adrenaline_focus;
@@ -999,8 +1036,21 @@ impl FpsRuntime {
             );
         }
 
+        let player_id = self.player_id();
+        advance_realtime_status(&mut self.player_health, input.delta_seconds, damage)?;
+        for enemy in &mut self.enemies {
+            let died = advance_realtime_status(&mut enemy.health, input.delta_seconds, damage)?;
+            if let Some(source_id) = died {
+                enemy.brain.mark_dead();
+                if source_id == player_id {
+                    self.adrenaline.register_kill();
+                }
+                self.enemy_alert_network
+                    .report_ally_down(enemy.id(), enemy.brain.position());
+            }
+        }
+
         let player_position = self.player.position();
-        let player_id = self.player_health.target_id();
         let player_alive_before_projectiles = self.player_health.vitals().is_alive();
         // Projectiles spawned by enemy AI later in this tick are advanced
         // on the next tick. No active projectile means no collision targets
@@ -1089,9 +1139,14 @@ impl FpsRuntime {
         // A visible, living enemy broadcasts its position to nearby allies.
         // Pick the closest valid spotter with an ID tie-break so this remains
         // deterministic even if the host sends perception entries reordered.
+        let player_invisible = self
+            .player_health
+            .status_effects()
+            .is_active(StatusKind::Invisibility);
         let mut closest_spotter: Option<(f32, u64, Vec2)> = None;
         for (index, enemy) in self.enemies.iter().enumerate() {
-            if !enemy.health.vitals().is_alive()
+            if player_invisible
+                || !enemy.health.vitals().is_alive()
                 || !sense_for_enemy(input.enemy_senses, index, enemy.id()).player_visible
             {
                 continue;
@@ -1156,7 +1211,7 @@ impl FpsRuntime {
                 player_id,
                 player_position,
                 player_alive,
-                player_visible: sense.player_visible,
+                player_visible: sense.player_visible && !player_invisible,
                 magic_bolt_path_clear: sense.magic_bolt_path_clear,
                 player_defense_skill: input.player_defense_skill,
                 player_defense_roll_multiplier: input.player_defense_roll_multiplier,
@@ -1173,7 +1228,12 @@ impl FpsRuntime {
             };
             let brain_frame = enemy
                 .brain
-                .advance(input.delta_seconds, perception, collision)
+                .advance_with_speed_multiplier(
+                    input.delta_seconds,
+                    perception,
+                    collision,
+                    enemy.health.status_effects().movement_multiplier(),
+                )
                 .map_err(FpsRuntimeError::Enemy)?;
 
             if let Some(event) = brain_frame.attack {
@@ -1281,6 +1341,42 @@ impl FpsRuntime {
             damage: std::mem::take(damage),
         })
     }
+}
+
+/// Tick real-time effects through the canonical target damage pipeline.
+fn advance_realtime_status(
+    target: &mut FpsTargetState,
+    delta_seconds: f32,
+    damage: &mut Vec<FpsDamageFeedback>,
+) -> Result<Option<u64>, FpsRuntimeError> {
+    if !target.vitals().is_alive() {
+        target.status_effects_mut().clear_all();
+        return Ok(None);
+    }
+    let pulses = target
+        .status_effects_mut()
+        .advance(delta_seconds)
+        .map_err(|_| FpsRuntimeError::Controller(ControllerError::InvalidDelta))?;
+    for pulse in pulses.into_iter().flatten() {
+        let event = FpsDamageEvent {
+            source_id: pulse.source_id,
+            target_id: target.target_id(),
+            damage: pulse.damage,
+            kind: match pulse.kind {
+                StatusKind::Burning => FpsDamageKind::Burning,
+                _ => FpsDamageKind::Poison,
+            },
+        };
+        let resolution = target
+            .apply_damage_event(event, DamageModifiers::neutral())
+            .map_err(FpsRuntimeError::Damage)?;
+        damage.push(FpsDamageFeedback::from_resolution(event, resolution));
+        if resolution.target_died {
+            target.status_effects_mut().clear_all();
+            return Ok(Some(pulse.source_id));
+        }
+    }
+    Ok(None)
 }
 
 /// Suppress living enemies close to the visible hitscan segment. The segment
@@ -1550,6 +1646,97 @@ mod tests {
             player_defense_roll_multiplier: 1.0,
             enemy_attack_roll_multipliers: &[],
         }
+    }
+
+    #[test]
+    fn realtime_status_damage_is_authoritative_for_player_and_enemy() {
+        let mut game = runtime(Vec2::new(18.0, 18.0));
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            ..FpsEnemySense::default()
+        }];
+        assert!(game
+            .apply_status_effect(1, StatusKind::Poison, 2.0, 3, 7)
+            .unwrap());
+        assert!(game
+            .apply_status_effect(7, StatusKind::Burning, 2.0, 40, 1)
+            .unwrap());
+        for _ in 0..119 {
+            let frame = game
+                .step(input(STEP, false, &senses, None), collision)
+                .unwrap();
+            assert!(frame.damage.is_empty());
+        }
+        let frame = game
+            .step(input(STEP, false, &senses, None), collision)
+            .unwrap();
+        assert_eq!(frame.player_hp, 97);
+        assert_eq!(frame.enemies[0].health, 0);
+        assert_eq!(frame.enemies[0].brain.mode, EnemyMode::Dead);
+        assert!(frame.damage.iter().any(|feedback| {
+            feedback.event.kind == FpsDamageKind::Burning
+                && feedback.event.source_id == 1
+                && feedback.target_died
+        }));
+        assert_eq!(game.enemies()[0].health().status_effects().flags(), 0);
+        assert!(!game
+            .apply_status_effect(7, StatusKind::Haste, 1.0, 0, 1)
+            .unwrap());
+    }
+
+    #[test]
+    fn realtime_invisibility_blocks_visual_contact_but_not_noise() {
+        let mut game = runtime(Vec2::new(10.0, 14.0));
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let mut senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            ..FpsEnemySense::default()
+        }];
+        assert!(game
+            .apply_status_effect(1, StatusKind::Invisibility, 5.0, 0, 1)
+            .unwrap());
+        let frame = game
+            .step(input(STEP, false, &senses, None), collision)
+            .unwrap();
+        assert_eq!(frame.enemies[0].brain.mode, EnemyMode::Idle);
+        senses[0].noise = Some(NoiseStimulus {
+            source_id: 1,
+            position: Vec2::new(10.0, 10.0),
+            intensity: 1.0,
+        });
+        let frame = game
+            .step(input(STEP, false, &senses, None), collision)
+            .unwrap();
+        assert_eq!(frame.enemies[0].brain.mode, EnemyMode::Investigating);
+    }
+
+    #[test]
+    fn realtime_haste_increases_full_axis_speed() {
+        let mut normal = runtime(Vec2::new(18.0, 18.0));
+        let mut hasted = normal.clone();
+        assert!(hasted
+            .apply_status_effect(1, StatusKind::Haste, 5.0, 0, 1)
+            .unwrap());
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            ..FpsEnemySense::default()
+        }];
+        let mut step = input(STEP, false, &senses, None);
+        step.controls.move_forward = 1.0;
+        for _ in 0..120 {
+            normal.step(step, collision).unwrap();
+            hasted.step(step, collision).unwrap();
+        }
+        assert!(
+            hasted.player_controller().velocity().length()
+                > normal.player_controller().velocity().length()
+        );
     }
 
     #[test]

@@ -11,6 +11,7 @@ use dungeon_core::character_damage::{
 
 use crate::combat::ShotImpact;
 use crate::enemy::{EnemyAttackEvent, EnemyAttackStyle};
+use crate::status_effects::StatusEffects;
 
 /// Origin/type metadata retained with a resolved FPS damage event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +23,8 @@ pub enum FpsDamageKind {
     EnemyProjectile,
     PlayerCounter,
     PlayerPulse,
+    Burning,
+    Poison,
 }
 
 /// A target-addressed damage event emitted by any real-time gameplay source.
@@ -55,6 +58,7 @@ pub struct FpsTargetState {
     vitals: CharacterVitals,
     shields: Vec<ShieldBuff>,
     invulnerable: bool,
+    status_effects: StatusEffects,
 }
 
 impl FpsTargetState {
@@ -64,6 +68,7 @@ impl FpsTargetState {
             vitals,
             shields: Vec::new(),
             invulnerable: false,
+            status_effects: StatusEffects::default(),
         }
     }
 
@@ -81,8 +86,19 @@ impl FpsTargetState {
         }
     }
 
+    pub fn status_effects(&self) -> &StatusEffects {
+        &self.status_effects
+    }
+
+    pub fn status_effects_mut(&mut self) -> &mut StatusEffects {
+        &mut self.status_effects
+    }
+
     /// Synchronize HP and death state after an original campaign callback.
     pub fn sync_campaign_health(&mut self, hp: i32, alive: bool) {
+        if !alive || !self.vitals.is_alive() {
+            self.status_effects.clear_all();
+        }
         let maximum = self.vitals.max_hp().max(0);
         self.vitals.set_hp(hp.clamp(0, maximum));
         self.vitals.set_death_marked(alive && hp <= 0);
