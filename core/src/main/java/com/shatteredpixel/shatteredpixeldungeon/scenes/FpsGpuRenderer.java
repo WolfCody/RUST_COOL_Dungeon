@@ -598,6 +598,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Vector3 cameraDirection = new Vector3();
     private final Vector3 axisX = new Vector3();
     private float flashlightRange;
+    private float blindnessFog;
     private final Vector3 flashlightPosition = new Vector3();
     private final Vector3 flashlightDirection = new Vector3();
     private final Vector3 flashPosition = new Vector3();
@@ -838,6 +839,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             throw new IllegalArgumentException("Rust AK viewmodel has invalid vertex or muzzle metadata");
         }
         int weaponVertexCount = weaponFloatCount / STRIDE;
+        blindnessFog = !inCabin && state[RustFpsBridge.PLAYER_BLINDNESS_SECONDS] > 0f ? 1.65f : 0f;
         liftHeight = state[RustFpsBridge.LIFT_HEIGHT];
         gateClosed = state[RustFpsBridge.LIFT_GATE];
         groceryMask = (int) state[RustFpsBridge.GROCERY_MASK];
@@ -1361,7 +1363,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             ratBillboardShader.setUniformf("u_flashlightIntensity", lampIntensity);
             setSceneLight(ratBillboardShader);
             ratBillboardShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
-            ratBillboardShader.setUniformf("u_fogDensity", 0.075f);
+            ratBillboardShader.setUniformf("u_fogDensity", Math.max(0.075f, blindnessFog));
             ratBillboardShader.setUniformf("u_alpha", 1.0f);
             ratBillboardShader.setUniformf("u_shadowPass", 0.0f);
             ratBillboardShader.setUniformi("u_texture", 0);
@@ -1615,7 +1617,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 camera.position.x, camera.position.y, camera.position.z);
         worldShader.setUniformf("u_sunDirection", -0.34f, 0.46f, 0.82f);
         worldShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
-        worldShader.setUniformf("u_fogDensity", fogDensity);
+        worldShader.setUniformf("u_fogDensity", camera == worldCamera
+                ? Math.max(fogDensity, blindnessFog) : fogDensity);
         worldShader.setUniformf("u_flashPos",
                 flashPosition.x, flashPosition.y, flashPosition.z);
         worldShader.setUniformf("u_flashColor", 1.0f, 0.34f, 0.12f);
@@ -2443,7 +2446,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             ratBillboardShader.setUniformf("u_flashlightIntensity", lampIntensity);
             setSceneLight(ratBillboardShader);
             ratBillboardShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
-            ratBillboardShader.setUniformf("u_fogDensity", 0.075f);
+            ratBillboardShader.setUniformf("u_fogDensity", Math.max(0.075f, blindnessFog));
             ratBillboardShader.setUniformf("u_shadowPass", 0.0f);
             ratBillboardShader.setUniformf("u_alpha", 1.0f);
             ratBillboardShader.setUniformi("u_texture", 0);
@@ -2563,7 +2566,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             ratBillboardShader.setUniformf("u_flashlightIntensity", lampIntensity);
             setSceneLight(ratBillboardShader);
             ratBillboardShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
-            ratBillboardShader.setUniformf("u_fogDensity", 0.075f);
+            ratBillboardShader.setUniformf("u_fogDensity", Math.max(0.075f, blindnessFog));
             ratBillboardShader.setUniformi("u_texture", 0);
             ratBillboardShader.setUniformf("u_alpha", 1.0f);
 

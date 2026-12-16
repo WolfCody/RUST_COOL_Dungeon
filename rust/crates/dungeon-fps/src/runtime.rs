@@ -43,6 +43,21 @@ use crate::target_damage::{FpsDamageEvent, FpsDamageKind, FpsTargetState, Target
 use crate::weapon::{WeaponError, WeaponFrame, WeaponInput, WeaponState};
 use dungeon_core::character_damage::{DamageModifiers, DamageResolution};
 
+const RETRIBUTION_BLIND_SECONDS: f32 = 10.0;
+const BLIND_SIGHT_DISTANCE_SQUARED: f32 = 2.0;
+
+fn retribution_damage(hero_hp: i32, hero_max_hp: i32, hp: i32, max_hp: i32) -> u16 {
+    let missing = 1.0 - hero_hp as f32 / hero_max_hp.max(1) as f32;
+    let power = (4.45 * missing).clamp(0.0, 4.0);
+    (max_hp as f32 / 10.0 + hp as f32 * power * 0.225).round() as u16
+}
+
+fn within_blind_sight(origin: Vec2, target: Vec2, remaining: f32) -> bool {
+    let dx = target.x - origin.x;
+    let dy = target.y - origin.y;
+    remaining <= 0.0 || dx * dx + dy * dy <= BLIND_SIGHT_DISTANCE_SQUARED
+}
+
 /// Active campaign debuffs carried by the Rust-owned FPS player.
 ///
 /// Durations use real-time simulation seconds. Degrade is tracked and exposed
@@ -155,6 +170,7 @@ pub struct FpsEnemyUnit {
     hitbox_center_height: f32,
     swept: bool,
     terror_vulnerable: bool,
+    blindness_remaining: f32,
 }
 
 impl FpsEnemyUnit {
@@ -194,6 +210,7 @@ impl FpsEnemyUnit {
             hitbox_center_height,
             swept: false,
             terror_vulnerable: true,
+            blindness_remaining: 0.0,
         })
     }
 
@@ -463,6 +480,7 @@ pub struct FpsRuntime {
     rune_fx: Option<RuneFx>,
     lullaby: Lullaby,
     scanner_remaining: f64,
+    player_blindness_remaining: f32,
 }
 
 impl Clone for FpsRuntime {
@@ -503,6 +521,7 @@ impl FpsRuntime {
             rune_fx: self.rune_fx,
             lullaby: self.lullaby,
             scanner_remaining: self.scanner_remaining,
+            player_blindness_remaining: self.player_blindness_remaining,
         }
     }
 
@@ -555,6 +574,7 @@ impl FpsRuntime {
             rune_fx: None,
             lullaby: Lullaby::default(),
             scanner_remaining: 0.0,
+            player_blindness_remaining: 0.0,
         })
     }
 
@@ -693,6 +713,7 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             self.lullaby.wake();
             self.scanner_remaining = 0.0;
+            self.player_blindness_remaining = 0.0;
             self.cancel_uncommitted_cast();
         }
         for (enemy, (position, hp, alive)) in self.enemies.iter_mut().zip(enemies.iter().copied()) {
@@ -926,6 +947,9 @@ impl FpsRuntime {
             .map_err(|_| UseError::InvalidBinding)?;
         *self.player_health.status_effects_mut() = effects;
         self.player_status_effects = campaign_effects;
+        if healing {
+            self.player_blindness_remaining = 0.0;
+        }
         if heal_amount > 0 {
             self.heal_player(heal_amount);
         }
@@ -969,6 +993,9 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
+        if self.player_blindness_remaining > 0.0 {
+            return Err(UseError::Unsupported);
+        }
         if self.hands_busy()
             || self.lullaby.drowsy_seconds() > 0.0
             || self.pending_scroll.is_some()
@@ -1008,7 +1035,7 @@ impl FpsRuntime {
                     return Err(UseError::InvalidTarget);
                 }
             }
-            5 | 6 | 7 | 10 if target.is_none() => {}
+            5 | 6 | 7 | 9 | 10 if target.is_none() => {}
             _ => return Err(UseError::Unsupported),
         }
         let tint = if catalog.book.inspect(source).is_none() {
@@ -1066,6 +1093,65 @@ impl FpsRuntime {
         self.pending_drink = None;
         self.drink_fx = None;
         self.rune_fx = None;
+    }
+
+    pub const fn player_blindness_remaining(&self) -> f32 {
+        self.player_blindness_remaining
+    }
+
+    pub fn restore_player_blindness_remaining(&mut self, seconds: f32) -> bool {
+        if !(0.0..=RETRIBUTION_BLIND_SECONDS).contains(&seconds) {
+            return false;
+        }
+        self.player_blindness_remaining = seconds;
+        true
+    }
+
+    fn apply_retribution(
+        &mut self,
+        senses: &[FpsEnemySense],
+        damage: &mut Vec<FpsDamageFeedback>,
+    ) -> Result<(), FpsRuntimeError> {
+        let player = self.player_health.vitals();
+        let source_id = self.player_id();
+        let origin = self.player.position();
+        let already_blind = self.player_blindness_remaining;
+        let (hero_hp, hero_max_hp) = (player.hp(), player.max_hp());
+        for (index, enemy) in self.enemies.iter_mut().enumerate() {
+            let vitals = enemy.health.vitals();
+            if !vitals.is_alive()
+                || !sense_for_enemy(senses, index, enemy.id()).player_visible
+                || !within_blind_sight(origin, enemy.brain.position(), already_blind)
+            {
+                continue;
+            }
+            let event = FpsDamageEvent {
+                source_id,
+                target_id: enemy.id(),
+                damage: retribution_damage(hero_hp, hero_max_hp, vitals.hp(), vitals.max_hp()),
+                kind: FpsDamageKind::PlayerPulse,
+            };
+            let result = enemy
+                .health
+                .apply_damage_event(event, DamageModifiers::neutral())
+                .map_err(FpsRuntimeError::Damage)?;
+            damage.push(FpsDamageFeedback::from_resolution(event, result));
+            if result.target_died {
+                enemy.brain.mark_dead();
+                self.adrenaline.register_kill();
+                self.enemy_alert_network
+                    .report_ally_down(enemy.id(), enemy.brain.position());
+            } else {
+                enemy.blindness_remaining = RETRIBUTION_BLIND_SECONDS;
+                if result.hp_after < result.hp_before {
+                    enemy.brain.wake_from_lullaby();
+                }
+            }
+        }
+        self.player_blindness_remaining = RETRIBUTION_BLIND_SECONDS;
+        self.player_status_effects
+            .apply(EnemyStatusEffect::Weakness);
+        Ok(())
     }
 
     fn finish_scroll(&mut self, senses: &[FpsEnemySense], collision: GridCollision<'_>) -> bool {
@@ -1429,6 +1515,11 @@ impl FpsRuntime {
         query: &mut dyn FnMut(AimRay) -> Result<Option<f32>, HitscanError>,
     ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
         let mut rune_cast_marker = false;
+        self.player_blindness_remaining =
+            (self.player_blindness_remaining - input.delta_seconds).max(0.0);
+        for enemy in &mut self.enemies {
+            enemy.blindness_remaining = (enemy.blindness_remaining - input.delta_seconds).max(0.0);
+        }
         self.scanner_remaining = (self.scanner_remaining - f64::from(input.delta_seconds)).max(0.0);
         // Keep controls blocked for the entire tick in which sleep expires.
         let was_asleep = self.lullaby.asleep();
@@ -1438,6 +1529,7 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             self.lullaby.wake();
             self.scanner_remaining = 0.0;
+            self.player_blindness_remaining = 0.0;
             self.cancel_uncommitted_cast();
         } else if let Some(fx) = &mut self.rune_fx {
             rune_cast_marker = fx
@@ -1451,8 +1543,15 @@ impl FpsRuntime {
         // the adapter's perception and aim snapshot refer to the old position.
         let teleport_cast =
             rune_cast_marker && self.pending_scroll.is_some_and(|p| p.identity.code == 5);
+        let retribution_cast =
+            rune_cast_marker && self.pending_scroll.is_some_and(|p| p.identity.code == 9);
+        let damage = &mut buffers.damage;
+        damage.clear();
         if rune_cast_marker && !teleport_cast {
             self.finish_scroll(input.enemy_senses, collision);
+            if retribution_cast && self.scroll_receipt.is_some() {
+                self.apply_retribution(input.enemy_senses, damage)?;
+            }
         }
         if let Some(fx) = &mut self.drink_fx {
             let contact = fx
@@ -1613,8 +1712,6 @@ impl FpsRuntime {
             None
         };
 
-        let damage = &mut buffers.damage;
-        damage.clear();
         damage.reserve(combat_frame.impacts.len());
         for impact in combat_frame.impacts.iter().copied() {
             let target_id = impact.hit.target_id;
@@ -1809,6 +1906,11 @@ impl FpsRuntime {
                 || enemy.brain.asleep()
                 || !enemy.health.vitals().is_alive()
                 || !sense_for_enemy(input.enemy_senses, index, enemy.id()).player_visible
+                || !within_blind_sight(
+                    enemy.brain.position(),
+                    player_position,
+                    enemy.blindness_remaining,
+                )
             {
                 continue;
             }
@@ -1872,7 +1974,13 @@ impl FpsRuntime {
                 player_id,
                 player_position,
                 player_alive,
-                player_visible: sense.player_visible && !player_invisible,
+                player_visible: sense.player_visible
+                    && !player_invisible
+                    && within_blind_sight(
+                        enemy.brain.position(),
+                        player_position,
+                        enemy.blindness_remaining,
+                    ),
                 magic_bolt_path_clear: sense.magic_bolt_path_clear,
                 player_defense_skill: input.player_defense_skill,
                 player_defense_roll_multiplier: input.player_defense_roll_multiplier,
@@ -1901,7 +2009,13 @@ impl FpsRuntime {
                 enemy_attacks.push(event);
             }
             let alive = enemy.health.vitals().is_alive();
-            let visible = sense.player_visible && alive;
+            let visible = sense.player_visible
+                && alive
+                && within_blind_sight(
+                    player_position,
+                    brain_frame.position,
+                    self.player_blindness_remaining,
+                );
             let dx = brain_frame.position.x - player_position.x;
             let dy = brain_frame.position.y - player_position.y;
             let scanned = self.scanner_remaining > 0.0
@@ -1978,6 +2092,7 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             self.lullaby.wake();
             self.scanner_remaining = 0.0;
+            self.player_blindness_remaining = 0.0;
             self.parry = parry::Parry::default();
             self.cancel_uncommitted_cast();
         }
@@ -2764,6 +2879,75 @@ mod tests {
         assert!(!game.acknowledge_scroll_receipt(canceled));
         assert!(game.acknowledge_scroll_receipt(token));
         assert!(!game.acknowledge_scroll_receipt(token));
+    }
+
+    #[test]
+    fn retribution_commits_damage_and_blindness_only_at_the_cast_marker() {
+        use crate::tactical_slot::{Item, ItemKind};
+        let mut game = runtime(Vec2::new(10.0, 13.0));
+        let book = IdentificationBook::seeded(88);
+        let appearance = book
+            .appearance(Identity {
+                family: Family::Scroll,
+                code: 9,
+            })
+            .unwrap();
+        let entry = Entry {
+            item: Item {
+                id: 45,
+                kind: ItemKind::Scroll,
+                count: 1,
+            },
+            appearance,
+        };
+        game.bind_consumables(book, &[entry]).unwrap();
+        let token = game.start_scroll(None, 4).unwrap();
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            ..FpsEnemySense::default()
+        }];
+        let hp = game.enemies[0].health.vitals().hp();
+        for _ in 0..53 {
+            game.step(input(STEP, false, &senses, None), collision)
+                .unwrap();
+            assert_eq!(game.player_blindness_remaining(), 0.0);
+            assert_eq!(game.enemies[0].health.vitals().hp(), hp);
+        }
+        let frame = game
+            .step(input(STEP, false, &senses, None), collision)
+            .unwrap();
+        assert!(frame
+            .damage
+            .iter()
+            .any(|feedback| feedback.event.target_id == 7));
+        assert!(game.enemies[0].health.vitals().hp() < hp);
+        assert_eq!(
+            game.enemies[0].blindness_remaining,
+            RETRIBUTION_BLIND_SECONDS
+        );
+        assert_eq!(game.player_blindness_remaining(), RETRIBUTION_BLIND_SECONDS);
+        assert!(game
+            .player_status_effects
+            .is_active(EnemyStatusEffect::Weakness));
+        assert_eq!(game.scroll_receipt().unwrap().token, token);
+        assert!(game.acknowledge_scroll_receipt(token));
+        assert_eq!(game.start_scroll(None, 0), Err(UseError::Unsupported));
+        assert!(!game.restore_player_blindness_remaining(f32::NAN));
+        assert_eq!(retribution_damage(100, 100, 50, 50), 5);
+        assert_eq!(retribution_damage(10, 100, 50, 50), 50);
+        assert!(!within_blind_sight(
+            Vec2::new(10., 10.),
+            Vec2::new(10., 13.),
+            1.
+        ));
+        assert!(within_blind_sight(
+            Vec2::new(10., 10.),
+            Vec2::new(11., 11.),
+            1.
+        ));
     }
 
     #[test]

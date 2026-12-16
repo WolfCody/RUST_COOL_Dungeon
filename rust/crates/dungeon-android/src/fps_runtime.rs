@@ -306,6 +306,7 @@ const SCANNER_OUTPUT_FLOATS: usize = LULLABY_OUTPUT_FLOATS + 1 + MAX_RENDERED_EN
 
 const SECRET_DOOR_OUTPUT_FLOATS: usize = SCANNER_OUTPUT_FLOATS + 1;
 const PROXIMITY_OUTPUT_FLOATS: usize = SECRET_DOOR_OUTPUT_FLOATS + 1;
+const BLINDNESS_OUTPUT_FLOATS: usize = PROXIMITY_OUTPUT_FLOATS + 1;
 
 fn nearby_secret_door(tiles: &[i32], width: usize, height: usize, pos: Vec2) -> Option<usize> {
     const SECRET_DOOR: i32 = 16; // Legacy campaign Terrain.SECRET_DOOR.
@@ -357,11 +358,12 @@ fn valid_output_len(len: usize) -> bool {
         || len == SCANNER_OUTPUT_FLOATS
         || len == SECRET_DOOR_OUTPUT_FLOATS
         || len == PROXIMITY_OUTPUT_FLOATS
+        || len == BLINDNESS_OUTPUT_FLOATS
 }
 
-fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; PROXIMITY_OUTPUT_FLOATS - OUTPUT_FLOATS] {
+fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; BLINDNESS_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    let mut tail = [0.0; PROXIMITY_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    let mut tail = [0.0; BLINDNESS_OUTPUT_FLOATS - OUTPUT_FLOATS];
     tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
         session
             .runtime
@@ -407,6 +409,7 @@ fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; PROXIMITY_OUTPUT_FLOATS
             underfoot_pickup_cell(&session.solid, session.width, session.height, position)
                 .map_or(-1.0, |cell| cell as f32);
     }
+    tail[PROXIMITY_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.player_blindness_remaining();
     tail
 }
 
