@@ -1224,7 +1224,7 @@ public final class RustFpsScene extends PixelScene {
             tacticalScrollToken = token;
             tacticalScrollTarget = item;
             tacticalScrollQuantity = source.quantity();
-            setInventoryOpen(false);
+            if (inventoryOpen) setInventoryOpen(false);
             showFpsHudFeedback("READING SCROLL");
             return true;
         }
@@ -1247,7 +1247,7 @@ public final class RustFpsScene extends PixelScene {
         if (used > 0) {
             revealTacticalItem(item);
             debitTacticalItem(item);
-            setInventoryOpen(false);
+            if (inventoryOpen) setInventoryOpen(false);
             showFpsHudFeedback("POTION USED");
             syncCampaignWorldAfterInventoryMutation();
         } else {
@@ -2932,13 +2932,13 @@ public final class RustFpsScene extends PixelScene {
         if (devConsoleOpen) return;
 
         if (touchInput != null) touchInput.tacticalHoldTick();
-        if (tacticalWheelOpen) {
-            if (!tacticalInputAvailable() || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
-                clearInputState();
-            } else {
-                return;
-            }
+        if (tacticalWheelOpen
+                && (!tacticalInputAvailable() || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE))) {
+            if (touchInput != null) touchInput.closeTacticalWheel();
+            else tacticalWheelOpen = false;
         }
+        // The wheel owns only its selection pointer. Other fingers and the
+        // fixed-step clock continue normally, including movement and firing.
 
         if (campaignDialogue) {
             try {
@@ -3014,6 +3014,10 @@ public final class RustFpsScene extends PixelScene {
                 && (interactPressed || Gdx.input.isKeyJustPressed(Input.Keys.G)
                 || Gdx.input.isKeyJustPressed(Input.Keys.ENTER));
         interactPressed = false;
+        if (!tacticalWheelOpen && tacticalInputAvailable()
+                && Gdx.input.isKeyJustPressed(Input.Keys.Q)) {
+            resolveTacticalGesture(0f, 0f, 0f);
+        }
         boolean fireAllowed = controlsAvailable && !inventoryOpen && !radioShopOpen
                 && bridge.state()[RustFpsBridge.PLAYER_ALIVE] > 0.5f;
         if (fireAllowed && Gdx.input.isKeyJustPressed(Input.Keys.SPACE)) {
@@ -3026,7 +3030,7 @@ public final class RustFpsScene extends PixelScene {
         boolean weaponSwitch = tacticalScrollToken == 0 && controlsAvailable && !inventoryOpen && !radioShopOpen
                 && (weaponSwitchPressed || Gdx.input.isKeyJustPressed(Input.Keys.T));
         boolean leanLeft = !inventoryOpen && !radioShopOpen
-                && (leanLeftHeld || Gdx.input.isKeyPressed(Input.Keys.Q));
+                && (leanLeftHeld || Gdx.input.isKeyPressed(Input.Keys.Z));
         boolean leanRight = !inventoryOpen && !radioShopOpen
                 && (leanRightHeld || Gdx.input.isKeyPressed(Input.Keys.E));
         float leanAxis = (leanRight ? 1.0f : 0.0f) - (leanLeft ? 1.0f : 0.0f);
@@ -3551,10 +3555,16 @@ public final class RustFpsScene extends PixelScene {
         private long tacticalStartNanos;
         private boolean tacticalHoldChecked, tacticalWheelTap;
 
+        private void closeTacticalWheel() {
+            tacticalPointer = -1;
+            tacticalHoldChecked = tacticalWheelTap = false;
+            tacticalWheelOpen = false;
+        }
+
         private void tacticalHoldTick() {
             if (tacticalPointer < 0 || tacticalHoldChecked || tacticalWheelOpen) return;
             if (!tacticalInputAvailable()) {
-                clearInputState();
+                closeTacticalWheel();
                 return;
             }
             float seconds = (System.nanoTime() - tacticalStartNanos) / 1_000_000_000f;
@@ -3685,7 +3695,8 @@ public final class RustFpsScene extends PixelScene {
                 }
                 return true;
             }
-            if (tacticalWheelOpen) {
+            if (tacticalWheelOpen && (FpsHudLayout.tacticalWheelContains(screenX, screenY, width, height)
+                    || controls().tactical.contains(screenX, screenY, width, height))) {
                 consumePointer(pointer);
                 if (tacticalPointer == -1) {
                     tacticalPointer = pointer;
@@ -3708,6 +3719,10 @@ public final class RustFpsScene extends PixelScene {
             }
             if (slot >= 0) {
                 consumePointer(pointer);
+                if (tacticalWheelOpen) {
+                    closeTacticalWheel();
+                    return true;
+                }
                 if (!inventoryOpen) {
                     useFpsQuickSlot(slot);
                 } else if (assigningQuickSlotItem != null) {
@@ -3853,7 +3868,6 @@ public final class RustFpsScene extends PixelScene {
                 tacticalLastY = screenY;
                 return true;
             }
-            if (tacticalWheelOpen) return true;
             if (campaignDialogue || ascensionPromptOpen()) return false;
             if (drivingSurfaceCar) {
                 float width = Gdx.graphics.getWidth(), height = Gdx.graphics.getHeight();
@@ -3914,13 +3928,13 @@ public final class RustFpsScene extends PixelScene {
             if (pointer == tacticalPointer) {
                 tacticalPointer = -1;
                 if (!tacticalInputAvailable()) {
-                    clearInputState();
+                    closeTacticalWheel();
                 } else if (tacticalWheelOpen) {
                     int choice = tacticalWheelChoiceAt(screenX, screenY);
                     if (choice >= 0) tacticalQuickSelection = choice;
                     if (choice >= 0 || tacticalWheelTap || !controls().tactical.contains(
                             screenX, screenY, Gdx.graphics.getWidth(), Gdx.graphics.getHeight())) {
-                        clearInputState();
+                        closeTacticalWheel();
                     }
                 } else {
                     float scale = Math.max(1f, controls().tactical.w(Gdx.graphics.getWidth()));
@@ -3944,7 +3958,7 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
-            if (pointer == tacticalPointer) clearInputState();
+            if (pointer == tacticalPointer) closeTacticalWheel();
             if (campaignDialogue || ascensionPromptOpen()) return false;
             return releasePointer(pointer, true);
         }
@@ -4000,9 +4014,7 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private void clearPointers() {
-            tacticalPointer = -1;
-            tacticalHoldChecked = tacticalWheelTap = false;
-            tacticalWheelOpen = false;
+            closeTacticalWheel();
             carPedalPointer = carSteerPointer = -1;
             movementPointer = -1;
             movementSprinting = false;

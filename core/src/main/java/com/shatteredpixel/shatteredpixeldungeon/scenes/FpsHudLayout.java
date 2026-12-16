@@ -24,6 +24,13 @@ final class FpsHudLayout {
     static final Rect TACTICAL = new Rect(0.594f, 0.735f, 0.108f, 0.122f);
 
     /** Centered radial presentation; touch and rendering share these bounds. */
+    static boolean tacticalWheelContains(float x, float y, float width, float height) {
+        if (width <= 0f || height <= 0f) return false;
+        float dx = (x - width * .5f) / height;
+        float dy = y / height - .47f;
+        return dx * dx + dy * dy <= .322f * .322f;
+    }
+
     static Rect tacticalChoice(int index, int count, float screenWidth, float screenHeight) {
         double angle = 2.0 * Math.PI * index / count - Math.PI * 0.5;
         float aspect = screenHeight / Math.max(1f, screenWidth);
