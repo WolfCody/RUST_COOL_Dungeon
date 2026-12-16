@@ -109,6 +109,7 @@ impl Catalog {
 pub enum ExoticDrinkKind {
     Stamina = 1,
     Mastery = 2,
+    AquaticRejuvenation = 3,
 }
 
 impl TryFrom<u8> for ExoticDrinkKind {
@@ -118,6 +119,7 @@ impl TryFrom<u8> for ExoticDrinkKind {
         match code {
             1 => Ok(Self::Stamina),
             2 => Ok(Self::Mastery),
+            3 => Ok(Self::AquaticRejuvenation),
             _ => Err(UseError::Unsupported),
         }
     }

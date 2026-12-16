@@ -23,6 +23,9 @@ package com.shatteredpixel.shatteredpixeldungeon.actors.buffs;
 
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
+import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.ui.BuffIndicator;
 
 public class Foresight extends FlavourBuff {
@@ -44,13 +47,40 @@ public class Foresight extends FlavourBuff {
 	public boolean attachTo(Char target) {
 		if (super.attachTo(target)){
 			//this way we get a nice VFX sweep on initial activation
-			if (target == Dungeon.hero){
+			if (target == Dungeon.hero && Dungeon.level != null
+					&& target.pos >= 0 && target.pos < Dungeon.level.length()){
 				Dungeon.level.mapped[target.pos] = false;
-				Dungeon.hero.search(false);
+				if (GameScene.isGameSceneActive()) Dungeon.hero.search(false);
+				else searchForFps(Dungeon.hero);
 			}
 			return true;
 		} else {
 			return false;
+		}
+	}
+
+	/** In 3D the 2D actor queue has not attached the hero's FOV buffer. */
+	public static void searchForFps(Hero hero) {
+		Level level = Dungeon.level;
+		if (level == null || hero.pos < 0 || hero.pos >= level.length()) return;
+		boolean[] old = hero.fieldOfView;
+		level.updateFieldOfView(hero, level.heroFOV);
+		try {
+			hero.fieldOfView = level.heroFOV;
+			hero.search(false);
+		} finally {
+			hero.fieldOfView = old;
+		}
+	}
+
+	/** The original actor queue is paused while Rust advances 3D gameplay. */
+	public void advanceForFps(int fixedSteps) {
+		if (fixedSteps <= 0) return;
+		float elapsed = fixedSteps / 120f;
+		if (cooldown() <= elapsed) {
+			detach();
+		} else {
+			spendConstant(-elapsed);
 		}
 	}
 

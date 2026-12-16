@@ -52,6 +52,16 @@ Tests cover the host/native boundary but do not replace Android playtesting.
   types using the original campaign knowledge selection. Its typed 450 ms
   receipt is independent of ordinary Identify; the original exotic/base
   knowledge link and randomized appearance labels are preserved.
+- **Read:** Passage returns to the original region entrance through the real
+  campaign transition, staying in 3D. Sealed floors, protected branches and
+  ascension block the return as in 2D.
+- **Read:** Foresight uses the original saved 400-turn buff and circular
+  radius-eight search on cast and movement, revealing hidden doors/traps
+  and mapping nearby cells. Its duration uses the 3D fixed-step clock.
+- **Read:** Mystical Energy restores charges to uncursed equipped artifacts
+  for 30 pulses, not to wands or firearms. Pending pulses are saved; a mode
+  switch carries the remaining whole pulses through the original buff.
+- **Crafted drink:** Aquatic Rejuvenation stores 150% of max HP as a finite reserve. The reserve heals only while injured and grounded on campaign water. NO_HEALING gives the same pharmacophobia response as ordinary Healing.
 - **Throw:** No exotic throw effects are enabled. Unsupported items stay
   in the inventory and cannot resolve as the ordinary ingredient.
 
@@ -60,9 +70,9 @@ Tests cover the host/native boundary but do not replace Android playtesting.
 | Family | Items |
 | --- | --- |
 | 10 exotic potions | Cleansing, Corrosive Gas, Divine Inspiration, Dragon's Breath, Earthen Armor, Magical Sight, Shielding, Shrouding Fog, Snap Freeze, Storm Clouds |
-| 11 exotic scrolls | Anti-Magic, Challenge, Dread, Enchantment, Foresight, Metamorphosis, Mystical Energy, Passage, Prismatic Image, Psionic Blast, Siren's Song |
+| 8 exotic scrolls | Anti-Magic, Challenge, Dread, Enchantment, Metamorphosis, Prismatic Image, Psionic Blast, Siren's Song |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
-| 8 elixirs | Aquatic Rejuvenation, Arcane Armor, Dragon's Blood, Feather Fall, Honeyed Healing, Icy Touch, Might, Toxic Essence |
+| 7 elixirs | Arcane Armor, Dragon's Blood, Feather Fall, Honeyed Healing, Icy Touch, Might, Toxic Essence |
 
 For each exotic effect, extend
 the disjoint direct catalog and check ordinary appearance, identification

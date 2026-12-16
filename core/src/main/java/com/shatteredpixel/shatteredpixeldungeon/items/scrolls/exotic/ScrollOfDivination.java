@@ -70,9 +70,7 @@ public class ScrollOfDivination extends ExoticScroll {
 
 	/** Only cosmetic: the exotic atlas row sharing the saved ordinary rune. */
 	public int fpsDivinationVisualLabel() {
-		if (anonymous || handler == null) return -1;
-		int label = handler.fpsAppearanceForClass(exoToReg.get(getClass()));
-		return label < 0 ? -1 : 12 + label;
+		return fpsExoticScrollVisualLabel();
 	}
 
 	/** Called by the 3D campaign only after the native cast and durable debit. */

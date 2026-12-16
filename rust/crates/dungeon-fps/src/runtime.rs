@@ -456,6 +456,19 @@ impl FpsStepBuffers {
     }
 }
 
+fn apply_pharmacophobia(
+    effects: &mut StatusEffects,
+    player_id: u64,
+    hero_level: u16,
+) -> Result<(), UseError> {
+    let seconds = f32::from(4 + hero_level.clamp(1, 30) / 2);
+    let total = dungeon_core::poison::total_incoming_damage(seconds);
+    let potency = ((total as f32 / seconds).ceil() as u16).max(1);
+    effects
+        .apply(StatusKind::Poison, seconds, potency, player_id)
+        .map_err(|_| UseError::EffectRejected)
+}
+
 /// Authoritative platform-independent FPS simulation state.
 ///
 /// A step is transactional: systems advance on a staged clone and are committed
@@ -472,13 +485,13 @@ struct PendingDrink {
 
 /// Wand charge credits, deliberately separate from the firearm inventory.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct WandRecharge {
+struct ChargePulseClock {
     until_pulse: f64,
     pulses_left: u8,
     earned: u8,
 }
 
-impl WandRecharge {
+impl ChargePulseClock {
     fn refresh(&mut self) {
         if self.pulses_left == 0 {
             self.until_pulse = 1.0;
@@ -559,6 +572,8 @@ pub struct FpsRuntime {
     scroll_receipt: Option<ScrollReceipt>,
     exotic_drink_receipt: Option<ExoticDrinkReceipt>,
     exotic_stamina_remaining: f64,
+    aquatic_budget: i32,
+    aquatic_fraction: f64,
     aim_stability: AimStability,
     stress: StressResponse,
     suppression: SuppressionState,
@@ -574,7 +589,8 @@ pub struct FpsRuntime {
     mirrors: [Option<crate::mirror::Image>; crate::mirror::COUNT],
     player_blindness_remaining: f32,
     potion_timers: [f64; PotionTimer::COUNT],
-    wand_recharge: WandRecharge,
+    wand_recharge: ChargePulseClock,
+    artifact_recharge: ChargePulseClock,
 }
 
 impl Clone for FpsRuntime {
@@ -607,6 +623,8 @@ impl FpsRuntime {
             scroll_receipt: self.scroll_receipt,
             exotic_drink_receipt: self.exotic_drink_receipt,
             exotic_stamina_remaining: self.exotic_stamina_remaining,
+            aquatic_budget: self.aquatic_budget,
+            aquatic_fraction: self.aquatic_fraction,
             aim_stability: self.aim_stability,
             stress: self.stress,
             suppression: self.suppression,
@@ -623,6 +641,7 @@ impl FpsRuntime {
             player_blindness_remaining: self.player_blindness_remaining,
             potion_timers: self.potion_timers,
             wand_recharge: self.wand_recharge,
+            artifact_recharge: self.artifact_recharge,
         }
     }
 
@@ -666,6 +685,8 @@ impl FpsRuntime {
             scroll_receipt: None,
             exotic_drink_receipt: None,
             exotic_stamina_remaining: 0.0,
+            aquatic_budget: 0,
+            aquatic_fraction: 0.0,
             aim_stability: AimStability::default(),
             stress: StressResponse::default(),
             suppression: SuppressionState::new(SuppressionConfig::default())
@@ -682,7 +703,8 @@ impl FpsRuntime {
             mirrors: [None; crate::mirror::COUNT],
             player_blindness_remaining: 0.0,
             potion_timers: [0.0; PotionTimer::COUNT],
-            wand_recharge: WandRecharge::default(),
+            wand_recharge: ChargePulseClock::default(),
+            artifact_recharge: ChargePulseClock::default(),
         })
     }
 
@@ -887,7 +909,10 @@ impl FpsRuntime {
             self.player_blindness_remaining = 0.0;
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
-            self.wand_recharge = WandRecharge::default();
+            self.aquatic_budget = 0;
+            self.aquatic_fraction = 0.0;
+            self.wand_recharge = ChargePulseClock::default();
+            self.artifact_recharge = ChargePulseClock::default();
             self.cancel_uncommitted_cast();
         }
         for (enemy, (position, hp, alive)) in self.enemies.iter_mut().zip(enemies.iter().copied()) {
@@ -1042,7 +1067,7 @@ impl FpsRuntime {
         visual_label: u8,
         count: u16,
     ) -> Result<u64, UseError> {
-        self.reserve_exotic_drink(kind, visual_label, count, false)
+        self.reserve_exotic_drink(kind, visual_label, count, false, None)
     }
 
     pub fn start_targeted_exotic_drink(
@@ -1051,7 +1076,23 @@ impl FpsRuntime {
         visual_label: u8,
         count: u16,
     ) -> Result<u64, UseError> {
-        self.reserve_exotic_drink(kind, visual_label, count, true)
+        self.reserve_exotic_drink(kind, visual_label, count, true, None)
+    }
+
+    pub fn start_aquatic_elixir(
+        &mut self,
+        count: u16,
+        no_healing: bool,
+        hero_level: u16,
+    ) -> Result<u64, UseError> {
+        // Crafted aqua uses the solid teal visual, never a saved potion mapping.
+        self.reserve_exotic_drink(
+            ExoticDrinkKind::AquaticRejuvenation,
+            4,
+            count,
+            false,
+            Some((no_healing, hero_level)),
+        )
     }
 
     fn reserve_exotic_drink(
@@ -1060,7 +1101,11 @@ impl FpsRuntime {
         visual_label: u8,
         count: u16,
         has_campaign_target: bool,
+        campaign_healing_policy: Option<(bool, u16)>,
     ) -> Result<u64, UseError> {
+        if (kind == ExoticDrinkKind::AquaticRejuvenation) != campaign_healing_policy.is_some() {
+            return Err(UseError::InvalidBinding);
+        }
         if (kind == ExoticDrinkKind::Mastery) != has_campaign_target {
             return Err(if has_campaign_target {
                 UseError::InvalidTarget
@@ -1092,10 +1137,11 @@ impl FpsRuntime {
         let reservation = slot.begin(TacticalAction::Drink)?;
         self.tactical_slot = slot;
         self.consumable_catalog = None;
+        let (no_healing, hero_level) = campaign_healing_policy.unwrap_or((false, 1));
         self.pending_drink = Some(PendingDrink {
             reservation,
-            no_healing: false,
-            hero_level: 1,
+            no_healing,
+            hero_level,
             exotic: Some(kind),
         });
         self.drink_fx = Some(DrinkFx::new(visual_label));
@@ -1104,6 +1150,32 @@ impl FpsRuntime {
 
     pub const fn exotic_drink_receipt(&self) -> Option<ExoticDrinkReceipt> {
         self.exotic_drink_receipt
+    }
+
+    pub const fn aquatic_healing_budget(&self) -> i32 {
+        self.aquatic_budget
+    }
+
+    fn advance_aquatic_healing(&mut self, collision: GridCollision<'_>, delta: f32) {
+        let vitals = self.player_health.vitals();
+        if self.aquatic_budget <= 0
+            || !vitals.is_alive()
+            || vitals.hp() >= vitals.max_hp()
+            || !self.player.grounded()
+            || !collision.is_campaign_water(self.player.position())
+        {
+            return;
+        }
+        // Same average healing as the original HT/50 rate, at least 1 HP/s,
+        // with fractional credit instead of mutating the campaign RNG stream.
+        let points =
+            self.aquatic_fraction + f64::from(delta) * (f64::from(vitals.max_hp()) / 50.0).max(1.0);
+        self.aquatic_fraction = points.fract();
+        let restored = self.heal_player((points as i32).min(self.aquatic_budget));
+        self.aquatic_budget -= restored;
+        if self.aquatic_budget == 0 {
+            self.aquatic_fraction = 0.0;
+        }
     }
 
     pub fn exotic_stamina_remaining(&self) -> f32 {
@@ -1137,6 +1209,26 @@ impl FpsRuntime {
                         }
                         // Its durable item is owned by the campaign adapter.
                         ExoticDrinkKind::Mastery => {}
+                        ExoticDrinkKind::AquaticRejuvenation => {
+                            if pending.no_healing {
+                                let mut effects = *self.player_health.status_effects();
+                                if apply_pharmacophobia(
+                                    &mut effects,
+                                    self.player_id(),
+                                    pending.hero_level,
+                                )
+                                .is_err()
+                                {
+                                    self.cancel_uncommitted_cast();
+                                    return;
+                                }
+                                *self.player_health.status_effects_mut() = effects;
+                            } else {
+                                let max_hp = i64::from(self.player_health.vitals().max_hp().max(1));
+                                let budget = ((max_hp * 3 + 1) / 2).min(i64::from(i32::MAX)) as i32;
+                                self.aquatic_budget = self.aquatic_budget.max(budget);
+                            }
+                        }
                     }
                     self.tactical_slot = slot;
                     self.exotic_drink_receipt = Some(ExoticDrinkReceipt {
@@ -1204,14 +1296,7 @@ impl FpsRuntime {
                 campaign_effects.remaining_seconds[kind.snapshot_slot()] = 0.0;
             }
             if no_healing {
-                // Legacy challenge: poison instead of restoring HP. Convert
-                // its turn-based damage to bounded, one-second FPS pulses.
-                let duration = f32::from(4 + hero_level.clamp(1, 30) / 2);
-                let total = dungeon_core::poison::total_incoming_damage(duration);
-                let potency = ((total as f32 / duration).ceil() as u16).max(1);
-                effects
-                    .apply(StatusKind::Poison, duration, potency, self.player_id())
-                    .map_err(|_| UseError::EffectRejected)?;
+                apply_pharmacophobia(&mut effects, self.player_id(), hero_level)?;
             } else {
                 heal_amount = (0.8 * self.player_health.vitals().max_hp() as f32 + 14.0) as i32;
             }
@@ -1353,6 +1438,11 @@ impl FpsRuntime {
     /// Drain native quarter-charge pulses; 0 means active, -1 means finished.
     pub fn poll_wand_recharge(&mut self) -> i32 {
         self.wand_recharge.poll()
+    }
+
+    /// Drain native one-turn artifact charge pulses, independent of wands.
+    pub fn poll_artifact_recharge(&mut self) -> i32 {
+        self.artifact_recharge.poll()
     }
 
     /// A committed receipt survives catch-up frames until the campaign owner
@@ -1707,7 +1797,9 @@ impl FpsRuntime {
         crate::status_effects::STATUS_SNAPSHOT_WORDS + 1 + PotionTimer::COUNT;
     const BLINDNESS_EFFECT_SNAPSHOT_WORDS: usize = Self::POTION_EFFECT_SNAPSHOT_WORDS + 1;
     const WAND_EFFECT_SNAPSHOT_WORDS: usize = Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS + 2;
-    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::WAND_EFFECT_SNAPSHOT_WORDS + 1;
+    const STAMINA_EFFECT_SNAPSHOT_WORDS: usize = Self::WAND_EFFECT_SNAPSHOT_WORDS + 1;
+    const AQUATIC_EFFECT_SNAPSHOT_WORDS: usize = Self::STAMINA_EFFECT_SNAPSHOT_WORDS + 2;
+    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::AQUATIC_EFFECT_SNAPSHOT_WORDS + 2;
 
     pub fn player_effect_snapshot(&self) -> [u64; Self::PLAYER_EFFECT_SNAPSHOT_WORDS] {
         let mut words = [0; Self::PLAYER_EFFECT_SNAPSHOT_WORDS];
@@ -1721,6 +1813,10 @@ impl FpsRuntime {
         words[Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS..Self::WAND_EFFECT_SNAPSHOT_WORDS]
             .copy_from_slice(&self.wand_recharge.snapshot());
         words[Self::WAND_EFFECT_SNAPSHOT_WORDS] = self.exotic_stamina_remaining.to_bits();
+        words[Self::STAMINA_EFFECT_SNAPSHOT_WORDS] = self.aquatic_budget as u64;
+        words[Self::STAMINA_EFFECT_SNAPSHOT_WORDS + 1] = self.aquatic_fraction.to_bits();
+        words[Self::AQUATIC_EFFECT_SNAPSHOT_WORDS..]
+            .copy_from_slice(&self.artifact_recharge.snapshot());
         words
     }
 
@@ -1731,6 +1827,8 @@ impl FpsRuntime {
             || len == Self::POTION_EFFECT_SNAPSHOT_WORDS
             || len == Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS
             || len == Self::WAND_EFFECT_SNAPSHOT_WORDS
+            || len == Self::STAMINA_EFFECT_SNAPSHOT_WORDS
+            || len == Self::AQUATIC_EFFECT_SNAPSHOT_WORDS
             || len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS
     }
 
@@ -1766,14 +1864,14 @@ impl FpsRuntime {
             0.0
         };
         let recharge = if len >= Self::WAND_EFFECT_SNAPSHOT_WORDS {
-            WandRecharge::restore(
+            ChargePulseClock::restore(
                 &words[Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS..Self::WAND_EFFECT_SNAPSHOT_WORDS],
             )
             .ok_or(StatusError::InvalidSnapshot)?
         } else {
-            WandRecharge::default()
+            ChargePulseClock::default()
         };
-        let exotic_stamina = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+        let exotic_stamina = if len >= Self::STAMINA_EFFECT_SNAPSHOT_WORDS {
             let seconds = f64::from_bits(words[Self::WAND_EFFECT_SNAPSHOT_WORDS]);
             if !seconds.is_finite() || !(0.0..=100.0).contains(&seconds) {
                 return Err(StatusError::InvalidSnapshot);
@@ -1781,6 +1879,23 @@ impl FpsRuntime {
             seconds
         } else {
             0.0
+        };
+        let (aquatic_budget, aquatic_fraction) = if len >= Self::AQUATIC_EFFECT_SNAPSHOT_WORDS {
+            let budget = i32::try_from(words[Self::STAMINA_EFFECT_SNAPSHOT_WORDS])
+                .map_err(|_| StatusError::InvalidSnapshot)?;
+            let phase = f64::from_bits(words[Self::STAMINA_EFFECT_SNAPSHOT_WORDS + 1]);
+            if !(0.0..1.0).contains(&phase) || (budget == 0 && phase != 0.0) {
+                return Err(StatusError::InvalidSnapshot);
+            }
+            (budget, phase)
+        } else {
+            (0, 0.0)
+        };
+        let artifact_recharge = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+            ChargePulseClock::restore(&words[Self::AQUATIC_EFFECT_SNAPSHOT_WORDS..])
+                .ok_or(StatusError::InvalidSnapshot)?
+        } else {
+            ChargePulseClock::default()
         };
         let status = words[..status_len]
             .try_into()
@@ -1790,8 +1905,11 @@ impl FpsRuntime {
             self.lullaby = lullaby;
             self.potion_timers = timings;
             self.exotic_stamina_remaining = exotic_stamina;
+            self.aquatic_budget = aquatic_budget;
+            self.aquatic_fraction = aquatic_fraction;
             self.player_blindness_remaining = blindness;
             self.wand_recharge = recharge;
+            self.artifact_recharge = artifact_recharge;
         }
         Ok(())
     }
@@ -2055,6 +2173,7 @@ impl FpsRuntime {
             enemy.amok.advance(input.delta_seconds);
         }
         self.wand_recharge.advance(input.delta_seconds);
+        self.artifact_recharge.advance(input.delta_seconds);
         self.scanner_remaining = (self.scanner_remaining - f64::from(input.delta_seconds)).max(0.0);
         // Keep controls blocked for the entire tick in which sleep expires.
         let was_asleep = self.incapacitated();
@@ -2073,7 +2192,10 @@ impl FpsRuntime {
             self.player_blindness_remaining = 0.0;
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
-            self.wand_recharge = WandRecharge::default();
+            self.aquatic_budget = 0;
+            self.aquatic_fraction = 0.0;
+            self.wand_recharge = ChargePulseClock::default();
+            self.artifact_recharge = ChargePulseClock::default();
             self.cancel_uncommitted_cast();
         } else if let Some(fx) = &mut self.rune_fx {
             rune_cast_marker = fx
@@ -2802,7 +2924,10 @@ impl FpsRuntime {
             self.player_blindness_remaining = 0.0;
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
-            self.wand_recharge = WandRecharge::default();
+            self.aquatic_budget = 0;
+            self.aquatic_fraction = 0.0;
+            self.wand_recharge = ChargePulseClock::default();
+            self.artifact_recharge = ChargePulseClock::default();
             self.parry = parry::Parry::default();
             self.cancel_uncommitted_cast();
         }
@@ -2815,6 +2940,8 @@ impl FpsRuntime {
             self.parry.break_streak();
         }
         self.stress.register_damage(damage_taken);
+        // Recovery never masks damage feedback or revives a lethal hit.
+        self.advance_aquatic_healing(collision, input.delta_seconds);
 
         let player_teleported = teleport_cast
             && self.player_health.vitals().is_alive()
@@ -3232,8 +3359,39 @@ mod tests {
     }
 
     #[test]
+    fn artifact_charge_clock_restores_separately_from_wand_and_legacy_packets() {
+        let mut source = runtime(Vec2::new(2.0, 2.0));
+        source.aquatic_budget = 17;
+        source.aquatic_fraction = 0.25;
+        source.artifact_recharge.refresh();
+        source.artifact_recharge.advance(1.75);
+        let words = source.player_effect_snapshot();
+        let mut restored = runtime(Vec2::new(2.0, 2.0));
+        restored.restore_player_effect_snapshot(&words).unwrap();
+        assert_eq!(restored.aquatic_budget, 17);
+        assert_eq!(restored.aquatic_fraction, 0.25);
+        assert_eq!(restored.poll_artifact_recharge(), 1);
+        assert_eq!(restored.poll_artifact_recharge(), 0);
+        assert_eq!(restored.poll_wand_recharge(), -1);
+        restored.artifact_recharge.advance(0.25);
+        assert_eq!(restored.poll_artifact_recharge(), 1);
+        let mut corrupt = words;
+        corrupt[corrupt.len() - 2] = f64::NAN.to_bits();
+        assert!(restored.restore_player_effect_snapshot(&corrupt).is_err());
+        restored
+            .restore_player_effect_snapshot(&words[..FpsRuntime::AQUATIC_EFFECT_SNAPSHOT_WORDS])
+            .unwrap();
+        assert_eq!(restored.aquatic_budget, 17);
+        assert_eq!(restored.poll_artifact_recharge(), -1);
+        restored
+            .restore_player_effect_snapshot(&words[..FpsRuntime::STAMINA_EFFECT_SNAPSHOT_WORDS])
+            .unwrap();
+        assert_eq!(restored.poll_artifact_recharge(), -1);
+    }
+
+    #[test]
     fn wand_recharge_has_30_lossless_quarter_charge_pulses_and_does_not_stack() {
-        let mut timer = super::WandRecharge::default();
+        let mut timer = super::ChargePulseClock::default();
         assert_eq!(timer.poll(), -1);
         timer.refresh();
         timer.advance(0.75);
@@ -3516,7 +3674,7 @@ mod tests {
             appearance,
         };
         game.bind_consumables(book, &[ordinary]).unwrap();
-        assert_eq!(ExoticScrollKind::try_from(2), Err(UseError::Unsupported));
+        assert_eq!(ExoticScrollKind::try_from(255), Err(UseError::Unsupported));
         assert_eq!(
             game.start_exotic_scroll(ExoticScrollKind::Divination, appearance.label, 2, 6),
             Err(UseError::InvalidBinding)
@@ -3560,6 +3718,33 @@ mod tests {
         game.bind_consumables(book, &[ordinary]).unwrap();
         assert_eq!(game.selected_consumable(), Some((appearance, None)));
         assert_eq!(game.start_scroll(None, 6), Err(UseError::TargetRequired));
+    }
+
+    #[test]
+    fn foresight_receipt_is_distinct_from_magic_mapping_and_divination() {
+        let mut game = runtime(Vec2::new(18.0, 18.0));
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let token = game
+            .start_exotic_scroll(ExoticScrollKind::Foresight, 18, 1, 9)
+            .unwrap();
+        for _ in 0..53 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+            assert!(!game.has_committed_consumable(token));
+        }
+        game.step(input(STEP, false, &[], None), collision).unwrap();
+        assert_eq!(
+            game.exotic_scroll_receipt(),
+            Some(ExoticScrollReceipt {
+                token,
+                kind: ExoticScrollKind::Foresight,
+                remaining_count: 0
+            })
+        );
+        assert!(game.scroll_receipt().is_none());
+        assert_eq!(game.scanner_remaining(), 0.0);
+        assert!(game.acknowledge_scroll_receipt(token));
+        assert!(!game.acknowledge_scroll_receipt(token));
     }
 
     #[test]
@@ -4170,12 +4355,89 @@ mod tests {
     }
 
     #[test]
+    fn aquatic_elixir_heals_only_on_grounded_water_and_persists_its_budget() {
+        let mut game = runtime(Vec2::new(5.5, 5.5));
+        game.player_health.sync_campaign_health(10, true);
+        let map = open_collision();
+        let tiles = [29; 400];
+        let passable = [true; 400];
+        let avoid = [false; 400];
+        let dry = GridCollision::new(20, 20, &map).unwrap();
+        let wet = dry
+            .with_teleport_policy(&passable, &avoid, &tiles, &[])
+            .unwrap();
+        let canceled = game.start_aquatic_elixir(2, false, 1).unwrap();
+        assert!(game.cancel_identify_scroll(canceled));
+        assert_eq!(game.aquatic_healing_budget(), 0);
+        assert_eq!(game.tactical_slot().selected().unwrap().count, 2);
+
+        let token = game.start_aquatic_elixir(2, false, 1).unwrap();
+        for _ in 0..59 {
+            game.step(input(STEP, false, &[], None), dry).unwrap();
+            assert_eq!(game.aquatic_healing_budget(), 0);
+        }
+        game.step(input(STEP, false, &[], None), dry).unwrap();
+        assert_eq!(game.aquatic_healing_budget(), 150);
+        assert_eq!(
+            game.exotic_drink_receipt().unwrap().kind,
+            ExoticDrinkKind::AquaticRejuvenation
+        );
+        assert_eq!(game.exotic_drink_receipt().unwrap().remaining_count, 1);
+        assert!(game.acknowledge_scroll_receipt(token));
+        for _ in 0..120 {
+            game.step(input(STEP, false, &[], None), dry).unwrap();
+        }
+        assert_eq!(game.player_health.vitals().hp(), 10);
+        game.apply_potion_timer(PotionTimer::Levitation, 5.0);
+        for _ in 0..120 {
+            game.step(input(STEP, false, &[], None), wet).unwrap();
+        }
+        assert_eq!(game.aquatic_healing_budget(), 150);
+        game.potion_timers[PotionTimer::Levitation as usize] = 0.0;
+        let mut landed = runtime(Vec2::new(5.5, 5.5));
+        landed.player_health.sync_campaign_health(10, true);
+        let saved = game.player_effect_snapshot();
+        landed.restore_player_effect_snapshot(&saved).unwrap();
+        for _ in 0..120 {
+            landed.step(input(STEP, false, &[], None), wet).unwrap();
+        }
+        assert_eq!(landed.player_health.vitals().hp(), 12);
+        assert_eq!(landed.aquatic_healing_budget(), 148);
+        let mut bad = saved;
+        bad[FpsRuntime::STAMINA_EFFECT_SNAPSHOT_WORDS + 1] = f64::NAN.to_bits();
+        let current = landed.player_effect_snapshot();
+        assert_eq!(
+            landed.restore_player_effect_snapshot(&bad),
+            Err(StatusError::InvalidSnapshot)
+        );
+        assert_eq!(landed.player_effect_snapshot(), current);
+        landed
+            .restore_player_effect_snapshot(&saved[..FpsRuntime::STAMINA_EFFECT_SNAPSHOT_WORDS])
+            .unwrap();
+        assert_eq!(landed.aquatic_healing_budget(), 0);
+    }
+
+    #[test]
+    fn aquatic_challenge_commits_poison_not_a_healing_reserve() {
+        let mut game = runtime(Vec2::new(5.5, 5.5));
+        let map = open_collision();
+        let dry = GridCollision::new(20, 20, &map).unwrap();
+        let token = game.start_aquatic_elixir(1, true, 12).unwrap();
+        for _ in 0..60 {
+            game.step(input(STEP, false, &[], None), dry).unwrap();
+        }
+        assert_eq!(game.aquatic_healing_budget(), 0);
+        assert!(game.player_realtime_status().is_active(StatusKind::Poison));
+        assert!(game.acknowledge_scroll_receipt(token));
+    }
+
+    #[test]
     fn exotic_stamina_is_delayed_distinct_cancelable_and_persistent() {
         let mut game = runtime(Vec2::new(5.0, 5.0));
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();
         assert_eq!(ExoticDrinkKind::try_from(0), Err(UseError::Unsupported));
-        assert_eq!(ExoticDrinkKind::try_from(3), Err(UseError::Unsupported));
+        assert_eq!(ExoticDrinkKind::try_from(4), Err(UseError::Unsupported));
         assert_eq!(
             game.start_exotic_drink(ExoticDrinkKind::Stamina, 12, 2),
             Err(UseError::InvalidBinding)
@@ -4222,7 +4484,7 @@ mod tests {
         let mut regular = resumed.clone();
         resumed.restore_player_effect_snapshot(&words).unwrap();
         regular
-            .restore_player_effect_snapshot(&words[..words.len() - 1])
+            .restore_player_effect_snapshot(&words[..FpsRuntime::WAND_EFFECT_SNAPSHOT_WORDS])
             .unwrap();
         assert_eq!(regular.exotic_stamina_remaining(), 0.0);
         assert_eq!(resumed.exotic_stamina_remaining(), 100.0);
@@ -4237,14 +4499,14 @@ mod tests {
         assert!((ratio - 1.5).abs() < 0.001, "movement ratio: {ratio}");
         let prev = resumed.player_effect_snapshot();
         let mut corrupt = words;
-        corrupt[words.len() - 1] = f64::INFINITY.to_bits();
+        corrupt[FpsRuntime::WAND_EFFECT_SNAPSHOT_WORDS] = f64::INFINITY.to_bits();
         assert_eq!(
             resumed.restore_player_effect_snapshot(&corrupt),
             Err(StatusError::InvalidSnapshot)
         );
         assert_eq!(resumed.player_effect_snapshot(), prev);
         let mut expiring = words;
-        expiring[words.len() - 1] = 0.01_f64.to_bits();
+        expiring[FpsRuntime::WAND_EFFECT_SNAPSHOT_WORDS] = 0.01_f64.to_bits();
         resumed.restore_player_effect_snapshot(&expiring).unwrap();
         resumed
             .step(input(STEP, false, &[], None), collision)

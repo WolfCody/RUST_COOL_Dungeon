@@ -217,6 +217,14 @@ impl<'a> GridCollision<'a> {
         Ok(self)
     }
 
+    pub(crate) fn is_campaign_water(self, position: Vec2) -> bool {
+        const WATER_TILE: i32 = 29;
+        self.cell_at(position).is_some_and(|cell| {
+            self.teleport_policy
+                .is_some_and(|policy| policy.tiles[cell] == WATER_TILE)
+        })
+    }
+
     fn teleport_walkable(self, cell: usize) -> bool {
         !self.solid[cell]
             && !self.is_chasm(cell)

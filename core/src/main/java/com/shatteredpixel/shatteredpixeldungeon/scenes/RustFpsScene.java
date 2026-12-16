@@ -27,6 +27,10 @@ import com.shatteredpixel.shatteredpixeldungeon.items.potions.Potion;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ExoticScroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfDivination;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfPassage;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfForesight;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Foresight;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfMysticalEnergy;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.Generator;
@@ -45,6 +49,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.KindOfWeapon;
 import com.shatteredpixel.shatteredpixeldungeon.items.KindofMisc;
 import com.shatteredpixel.shatteredpixeldungeon.items.armor.Armor;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.ArtifactRecharge;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Cripple;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Degrade;
@@ -330,10 +335,15 @@ public final class RustFpsScene extends PixelScene {
     private boolean devPreview;
     private String devFeedback = "TAP ITEM TO ADD 3 TO PACK";
     private boolean wandRechargeActive;
+    private int pendingPassageDepth = -1;
+    private static final int EXOTIC_PASSAGE = 3;
+    private static final int RECEIPT_PASSAGE_DESTINATION = 8;
+    private boolean artifactRechargeActive;
     private Item tacticalScrollSource;
     private Item tacticalScrollTarget;
     private TormentedSpirit tacticalSpiritTarget;
     private boolean refreshTacticalCampaignWorld;
+    private int lastForesightCell = -1;
     private long tacticalScrollToken;
     private int tacticalScrollQuantity;
     private String fpsHudFeedback;
@@ -898,6 +908,7 @@ public final class RustFpsScene extends PixelScene {
         if (resumedAlchemy) {
             restoreAlchemyPause(paused);
             wandRechargeActive = live && activeLevelSnapshot != null;
+            artifactRechargeActive = live && activeLevelSnapshot != null;
         } else {
             if (paused != null) {
                 paused.close();
@@ -914,6 +925,8 @@ public final class RustFpsScene extends PixelScene {
                 Dungeon.hero.fpsRealtimeStatus(null);
             }
             wandRechargeActive = live && activeLevelSnapshot != null;
+            artifactRechargeActive = live && activeLevelSnapshot != null;
+            if (artifactRechargeActive && activeLevelSnapshot.isCurrentFloor()) take2DArtifactRecharge();
             if (live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
                     && Dungeon.level instanceof SewerLevel && Dungeon.branch == 0 && Dungeon.depth <= 4) {
                 if (!bridge.restoreFractureData(Dungeon.level.fpsFractureData())) {
@@ -1145,10 +1158,18 @@ public final class RustFpsScene extends PixelScene {
     private final Item[] tacticalItems = new Item[8];
     private final Item[] tacticalScratch = new Item[8];
 
+    private static int directExoticScrollCode(Item item) {
+        if (item instanceof ScrollOfDivination) return 1;
+        if (item instanceof ScrollOfForesight) return 2;
+        if (item instanceof ScrollOfPassage) return EXOTIC_PASSAGE;
+        if (item instanceof ScrollOfMysticalEnergy) return 4;
+        return 0;
+    }
+
     private boolean isTacticalQuickItem(Item item) {
         return item != null && item.quantity() > 0
                 && (!FpsExoticPotionCatalog.isExotic(item) || FpsExoticPotionCatalog.code(item) > 0)
-                && (!(item instanceof ExoticScroll) || item instanceof ScrollOfDivination)
+                && (!(item instanceof ExoticScroll) || directExoticScrollCode(item) != 0)
                 && (tacticalFamily(item) >= 0 || item instanceof F1);
     }
 
@@ -1377,15 +1398,16 @@ public final class RustFpsScene extends PixelScene {
         }
         int exoticCode = FpsExoticPotionCatalog.code(item);
         if (FpsExoticPotionCatalog.isExotic(item) && exoticCode <= 0) {
-            showFpsHudFeedback("EXOTIC POTION NOT SUPPORTED IN 3D");
+            showFpsHudFeedback("CRAFTED OR EXOTIC DRINK NOT SUPPORTED IN 3D");
             return true;
         }
-        if (item instanceof ExoticScroll && !(item instanceof ScrollOfDivination)) {
+        int exoticScrollCode = directExoticScrollCode(item);
+        if (item instanceof ExoticScroll && exoticScrollCode == 0) {
             showFpsHudFeedback("EXOTIC SCROLL NOT SUPPORTED IN 3D");
             return true;
         }
-        int appearance = item instanceof ScrollOfDivination
-                ? ((ScrollOfDivination)item).fpsDivinationVisualLabel()
+        int appearance = exoticScrollCode != 0
+                ? ((ExoticScroll)item).fpsExoticScrollVisualLabel()
                 : exoticCode > 0 ? FpsExoticPotionCatalog.visualLabel(item) : tacticalAppearance(item);
         if (!isCampaignItemOwned(item) || item.quantity() <= 0 || appearance < 0) {
             showFpsHudFeedback("ITEM UNAVAILABLE");
@@ -1404,8 +1426,8 @@ public final class RustFpsScene extends PixelScene {
                 showFpsHudFeedback("CANNOT READ SCROLL");
                 return true;
             }
-            if (source instanceof ScrollOfDivination) {
-                long token = bridge.reserveExoticScroll(1, appearance, source.quantity());
+            if (exoticScrollCode != 0) {
+                long token = bridge.reserveExoticScroll(exoticScrollCode, appearance, source.quantity());
                 if (token > 0) {
                     tacticalScrollSource = source;
                     tacticalScrollToken = token;
@@ -1454,10 +1476,15 @@ public final class RustFpsScene extends PixelScene {
             return true;
         }
         boolean noHealing = Dungeon.isChallenged(com.shatteredpixel.shatteredpixeldungeon.Challenges.NO_HEALING);
-        long token = exoticCode > 0
-                ? bridge.reserveExoticDrink(exoticCode, appearance, item.quantity())
-                : bridge.beginTacticalDrink(Potion.fpsMapping(), Scroll.fpsMapping(),
-                        appearance, item.quantity(), noHealing, Dungeon.hero.lvl);
+        long token;
+        if (exoticCode == FpsExoticPotionCatalog.AQUATIC_REJUVENATION) {
+            token = bridge.reserveAquaticElixir(item.quantity(), noHealing, Dungeon.hero.lvl);
+        } else if (exoticCode > 0) {
+            token = bridge.reserveExoticDrink(exoticCode, appearance, item.quantity());
+        } else {
+            token = bridge.beginTacticalDrink(Potion.fpsMapping(), Scroll.fpsMapping(),
+                    appearance, item.quantity(), noHealing, Dungeon.hero.lvl);
+        }
         if (token > 0) {
             tacticalScrollSource = item;
             tacticalScrollToken = token;
@@ -1541,6 +1568,55 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
+    private void pumpArtifactRecharge() {
+        if (!artifactRechargeActive || bridge == null) return;
+        int pulses = bridge.tacticalScroll(0, 9);
+        if (pulses < 0) {
+            artifactRechargeActive = false;
+        } else if (Dungeon.hero != null && Dungeon.hero.isAlive()) {
+            // A full vanilla charge callback per pulse: artifacts can react
+            // nonlinearly to threshold crossings rather than to one bulk gain.
+            for (int i = 0; i < pulses; i++) ArtifactRecharge.chargeArtifacts(Dungeon.hero, 1f);
+        }
+    }
+
+    private void take2DArtifactRecharge() {
+        Hero hero = Dungeon.hero;
+        ArtifactRecharge buff = hero == null ? null : hero.buff(ArtifactRecharge.class);
+        if (buff == null || buff.ignoreHornOfPlenty) return;
+        float turns = buff.left();
+        // Effects unrelated to this standard 30-turn cadence stay parked with 2D.
+        if (turns < 1f || turns > 30f || turns != (int) turns) return;
+        long[] words = bridge.realtimeStatus();
+        if (words == null) return;
+        int start = RustFpsBridge.ARTIFACT_RECHARGE_START;
+        long nativeTurns = words[start + 1] & 255L;
+        if (nativeTurns == 0) words[start] = Double.doubleToLongBits(1d);
+        words[start + 1] = (words[start + 1] & ~255L) | Math.max(nativeTurns, (int) turns);
+        if (bridge.restoreRealtimeStatus(words)) {
+            buff.detach();
+            artifactRechargeActive = true;
+        }
+    }
+
+    private void returnArtifactRechargeTo2D() {
+        if (bridge == null || !live || activeLevelSnapshot == null
+                || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null
+                || !Dungeon.hero.isAlive()) return;
+        pumpArtifactRecharge();
+        long[] words = bridge.realtimeStatus();
+        if (words == null) return;
+        int start = RustFpsBridge.ARTIFACT_RECHARGE_START;
+        int remainingTurns = (int) (words[start + 1] & 255L);
+        if (remainingTurns == 0) return;
+        words[start] = 0;
+        words[start + 1] = 0;
+        if (bridge.restoreRealtimeStatus(words)) {
+            Buff.affect(Dungeon.hero, ArtifactRecharge.class).set(remainingTurns).ignoreHornOfPlenty = false;
+            artifactRechargeActive = false;
+        }
+    }
+
     private void finishTacticalScroll() {
         if (tacticalScrollToken == 0 || bridge == null) return;
         int status = bridge.tacticalScroll(tacticalScrollToken, 0);
@@ -1565,19 +1641,59 @@ public final class RustFpsScene extends PixelScene {
                 showFpsHudFeedback(valid ? "EXOTIC POTION USED" : "ACTION CANCELED / ITEM RETAINED");
                 return;
             }
-            if (tacticalScrollSource instanceof ScrollOfDivination) {
-                boolean valid = bridge.tacticalScroll(tacticalScrollToken, 7) == 1
+            if (tacticalScrollSource instanceof ScrollOfPassage) {
+                int destination = bridge.tacticalScroll(tacticalScrollToken, RECEIPT_PASSAGE_DESTINATION);
+                boolean valid = destination > 0 && !Game.switchingScene()
+                        && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+                        && Dungeon.hero != null && Dungeon.hero.isAlive()
                         && isCampaignItemOwned(tacticalScrollSource)
                         && tacticalScrollSource.quantity() == tacticalScrollQuantity;
                 if (valid) {
-                    ScrollOfDivination source = (ScrollOfDivination)tacticalScrollSource;
+                    revealTacticalItem(tacticalScrollSource);
+                    debitTacticalItem(tacticalScrollSource);
+                    com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.READ);
+                    if (Dungeon.interfloorTeleportAllowed()) {
+                        pendingPassageDepth = destination;
+                    } else {
+                        showFpsHudFeedback("PASSAGE BLOCKED");
+                    }
+                } else {
+                    showFpsHudFeedback("ACTION CANCELED / ITEM RETAINED");
+                }
+                bridge.tacticalScroll(tacticalScrollToken, 1);
+                clearTacticalScroll();
+                return;
+            }
+            int exoticScrollCode = directExoticScrollCode(tacticalScrollSource);
+            if (exoticScrollCode > 0) {
+                boolean valid = bridge.tacticalScroll(tacticalScrollToken, 7) == exoticScrollCode
+                        && isCampaignItemOwned(tacticalScrollSource)
+                        && tacticalScrollSource.quantity() == tacticalScrollQuantity;
+                if (exoticScrollCode == 2) {
+                    valid = valid && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+                            && Dungeon.hero.isAlive() && bridge.state()[RustFpsBridge.PLAYER_ALIVE] > 0.5f;
+                }
+                if (valid) {
+                    Item source = tacticalScrollSource;
                     debitTacticalItem(source);
-                    int count = source.revealTypesOnFpsCommit().size();
+                    if (source instanceof ScrollOfDivination) {
+                        int count = ((ScrollOfDivination)source).revealTypesOnFpsCommit().size();
+                        showFpsHudFeedback(count > 0
+                                ? "DIVINATION / " + count + " ITEM TYPES REVEALED"
+                                : "DIVINATION / NO UNKNOWN TYPES");
+                    } else if (source instanceof ScrollOfMysticalEnergy) {
+                        revealTacticalItem(source);
+                        artifactRechargeActive = true;
+                        com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.CHARGEUP);
+                        showFpsHudFeedback("ARTIFACTS / RECHARGING");
+                    } else if (source instanceof ScrollOfForesight) {
+                        ((ScrollOfForesight)source).applyForFps(Dungeon.hero);
+                        lastForesightCell = Dungeon.hero.pos;
+                        refreshTacticalCampaignWorld = true;
+                        showFpsHudFeedback("FORESIGHT / SEARCHING AHEAD");
+                    }
                     refreshTacticalItems();
                     com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.READ);
-                    showFpsHudFeedback(count > 0
-                            ? "DIVINATION / " + count + " ITEM TYPES REVEALED"
-                            : "DIVINATION / NO UNKNOWN TYPES");
                 } else {
                     showFpsHudFeedback("ACTION CANCELED / ITEM RETAINED");
                 }
@@ -2090,6 +2206,27 @@ public final class RustFpsScene extends PixelScene {
         }
         campaignCellTeleported = hero.pos != cell || (level instanceof PrisonBossLevel
                 && phaseBeforeEntry != ((PrisonBossLevel)level).state());
+        if (!launchFpsAfterGeneratedFloor && !campaignCellTeleported) {
+            searchForForesight(hero);
+        }
+    }
+
+    private boolean searchForForesight(Hero hero) {
+        if (!live || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()
+                || !hero.isAlive() || hero.buff(Foresight.class) == null
+                || hero.pos < 0 || hero.pos >= Dungeon.level.length()
+                || lastForesightCell == hero.pos) return false;
+        lastForesightCell = hero.pos;
+        Foresight.searchForFps(hero);
+        // Discovery can change terrain even when the trap was outside hero FOV.
+        return true;
+    }
+
+    private void advanceForesight(int fixedSteps) {
+        if (!live || redMoon || Dungeon.hero == null) return;
+        Foresight buff = Dungeon.hero.buff(Foresight.class);
+        if (buff != null) buff.advanceForFps(fixedSteps);
+        if (Dungeon.hero.buff(Foresight.class) == null) lastForesightCell = -1;
     }
 
     private boolean canFallThroughCampaignChasm() {
@@ -2110,6 +2247,22 @@ public final class RustFpsScene extends PixelScene {
         // keeping the last safe hero position for the old-floor save.
         Chasm.heroFall(cell);
         if (launchFpsAfterGeneratedFloor) handoffToGeneratedCampaignFloor();
+        return true;
+    }
+
+    private boolean handoffPendingPassage() {
+        int destination = pendingPassageDepth;
+        pendingPassageDepth = -1;
+        if (destination < 1 || Game.switchingScene() || bridge == null
+                || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()
+                || Dungeon.hero == null || !Dungeon.hero.isAlive() || !Dungeon.interfloorTeleportAllowed()) {
+            return false;
+        }
+        syncCampaignStateBack();
+        if (!Dungeon.hero.isAlive() || !Dungeon.interfloorTeleportAllowed()) return false;
+        launchFpsAfterGeneratedFloor = true;
+        ScrollOfPassage.openCampaignReturn(destination);
+        handoffToGeneratedCampaignFloor();
         return true;
     }
 
@@ -3314,6 +3467,8 @@ public final class RustFpsScene extends PixelScene {
                 || (bridge != null && bridge.throwVisible()))) return;
         if (drivingSurfaceCar) stopSurfaceDrive(false);
         clearInputState();
+        finishTacticalScroll();
+        returnArtifactRechargeTo2D();
         syncCampaignStateBack();
         RustGameModeBridge.leaveFpsMode();
         if (activeLevelSnapshot != null) {
@@ -3491,8 +3646,11 @@ public final class RustFpsScene extends PixelScene {
                     lookDeltaX, lookDeltaY, leanAxis, sprint, fire, reload,
                     flashlightToggle, weaponSwitch, jump, canFallThroughCampaignChasm(), parry, lift, shelf,
                     playerDefenseSkill, playerDefenseRollMultiplier, enemyAttackRollMultipliers);
+            advanceForesight((int)bridge.state()[RustFpsBridge.FIXED_STEPS]);
             finishTacticalScroll();
             pumpWandRecharge();
+            pumpArtifactRecharge();
+            if (pendingPassageDepth != -1 && handoffPendingPassage()) return;
             float[] state = bridge.state();
             if (bridge.pollThrowSound()) {
                 if (pendingThrownPotion != null) {
@@ -3664,6 +3822,11 @@ public final class RustFpsScene extends PixelScene {
                     }
                     campaignContentChanged |= campaignPickup.autoCollectGold(
                             Dungeon.hero, (int) state[RustFpsBridge.PASSIVE_PICKUP_CELL]);
+                }
+
+                if (state[RustFpsBridge.PLAYER_GROUNDED] > 0.5f
+                        && !Game.switchingScene()) {
+                    campaignContentChanged |= searchForForesight(Dungeon.hero);
                 }
 
                 // A Rust kill invokes the original Mob.die hook above. Refresh
@@ -5168,6 +5331,11 @@ public final class RustFpsScene extends PixelScene {
             boolean harmful = realtimeEffects.length() != 0;
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_HASTE_SECONDS], "FAST");
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.EXOTIC_STAMINA_SECONDS], "STAMINA");
+            int aquaticBudget = (int)state[RustFpsBridge.AQUATIC_HEALING_BUDGET];
+            if (aquaticBudget > 0) {
+                if (realtimeEffects.length() > 0) realtimeEffects.append("  ");
+                realtimeEffects.append("AQUA ").append(aquaticBudget).append(" HP");
+            }
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_INVIS_SECONDS], "HIDE");
             if (realtimeEffects.length() > 0) {
                 if (harmful) font.setColor(.96f, .60f, .32f, 1f);
@@ -6084,6 +6252,7 @@ public final class RustFpsScene extends PixelScene {
         if (bridge != null && tacticalScrollToken != 0) {
             finishTacticalScroll();
             pumpWandRecharge();
+            pumpArtifactRecharge();
             if (tacticalScrollToken != 0) bridge.tacticalScroll(tacticalScrollToken, 2);
         }
         clearTacticalScroll();
