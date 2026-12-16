@@ -7,8 +7,8 @@
 //! the model-space mesh to a dedicated depth-tested GLES foreground pass.
 
 mod berserk;
-mod jack_the_ripper;
 pub mod drink;
+mod jack_the_ripper;
 pub mod scroll;
 pub use berserk::update_berserk_palette;
 

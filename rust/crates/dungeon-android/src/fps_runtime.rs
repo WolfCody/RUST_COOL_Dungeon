@@ -39,8 +39,7 @@ use dungeon_render::viewmodel::scroll::{Ash, PaperCell, ScrollVisual};
 use dungeon_render::viewmodel::{
     bodycam_viewmodel_transform_for, fps_viewmodel_triangle_count, render_drink_viewmodel_gpu,
     render_scroll_viewmodel_gpu, render_selected_viewmodel_gpu, update_berserk_palette,
-    update_jack_palette,
-    BodycamViewmodelLag, ViewmodelKind, ViewmodelLagOffsets, ViewmodelPose,
+    update_jack_palette, BodycamViewmodelLag, ViewmodelKind, ViewmodelLagOffsets, ViewmodelPose,
     GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE, MAX_VIEWMODEL_TRIANGLES,
 };
 use dungeon_render::world_mesh::{build_campaign_grid_mesh_with_roof, DoorPanel, WorldMesh};
@@ -6287,7 +6286,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             .scroll_receipt()
             .filter(|receipt| {
                 receipt.token == token
-                    && receipt.consumed.identity.family == dungeon_fps::identification::Family::Potion
+                    && receipt.consumed.identity.family
+                        == dungeon_fps::identification::Family::Potion
             })
             .map_or(-1, |receipt| jint::from(receipt.consumed.identity.code) + 1),
         _ => -1,

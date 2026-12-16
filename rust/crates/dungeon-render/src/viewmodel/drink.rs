@@ -51,7 +51,11 @@ impl DrinkVisual {
 
     pub(super) fn offset(self) -> [f32; 3] {
         let contact = self.tilt * self.reach;
-        [-0.50 * self.reach - 0.15 * contact, 0.43 * self.reach + 0.10 * contact, -0.47 * self.reach]
+        [
+            -0.50 * self.reach - 0.15 * contact,
+            0.43 * self.reach + 0.10 * contact,
+            -0.47 * self.reach,
+        ]
     }
 
     pub(super) fn write_geometry(self, anchor: [f32; 3], output: &mut [f32]) -> usize {
@@ -100,11 +104,20 @@ impl DrinkVisual {
         let top = transform([0.0, RINGS[RINGS.len() - 1].0, 0.0]);
         for side in 0..SIDES {
             let next = (side + 1) % SIDES;
-            triangle(output, &mut count, [bottom, rings[0][side], rings[0][next]], color);
             triangle(
                 output,
                 &mut count,
-                [top, rings[RINGS.len() - 1][next], rings[RINGS.len() - 1][side]],
+                [bottom, rings[0][side], rings[0][next]],
+                color,
+            );
+            triangle(
+                output,
+                &mut count,
+                [
+                    top,
+                    rings[RINGS.len() - 1][next],
+                    rings[RINGS.len() - 1][side],
+                ],
                 cork,
             );
         }
@@ -139,12 +152,7 @@ impl DrinkVisual {
     }
 }
 
-fn triangle(
-    output: &mut [f32],
-    count: &mut usize,
-    points: [[f32; 3]; 3],
-    color: [f32; 3],
-) {
+fn triangle(output: &mut [f32], count: &mut usize, points: [[f32; 3]; 3], color: [f32; 3]) {
     let a = core::array::from_fn(|i| points[1][i] - points[0][i]);
     let b = core::array::from_fn(|i| points[2][i] - points[0][i]);
     let normal = normalize(cross(a, b));
@@ -175,7 +183,10 @@ mod tests {
                 shatter: None,
             };
             assert!(visual.validate().is_ok());
-            assert_eq!(visual.write_geometry([0.0; 3], &mut output), EXTRA_TRIANGLES);
+            assert_eq!(
+                visual.write_geometry([0.0; 3], &mut output),
+                EXTRA_TRIANGLES
+            );
             visual.shatter = Some(0.0);
             assert_eq!(visual.write_geometry([0.0; 3], &mut output), SHARDS * 2);
             let initial = output;
