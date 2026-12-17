@@ -110,3 +110,8 @@
 -keepclassmembers class com.shatteredpixel.shatteredpixeldungeon.actors.Char {
     public boolean[] modifyPassable(boolean[]);
 }
+
+# Ordered room graph JNI entry points.
+-keep class com.watabou.utils.Graph {
+    native <methods>;
+}

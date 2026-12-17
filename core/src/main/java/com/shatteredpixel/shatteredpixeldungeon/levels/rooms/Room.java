@@ -23,6 +23,7 @@ package com.shatteredpixel.shatteredpixeldungeon.levels.rooms;
 
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.painters.Painter;
+import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.connection.ConnectionRoom;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 import com.watabou.utils.Bundlable;
 import com.watabou.utils.Bundle;
@@ -34,6 +35,8 @@ import com.watabou.utils.Rect;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public abstract class Room extends Rect implements Graph.Node, Bundlable {
 	
@@ -388,6 +391,56 @@ public abstract class Room extends Rect implements Graph.Node, Bundlable {
 	
 	// **** Graph.Node interface ****
 
+	private static final ConcurrentHashMap<Class<?>, Boolean> nativeGraphClasses = new ConcurrentHashMap<>();
+
+	@Override
+	public final boolean supportsNativeGraph() {
+		Class<?> type = getClass();
+		Boolean compatible = nativeGraphClasses.get(type);
+		if (compatible == null) {
+			try {
+				compatible = type.getMethod("distance").getDeclaringClass() == Room.class
+						&& type.getMethod("distance", int.class).getDeclaringClass() == Room.class
+						&& type.getMethod("price").getDeclaringClass() == Room.class
+						&& type.getMethod("edges").getDeclaringClass() == Room.class
+						&& type.getMethod("hashCode").getDeclaringClass() == Object.class
+						&& type.getMethod("equals", Object.class).getDeclaringClass() == Object.class;
+			} catch (NoSuchMethodException | SecurityException ignored) {
+				compatible = false;
+			}
+			nativeGraphClasses.putIfAbsent(type, compatible);
+		}
+		return compatible && connected != null && connected.getClass() == LinkedHashMap.class;
+	}
+
+	@Override
+	public final boolean collectNativeEdges(Graph.EdgeSink sink) {
+		return collectNativeDoorEdges(sink, null);
+	}
+
+	@Override
+	public final boolean collectNativeDoorEdges(Graph.EdgeSink sink, Object door) {
+		for (Map.Entry<Room, Door> entry : connected.entrySet()) {
+			Door d = entry.getValue();
+			if (d == null) return false;
+			if (d == door) {
+				if (d.type != Door.Type.HIDDEN || !sink.add(entry.getKey(), true)) return false;
+			} else if (graphEdge(d) && !sink.add(entry.getKey())) return false;
+		}
+		return true;
+	}
+
+	@Override
+	public final boolean countsForNativeDoorCheck() {
+		return !(this instanceof ConnectionRoom);
+	}
+
+	private static boolean graphEdge(Door d) {
+		// Ignore locked, blocked or hidden doors when building paths.
+		return d.type == Door.Type.EMPTY || d.type == Door.Type.TUNNEL
+				|| d.type == Door.Type.UNLOCKED || d.type == Door.Type.REGULAR;
+	}
+
 	@Override
 	public int distance() {
 		return distance;
@@ -413,9 +466,7 @@ public abstract class Room extends Rect implements Graph.Node, Bundlable {
 		ArrayList<Room> edges = new ArrayList<>();
 		for( Room r : connected.keySet()){
 			Door d = connected.get(r);
-			//for the purposes of path building, ignore all doors that are locked, blocked, or hidden
-			if (d.type == Door.Type.EMPTY || d.type == Door.Type.TUNNEL
-					|| d.type == Door.Type.UNLOCKED || d.type == Door.Type.REGULAR){
+			if (graphEdge(d)){
 				edges.add(r);
 			}
 		}

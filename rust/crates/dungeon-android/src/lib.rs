@@ -17,6 +17,7 @@ mod mob_navigation_jni;
 mod patch_jni;
 mod patch_room_jni;
 mod prison_boss_jni;
+mod room_graph_jni;
 mod room_placement_jni;
 mod rose_quest_jni;
 mod shadow_jni;
