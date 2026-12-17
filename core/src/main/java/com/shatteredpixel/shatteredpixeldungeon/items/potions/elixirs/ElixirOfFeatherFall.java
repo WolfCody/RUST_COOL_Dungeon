@@ -42,10 +42,14 @@ public class ElixirOfFeatherFall extends Elixir {
 
 	@Override
 	public void apply(Hero hero) {
-		Buff.append(hero, FeatherBuff.class, FeatherBuff.DURATION);
-
+		applyProtection(hero);
 		hero.sprite.emitter().burst(Speck.factory(Speck.JET), 20);
 		GLog.p(Messages.get(this, "light"));
+	}
+
+	/** Shared campaign effect; the Rust drinking marker gates its 3D call. */
+	public static void applyProtection(Hero hero) {
+		Buff.append(hero, FeatherBuff.class, FeatherBuff.DURATION);
 	}
 
 	public static class FeatherBuff extends FlavourBuff {
@@ -59,6 +63,13 @@ public class ElixirOfFeatherFall extends Elixir {
 			if (cooldown() <= 0) {
 				detach();
 			}
+		}
+
+		/** Advance the saved campaign buff while the 2D actor queue is paused. */
+		public void advanceForFps(int fixedSteps) {
+			float elapsed = fixedSteps / 120f;
+			if (cooldown() <= elapsed) detach();
+			else spendConstant(-elapsed);
 		}
 
 		public static final float DURATION	= 50f;
