@@ -56,6 +56,14 @@ public class TextInput extends Component {
 
 	private NinePatch bg;
 
+	// In LibGDX 1.14 the GL30 branch ignores defaultVertexDataType. Keep
+	// the explicit VertexArray workaround for devices that crash with VAOs.
+	@SuppressWarnings("deprecation")
+	private static Stage createTextStage(Viewport viewport) {
+		SpriteBatch.overrideVertexType = Mesh.VertexDataType.VertexArray;
+		return new Stage(viewport);
+	}
+
 	public TextInput( NinePatch bg, boolean multiline, int size ){
 		super();
 		this.bg = bg;
@@ -66,10 +74,7 @@ public class TextInput extends Component {
 		viewport.setWorldSize(Game.width, Game.height);
 		viewport.setScreenBounds(0, 0, Game.width, Game.height);
 		viewport.setCamera(new OrthographicCamera());
-		//TODO this is needed for the moment as Spritebatch switched to using VAOs in libGDX v1.13.1
-		//  This results in HARD crashes atm, whereas old vertex arrays work fine
-		SpriteBatch.overrideVertexType = Mesh.VertexDataType.VertexArray;
-		stage = new Stage(viewport);
+		stage = createTextStage(viewport);
 		Game.inputHandler.addInputProcessor(stage);
 
 		container = new Container<TextField>();

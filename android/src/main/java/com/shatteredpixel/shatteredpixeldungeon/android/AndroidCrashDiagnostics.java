@@ -440,12 +440,7 @@ public final class AndroidCrashDiagnostics {
             PackageInfo info = context.getPackageManager().getPackageInfo(
                     context.getPackageName(), 0);
             versionName = info.versionName == null ? "unknown" : info.versionName;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                versionCode = info.getLongVersionCode();
-            } else {
-                //noinspection deprecation
-                versionCode = info.versionCode;
-            }
+            versionCode = AndroidPackageCompat.versionCode(info);
         } catch (Exception ignored) {
             // Package metadata is supplemental.
         }

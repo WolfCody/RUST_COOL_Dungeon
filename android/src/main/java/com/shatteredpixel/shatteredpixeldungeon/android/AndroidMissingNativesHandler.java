@@ -48,22 +48,12 @@ public class AndroidMissingNativesHandler extends Activity {
 
 		int versionCode;
 		try {
-			versionCode = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+			versionCode = (int) AndroidPackageCompat.versionCode(getPackageManager().getPackageInfo(getPackageName(), 0));
 		} catch (PackageManager.NameNotFoundException e) {
 			versionCode = 0;
 		}
 
-		String installer;
-		try {
-			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R){
-				installer = getPackageManager().getInstallSourceInfo(getPackageName()).getInstallingPackageName();
-			} else {
-				installer = getPackageManager().getInstallerPackageName(getPackageName());
-			}
-			if (installer == null) installer = "???";
-		} catch (Exception e) {
-			installer = "???";
-		}
+		String installer = AndroidPackageCompat.installer(getPackageManager(), getPackageName());
 
 		TextView text = new TextView(this);
 		String message = "Shattered Pixel Dungeon failed to access some of its internal code and cannot start!\n\n" +

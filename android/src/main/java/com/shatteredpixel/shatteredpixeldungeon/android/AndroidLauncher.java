@@ -94,7 +94,7 @@ public class AndroidLauncher extends AndroidApplication {
 				Game.version = "???";
 			}
 			try {
-				Game.versionCode = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+				Game.versionCode = (int) AndroidPackageCompat.versionCode(getPackageManager().getPackageInfo(getPackageName(), 0));
 			} catch (PackageManager.NameNotFoundException e) {
 				Game.versionCode = 0;
 			}
@@ -103,17 +103,7 @@ public class AndroidLauncher extends AndroidApplication {
 
 			//we want to try and ID if we were installed by a 3rd party appstore.
 			// If so we vary update and news checking a bit.
-			String installer;
-			try {
-				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R){
-					installer = getPackageManager().getInstallSourceInfo(getPackageName()).getInstallingPackageName();
-				} else {
-					installer = getPackageManager().getInstallerPackageName(getPackageName());
-				}
-				if (installer == null) installer = "???";
-			} catch (Exception e) {
-				installer = "???";
-			}
+			String installer = AndroidPackageCompat.installer(getPackageManager(), getPackageName());
 
 			//if we were installed by a known 3rd party appstore that auto-updates, disable update checking
 			if (UpdateImpl.supportsUpdates()
@@ -200,6 +190,7 @@ public class AndroidLauncher extends AndroidApplication {
 		setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
 	}
 
+	@SuppressWarnings("deprecation") // Pre-33 fallback. Newer devices use the back dispatcher above.
 	@SuppressLint("GestureBackNavigation")
 	@Override
 	public void onBackPressed() {
@@ -212,6 +203,9 @@ public class AndroidLauncher extends AndroidApplication {
 		support.updateSystemUI();
 	}
 	
+	// API 24-25 dispatch only this overload. The framework also forwards
+	// the Configuration overload to it, so one callback covers both paths.
+	@SuppressWarnings("deprecation")
 	@Override
 	public void onMultiWindowModeChanged(boolean isInMultiWindowMode) {
 		super.onMultiWindowModeChanged(isInMultiWindowMode);
