@@ -198,6 +198,11 @@ public class YogDzewa extends Mob {
 		return result;
 	}
 
+	/** The Halls seal before Yog sees the hero and starts its encounter. */
+	public boolean fpsEncounterStarted() {
+		return phase > 0;
+	}
+
 	public boolean fpsCanTakeDamage() {
 		return isAlive() && !isInvulnerable(Hero.class);
 	}
