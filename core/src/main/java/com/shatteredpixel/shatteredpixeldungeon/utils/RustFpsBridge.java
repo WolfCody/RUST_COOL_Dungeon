@@ -269,6 +269,10 @@ public final class RustFpsBridge implements AutoCloseable {
     private final float[] ak47GpuVertices;
     private final String[] backpackNames;
     private long handle;
+    private static native int nativeWorldDarts(long handle, int command, int cell);
+    public int worldDarts(int command, int cell) {
+        return handle == 0 ? 0 : nativeWorldDarts(handle, command, cell);
+    }
     // Only stepping or reconciling a campaign snapshot can move/turn this controller.
     private int cachedFacing = Integer.MIN_VALUE;
     private int diagnosticStepCount;

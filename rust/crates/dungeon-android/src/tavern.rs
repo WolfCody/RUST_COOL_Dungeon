@@ -87,7 +87,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_items_Taver
     remaining_ticks(strength, ticks, steps)
 }
 
-fn at_board(width: i32, height: i32, player: i32, wall: i32) -> bool {
+pub(crate) fn at_board(width: i32, height: i32, player: i32, wall: i32) -> bool {
     if surface_car_row(width as usize, height as usize).is_none() {
         return false;
     }

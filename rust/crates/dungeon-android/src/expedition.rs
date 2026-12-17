@@ -224,6 +224,25 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             }
         }
     }
+    if fx.lift.is_none() {
+        if let Some((tip, dir, roll)) = session.darts.visual() {
+            if fx.vertices.is_empty() {
+                fx.vertices.resize(12, 0.);
+                fx.vertices[5] = 1.;
+            }
+            if fx.vertices.len() + 48 * 12 <= (1 + 4608) * 12
+                && throwable::tavern_dart(
+                    &mut fx.vertices,
+                    [tip.x, tip.y, tip.z],
+                    [dir.x, dir.y, dir.z],
+                    roll,
+                )
+                .is_err()
+            {
+                return 0;
+            }
+        }
+    }
     let n = fx.vertices.len();
     if n == 0
         || env
