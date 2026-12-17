@@ -29,6 +29,7 @@ public final class WndWolfLab extends Window {
     private final RedButton profileButton;
     private final RedButton liveButton;
     private final RedButton devButton;
+    private final RedButton leanButton;
 
     private static native boolean nativeFrame(int command, float seconds, int[] output);
 
@@ -54,14 +55,18 @@ public final class WndWolfLab extends Window {
                 RustFpsScene.enterRedMoonFromLab();
             }
         };
-        int halfWidth = (W - 3) / 2;
-        redMoon.setRect(0, 138, halfWidth, 20);
+        redMoon.setRect(0, 138, 82, 20);
         add(redMoon);
         devButton = new RedButton(msg(SPDSettings.wolfDevConsole() ? "dev_on" : "dev_off"), 7) {
             @Override protected void onClick() { toggleDev(); }
         };
-        devButton.setRect(W - halfWidth, 138, halfWidth, 20);
+        devButton.setRect(85, 138, 72, 20);
         add(devButton);
+        leanButton = new RedButton(msg(SPDSettings.wolfTouchLean() ? "lean_on" : "lean_off"), 7) {
+            @Override protected void onClick() { toggleLean(); }
+        };
+        leanButton.setRect(160, 138, 50, 20);
+        add(leanButton);
         for (int i = 0; i < 3; i++) {
             final int index = i;
             button(msg(TABS[i]), i, 0, () -> select(index));
@@ -97,6 +102,11 @@ public final class WndWolfLab extends Window {
     private void toggleDev() {
         SPDSettings.wolfDevConsole(!SPDSettings.wolfDevConsole());
         devButton.text(msg(SPDSettings.wolfDevConsole() ? "dev_on" : "dev_off"));
+    }
+
+    private void toggleLean() {
+        SPDSettings.wolfTouchLean(!SPDSettings.wolfTouchLean());
+        leanButton.text(msg(SPDSettings.wolfTouchLean() ? "lean_on" : "lean_off"));
     }
 
     private void toggleProfile() {

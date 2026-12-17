@@ -131,6 +131,18 @@ final class FpsHudLayoutTest {
         expect(pads.blade && pads.primary.left == data[48], "Rust primary pad index");
         expect(pads.tactical.left == data[60], "Rust tactical pad index");
         expect(pads.theme[0] == .35f, "Rust palette index");
+        float[] modern = java.util.Arrays.copyOf(data, 88);
+        float[] extra = {.252f, .875f, .496f, .100f, .066f, .707f, .078f, .156f};
+        System.arraycopy(extra, 0, modern, 80, extra.length);
+        FpsHudLayout.Controls bladeStyled = FpsHudLayout.nativeOnFoot(true, modern);
+        expect(bladeStyled.bladeStick != null && bladeStyled.clawPacket == null && bladeStyled.readouts == null,
+                "blade visual extension must not enable firearm input");
+        expect(bladeStyled.parry.left == pads.parry.left && bladeStyled.primary.left == pads.primary.left
+                && bladeStyled.secondary.left == pads.secondary.left, "blade style moved a combat control");
+        expect(FpsHudLayout.nativeOnFoot(false, modern) == FpsHudLayout.onFoot(false),
+                "firearm mode accepted blade extension");
+        modern[87] = 0f;
+        expect(FpsHudLayout.nativeOnFoot(true, modern) == FpsHudLayout.onFoot(true), "zero blade stick radius");
         float[] expanded = java.util.Arrays.copyOf(data, 144);
         for (int p = 80; p < expanded.length; p += 4) {
             expanded[p] = p * .001f;

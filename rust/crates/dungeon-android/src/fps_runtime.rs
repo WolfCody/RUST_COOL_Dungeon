@@ -7536,10 +7536,18 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     blade: jboolean,
     output: JFloatArray<'_>,
 ) -> jboolean {
-    use dungeon_fps::hud_layout::{extended_hud_layout, EXTENDED_HUD_FLOATS, FIELD_HUD_FLOATS};
+    use dungeon_fps::hud_layout::{
+        extended_hud_layout, styled_blade_hud, BLADE_STYLE_HUD_FLOATS, EXTENDED_HUD_FLOATS,
+        FIELD_HUD_FLOATS,
+    };
     let Ok(len) = env.get_array_length(&output) else {
         return 0;
     };
+    if blade != 0 && len as usize == BLADE_STYLE_HUD_FLOATS {
+        return env
+            .set_float_array_region(&output, 0, &styled_blade_hud())
+            .is_ok() as jboolean;
+    }
     if len as usize != FIELD_HUD_FLOATS && len as usize != EXTENDED_HUD_FLOATS {
         return 0;
     }

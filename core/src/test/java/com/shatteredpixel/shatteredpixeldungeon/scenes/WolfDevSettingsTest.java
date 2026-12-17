@@ -49,11 +49,16 @@ public final class WolfDevSettingsTest {
         GameSettings.set(preferences(stored));
         check(SPDSettings.wolfLive() && SPDSettings.wolfProfiler() && !SPDSettings.wolfDevConsole(),
                 "fresh LAB defaults must enable live gameplay and profiling, not DEV");
+        check(!SPDSettings.wolfTouchLean(), "fresh LAB must hide touch lean");
+        SPDSettings.wolfTouchLean(true);
         SPDSettings.wolfLive(false);
         SPDSettings.wolfProfiler(false);
         GameSettings.set(preferences(stored));
         check(!SPDSettings.wolfLive() && !SPDSettings.wolfProfiler(),
                 "new defaults overrode a player's saved opt-outs");
+        check(SPDSettings.wolfTouchLean(), "LAB lean opt-in did not persist");
+        SPDSettings.wolfTouchLean(false);
+        check(!SPDSettings.wolfTouchLean(), "LAB lean opt-out did not persist");
         SPDSettings.wolfLive(true);
         Method gate = RustFpsScene.class.getDeclaredMethod("devAvailable");
         gate.setAccessible(true);

@@ -131,7 +131,7 @@ final class FpsHudLayout {
         final Rect quickStrip;
         final float[] clawPacket;
         final Rect[] clawSlots;
-        final Rect clawWolf;
+        final Rect clawWolf, bladeStick;
         final Readouts readouts;
         final boolean blade;
 
@@ -143,6 +143,7 @@ final class FpsHudLayout {
             clawPacket = null;
             clawSlots = null;
             clawWolf = null;
+            bladeStick = null;
             readouts = null;
             // On a phone the two index fingers rest on the outside pads.
             // The heavy strike is one short move inwards from the sweep.
@@ -167,8 +168,10 @@ final class FpsHudLayout {
             reset = blade ? new Rect(.742f, .322f, .111f, .107f) : RESET_SHOP;
         }
 
-        private Controls(boolean blade, Rect[] rects, float[] theme, Rect quickStrip, float[] packet) {
+        private Controls(boolean blade, Rect[] rects, float[] theme, Rect quickStrip,
+                float[] packet, Rect bladeStick) {
             this.blade = blade;
+            this.bladeStick = bladeStick;
             this.theme = theme;
             this.quickStrip = quickStrip;
             this.clawPacket = packet;
@@ -201,7 +204,8 @@ final class FpsHudLayout {
     static Controls nativeOnFoot(boolean blade, float[] data) {
         if (data == null) return onFoot(blade);
         boolean adaptive = !blade && (data.length == 112 || data.length == 116 || data.length == 140 || data.length == 144);
-        if (!adaptive && data.length != 80 && data.length != 84) return onFoot(blade);
+        boolean styledBlade = blade && data.length == 88;
+        if (!adaptive && !styledBlade && data.length != 80 && data.length != 84) return onFoot(blade);
         for (float value : data) {
             if (!Float.isFinite(value) || value < 0f || value > 1f) return onFoot(blade);
         }
@@ -228,7 +232,13 @@ final class FpsHudLayout {
                         || data[p+1] + data[p+3] > 1.000001f) return onFoot(blade);
             }
         }
-        return new Controls(blade, rects, theme, strip, data.length >= 112 ? data : null);
+        Rect bladeStick = null;
+        if (styledBlade) {
+            if (data[86] <= 0 || data[87] <= 0 || data[84] + data[86] > 1f
+                    || data[85] + data[87] > 1f) return onFoot(blade);
+            bladeStick = rect(data, 84);
+        }
+        return new Controls(blade, rects, theme, strip, adaptive ? data : null, bladeStick);
     }
 
     static final Rect DEATH = new Rect(0.315f, 0.365f, 0.370f, 0.283f);

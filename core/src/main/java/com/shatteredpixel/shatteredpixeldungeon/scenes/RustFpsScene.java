@@ -377,6 +377,7 @@ public final class RustFpsScene extends PixelScene {
     private boolean campaignDialogue;
     private boolean campaignDialogueReady;
     private boolean campaignDialogueQuietFrame;
+    private boolean touchLeanEnabled;
     private boolean leanLeftHeld;
     private boolean leanRightHeld;
     private boolean inventoryOpen;
@@ -939,6 +940,7 @@ public final class RustFpsScene extends PixelScene {
     @Override
     public void create() {
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: begin");
+        touchLeanEnabled = SPDSettings.wolfTouchLean();
         // Release cached classic GPU textures before building the FPS HUD/world.
         // Asset wrappers survive and any needed texture uploads on first bind.
         com.watabou.gltextures.TextureCache.evictFileTextures();
@@ -5609,8 +5611,8 @@ public final class RustFpsScene extends PixelScene {
                     }
                 }
                 if (!inventoryOpen && !radioShopOpen) {
-                    enabled |= (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6)
-                            | (1 << 7) | (1 << 12) | (1 << 13);
+                    enabled |= (1 << 5) | (1 << 6) | (1 << 7) | (1 << 12) | (1 << 13);
+                    if (touchLeanEnabled) enabled |= (1 << 3) | (1 << 4);
                     if (showParry()) enabled |= 1 << 11;
                     if (canResetShop()) enabled |= 1 << 9;
                     if (tacticalQuickMask() != 0) enabled |= 1 << 15;
@@ -5764,7 +5766,8 @@ public final class RustFpsScene extends PixelScene {
                 }
                 // With no context action, this area remains usable for looking.
             }
-            if ((claw ? route == 3 : pads.leanLeft.contains(screenX, screenY, width, height))) {
+            if (touchLeanEnabled && (claw ? route == 3
+                    : pads.leanLeft.contains(screenX, screenY, width, height))) {
                 if (leanLeftPointer == -1) {
                     leanLeftHeld = true;
                     leanLeftPointer = pointer;
@@ -5772,7 +5775,8 @@ public final class RustFpsScene extends PixelScene {
                 consumePointer(pointer);
                 return true;
             }
-            if ((claw ? route == 4 : pads.leanRight.contains(screenX, screenY, width, height))) {
+            if (touchLeanEnabled && (claw ? route == 4
+                    : pads.leanRight.contains(screenX, screenY, width, height))) {
                 if (leanRightPointer == -1) {
                     leanRightHeld = true;
                     leanRightPointer = pointer;
@@ -6308,10 +6312,9 @@ public final class RustFpsScene extends PixelScene {
             float y = dragging ? height - touchInput.movementOriginY : height * 0.211f;
             FpsHudLayout.Controls pads = controls();
             float radius = height * (pads.clawPacket != null ? .14f : .052f);
-            if (pads.readouts != null) {
-                // The gesture stays relative to touch-down. Its indicator stays
-                // by the left thumb, even when a drag crosses the reticle.
-                FpsHudLayout.Rect stick = pads.readouts.stick;
+            if (pads.readouts != null || pads.bladeStick != null) {
+                // Display-only anchor. The pointer's origin and gesture logic stay unchanged.
+                FpsHudLayout.Rect stick = pads.bladeStick != null ? pads.bladeStick : pads.readouts.stick;
                 radius = stick.h(height) * .5f;
                 x = stick.x(width) + stick.w(width) * .5f;
                 y = stick.bottom(height) + radius;
@@ -6359,7 +6362,9 @@ public final class RustFpsScene extends PixelScene {
             boolean round = pads.clawPacket != null && (rect == pads.primary || rect == pads.parry
                     || rect == pads.tactical || rect == pads.secondary || rect == pads.swap
                     || rect == pads.jump || rect == pads.leanLeft || rect == pads.leanRight);
-            if (round && pads.readouts != null) {
+            boolean bladeSupport = pads.bladeStick != null && (rect == pads.leanLeft
+                    || rect == pads.leanRight || rect == pads.swap || rect == pads.jump);
+            if (bladeSupport || (round && pads.readouts != null)) {
                 FpsClawHud.roundPad(renderer, pads, rect, width, height, emphasis, pressed);
                 return;
             }
@@ -6630,8 +6635,10 @@ public final class RustFpsScene extends PixelScene {
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             drawCrosshair(width, height);
             drawMovementHint(width, height);
-            drawFieldButton(shapes, pads.leanLeft, width, height, false, leanLeftHeld);
-            drawFieldButton(shapes, pads.leanRight, width, height, false, leanRightHeld);
+            if (touchLeanEnabled) {
+                drawFieldButton(shapes, pads.leanLeft, width, height, false, leanLeftHeld);
+                drawFieldButton(shapes, pads.leanRight, width, height, false, leanRightHeld);
+            }
             drawFieldButton(shapes, pads.swap, width, height, false, weaponSwitchPressed);
             drawFieldButton(shapes, pads.light, width, height, false, light);
             if (blade) {
@@ -6792,7 +6799,7 @@ public final class RustFpsScene extends PixelScene {
             font.setColor(0.83f, 0.81f, 0.75f, 1.0f);
             if (blade) font.getData().setScale(Math.min(uiScale * .80f, width / 855f));
             if (readouts != null) font.getData().setScale(Math.min(uiScale * .74f, pads.leanLeft.w(width) / 55f));
-            if (readouts == null) {
+            if (touchLeanEnabled && readouts == null && pads.bladeStick == null) {
                 drawLabel(batch, font, "LEAN L", pads.leanLeft, width, height);
                 drawLabel(batch, font, "LEAN R", pads.leanRight, width, height);
             }
@@ -6801,7 +6808,8 @@ public final class RustFpsScene extends PixelScene {
                 drawLabel(batch, font, hudText.begin().append("F-1 ").append(throwStack == null ? 0 : throwStack.quantity()),
                         pads.grenade, width, height);
             }
-            if (readouts == null) drawLabel(batch, font, "SWAP", pads.swap, width, height);
+            if (readouts == null && pads.bladeStick == null)
+                drawLabel(batch, font, "SWAP", pads.swap, width, height);
             drawLabel(batch, font, light ? "LIGHT ON" : "LIGHT",
                     pads.light, width, height);
             CharSequence reloadText = reloading
@@ -6816,10 +6824,10 @@ public final class RustFpsScene extends PixelScene {
             }
             font.getData().setScale(uiScale);
             font.setColor(0.96f, 0.86f, 0.65f, 1.0f);
-            if (readouts != null) {
+            if (readouts != null || pads.bladeStick != null) {
                 float scale = Math.min(uiScale * .69f, pads.jump.w(width) / 55f);
                 font.getData().setScale(scale);
-                drawIndexCaption("FIRE", pads.primary, width, height);
+                if (!blade) drawIndexCaption("FIRE", pads.primary, width, height);
                 font.setColor(.69f, .97f, .87f, 1f);
                 drawIndexCaption("JUMP", pads.jump, width, height);
                 font.getData().setScale(uiScale);
