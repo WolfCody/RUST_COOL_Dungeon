@@ -51,10 +51,18 @@ public class Dewdrop extends Item {
 	
 	@Override
 	public boolean doPickUp(Hero hero, int pos) {
+		return pickUpDew(hero, pos, false);
+	}
+
+	/** Reuse the campaign effect without a failure message on every 3D frame. */
+	public boolean doPassivePickupForFps(Hero hero, int pos) {
+		return pickUpDew(hero, pos, true);
+	}
+
+	private boolean pickUpDew(Hero hero, int pos, boolean passive) {
 		
 		Waterskin flask = hero.belongings.getItem( Waterskin.class );
-		Catalog.setSeen(getClass());
-		Statistics.itemTypesDiscovered.add(getClass());
+		if (!passive) recordDiscovery();
 		
 		if (flask != null && !flask.isFull()){
 
@@ -64,8 +72,9 @@ public class Dewdrop extends Item {
 		} else {
 
 			int terr = Dungeon.level.map[pos];
-			if (!consumeDew(1, hero, terr == Terrain.ENTRANCE || terr == Terrain.ENTRANCE_SP
-					|| terr == Terrain.EXIT || terr == Terrain.UNLOCKED_EXIT)){
+			boolean force = !passive && (terr == Terrain.ENTRANCE || terr == Terrain.ENTRANCE_SP
+					|| terr == Terrain.EXIT || terr == Terrain.UNLOCKED_EXIT);
+			if (!consumeDew(1, hero, force, passive)){
 				return false;
 			} else {
 				Catalog.countUse(getClass());
@@ -73,13 +82,23 @@ public class Dewdrop extends Item {
 			
 		}
 		
+		if (passive) recordDiscovery();
 		Sample.INSTANCE.play( Assets.Sounds.DEWDROP );
 		hero.spendAndNext( pickupDelay() );
 		
 		return true;
 	}
 
+	private void recordDiscovery() {
+		Catalog.setSeen(getClass());
+		Statistics.itemTypesDiscovered.add(getClass());
+	}
+
 	public static boolean consumeDew(int quantity, Hero hero, boolean force){
+		return consumeDew(quantity, hero, force, false);
+	}
+
+	private static boolean consumeDew(int quantity, Hero hero, boolean force, boolean quietIfFull){
 		//20 drops for a full heal
 		int effect = Math.round( hero.HT * 0.05f * quantity );
 
@@ -122,7 +141,7 @@ public class Dewdrop extends Item {
 			}
 
 		} else if (!force) {
-			GLog.i( Messages.get(Dewdrop.class, "already_full") );
+			if (!quietIfFull) GLog.i( Messages.get(Dewdrop.class, "already_full") );
 			return false;
 		}
 

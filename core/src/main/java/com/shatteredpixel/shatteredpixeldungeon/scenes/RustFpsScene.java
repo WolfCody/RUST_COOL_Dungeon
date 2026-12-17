@@ -3889,13 +3889,20 @@ public final class RustFpsScene extends PixelScene {
 
                 if (!phaseChanged && !campaignCellTeleported && controlsAvailable
                         && !inventoryOpen && !radioShopOpen && Dungeon.hero.isAlive()
-                        && !Game.switchingScene()) {
+                        && !Game.switchingScene() && activeLevelSnapshot.isCurrentFloor()) {
                     int secretDoor = (int) state[RustFpsBridge.NEARBY_SECRET_DOOR];
                     if (secretDoor >= 0) {
                         campaignContentChanged |= activeLevelSnapshot.revealDoorForFps(secretDoor);
                     }
-                    campaignContentChanged |= campaignPickup.autoCollectGold(
+                    Item collected = campaignPickup.collectUnderfoot(
                             Dungeon.hero, (int) state[RustFpsBridge.PASSIVE_PICKUP_CELL]);
+                    if (collected != null) {
+                        campaignContentChanged = true;
+                        if (collected instanceof Key) {
+                            showFpsHudFeedback(Messages.get(RustFpsScene.class,
+                                    "key_in_journal", collected.name()));
+                        }
+                    }
                 }
 
                 if (state[RustFpsBridge.PLAYER_GROUNDED] > 0.5f
