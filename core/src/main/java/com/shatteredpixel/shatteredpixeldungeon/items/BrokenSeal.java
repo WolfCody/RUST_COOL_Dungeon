@@ -35,6 +35,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.armor.Armor;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.RustFpsScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.ui.BuffIndicator;
@@ -154,7 +155,7 @@ public class BrokenSeal extends Item {
 						//if index is 1, then the glyph transfer happens in affixSeal
 
 						GLog.p(Messages.get(BrokenSeal.class, "affix"));
-						Dungeon.hero.sprite.operate(Dungeon.hero.pos);
+						if (Dungeon.hero.sprite != null) Dungeon.hero.sprite.operate(Dungeon.hero.pos);
 						Sample.INSTANCE.play(Assets.Sounds.UNLOCK);
 						armor.affixSeal(BrokenSeal.this);
 					}
@@ -162,7 +163,7 @@ public class BrokenSeal extends Item {
 					@Override
 					public void hide() {
 						super.hide();
-						Dungeon.hero.next();
+						if (!RustFpsScene.isCampaignDialogueOpen()) Dungeon.hero.next();
 					}
 				});
 
@@ -174,10 +175,10 @@ public class BrokenSeal extends Item {
 				}
 
 				GLog.p(Messages.get(BrokenSeal.class, "affix"));
-				Dungeon.hero.sprite.operate(Dungeon.hero.pos);
+				if (Dungeon.hero.sprite != null) Dungeon.hero.sprite.operate(Dungeon.hero.pos);
 				Sample.INSTANCE.play(Assets.Sounds.UNLOCK);
 				armor.affixSeal(this);
-				Dungeon.hero.next();
+				if (!RustFpsScene.isCampaignDialogueOpen()) Dungeon.hero.next();
 			}
 		}
 	}
