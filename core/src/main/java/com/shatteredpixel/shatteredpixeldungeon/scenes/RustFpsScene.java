@@ -29,11 +29,16 @@ import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfCle
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.Potion;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfMagicMapping;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.AllyBuff;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfSirensSong;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ExoticScroll;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfChallenge;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfDivination;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfPassage;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfForesight;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfMetamorphosis;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfPsionicBlast;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfAntiMagic;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Foresight;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfMysticalEnergy;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
@@ -70,6 +75,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Vulnerable;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Weakness;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Talent;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfDivineInspiration;
 import com.shatteredpixel.shatteredpixeldungeon.ui.TalentsPane;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
@@ -124,6 +130,9 @@ import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfEnc
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndTitledMessage;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Dread;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Terror;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfDread;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.ArcaneArmor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Barrier;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.AK102;
@@ -362,6 +371,8 @@ public final class RustFpsScene extends PixelScene {
     private boolean artifactRechargeActive;
     private Item tacticalScrollSource;
     private Item tacticalScrollTarget;
+    private Mob tacticalSirenTarget;
+    private int tacticalSirenSlot = -1;
     private TormentedSpirit tacticalSpiritTarget;
     private boolean refreshTacticalCampaignWorld;
     private int lastForesightCell = -1;
@@ -370,6 +381,7 @@ public final class RustFpsScene extends PixelScene {
     private long tacticalScrollToken;
     private int tacticalScrollQuantity;
     private int tacticalDivineTier;
+    private FpsMetamorphosis.Choice tacticalMetamorphosis;
     private String fpsHudFeedback;
     private float fpsHudFeedbackSeconds;
     private float bossTickSeconds;
@@ -961,6 +973,8 @@ public final class RustFpsScene extends PixelScene {
             take2DMagicalSight();
             take2DBarkskin();
             take2DArcaneArmor();
+            take2DAntiMagic();
+            restoreCampaignChallenge();
             importCampaignBarrier();
             wandRechargeActive = live && activeLevelSnapshot != null;
             artifactRechargeActive = live && activeLevelSnapshot != null;
@@ -1038,6 +1052,7 @@ public final class RustFpsScene extends PixelScene {
                 // Hide reserved actors and inactive pylons until the original encounter spawns/activates them.
                 syncCampaignChangesToRust(lastCampaignWorldX, lastCampaignWorldY);
             }
+            if (!resumedAlchemy) importCampaignDread();
         }
 
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: constructing GPU frame layer");
@@ -1195,17 +1210,29 @@ public final class RustFpsScene extends PixelScene {
     private static final int EXOTIC_PRISM = 5;
     private static final int EXOTIC_ENCHANTMENT = 9;
     private EnchantmentOffer pendingEnchantment;
+    private static final int EXOTIC_ANTI_MAGIC = 7;
+    private static final int EXOTIC_METAMORPHOSIS = 10;
+
+    private static final int EXOTIC_DREAD = 8;
+    private static final float DREAD_ESCAPED = -1024f;
+    private final boolean[] mirroredDread = new boolean[RustFpsBridge.MAX_ENEMIES];
+    private static final int EXOTIC_CHALLENGE = 11;
 
     private static int directExoticScrollCode(Item item) {
+        if (item instanceof ScrollOfDread) return EXOTIC_DREAD;
         if (item instanceof ScrollOfPrismaticImage) {
             return EXOTIC_PRISM;
         }
         if (item instanceof ScrollOfDivination) return 1;
+        if (item instanceof ScrollOfSirensSong) return 12;
         if (item instanceof ScrollOfForesight) return 2;
         if (item instanceof ScrollOfPsionicBlast) return 6;
+        if (item instanceof ScrollOfAntiMagic) return EXOTIC_ANTI_MAGIC;
+        if (item instanceof ScrollOfMetamorphosis) return EXOTIC_METAMORPHOSIS;
         if (item instanceof ScrollOfPassage) return EXOTIC_PASSAGE;
         if (item instanceof ScrollOfMysticalEnergy) return 4;
         if (item instanceof ScrollOfEnchantment) return EXOTIC_ENCHANTMENT;
+        if (item instanceof ScrollOfChallenge) return EXOTIC_CHALLENGE;
         return 0;
     }
 
@@ -1509,13 +1536,24 @@ public final class RustFpsScene extends PixelScene {
             if (exoticScrollCode == EXOTIC_ENCHANTMENT) {
                 return openEnchantmentPicker((ScrollOfEnchantment)source, appearance);
             }
+            if (exoticScrollCode == EXOTIC_METAMORPHOSIS) {
+                return openMetamorphosis((ScrollOfMetamorphosis)source, appearance);
+            }
             if (exoticScrollCode != 0) {
+                int sirenSlot = exoticScrollCode == 12 ? bridge.sirenTarget() : -1;
+                Mob sirenTarget = sirenMobAt(sirenSlot);
+                if (exoticScrollCode == 12 && sirenTarget == null) {
+                    showFpsHudFeedback("AIM AT AN ENEMY / SCROLL RETAINED");
+                    return true;
+                }
                 float[] psionicResistance = source instanceof ScrollOfPsionicBlast
                         && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
                         ? activeLevelSnapshot.capturePsionicResistance() : null;
                 long token = bridge.reserveExoticScroll(
                         exoticScrollCode, appearance, source.quantity(), psionicResistance);
                 if (token > 0) {
+                    tacticalSirenSlot = sirenSlot;
+                    tacticalSirenTarget = sirenTarget;
                     tacticalScrollSource = source;
                     tacticalScrollToken = token;
                     tacticalScrollQuantity = source.quantity();
@@ -1593,10 +1631,86 @@ public final class RustFpsScene extends PixelScene {
         tacticalScrollToken = 0;
         tacticalScrollSource = null;
         tacticalScrollTarget = null;
+        tacticalSirenTarget = null;
+        tacticalSirenSlot = -1;
         tacticalSpiritTarget = null;
         tacticalScrollQuantity = 0;
         tacticalDivineTier = 0;
         pendingEnchantment = null;
+        tacticalMetamorphosis = null;
+    }
+
+    private boolean canSelectMetamorphosis(Hero hero, ScrollOfMetamorphosis source, int quantity) {
+        return hero != null && Dungeon.hero == hero && hero.isAlive() && bridge != null
+                && activeCampaignScene == this && Game.scene() == this && !Game.switchingScene()
+                && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+                && isCampaignItemOwned(source) && source.quantity() == quantity
+                && source.canReadForFps(hero);
+    }
+
+    private boolean openMetamorphosis(ScrollOfMetamorphosis source, int appearance) {
+        Hero hero = Dungeon.hero;
+        int quantity = source.quantity();
+        if (campaignDialogue || tacticalScrollToken != 0 || !canSelectMetamorphosis(hero, source, quantity)) {
+            return true;
+        }
+        var tiers = new java.util.ArrayList<Integer>();
+        var labels = new java.util.ArrayList<String>();
+        for (int tier = 0; tier < Talent.MAX_TALENT_TIERS; tier++) {
+            if (!FpsMetamorphosis.sources(hero, tier).isEmpty()) {
+                tiers.add(tier);
+                labels.add(Messages.titleCase(Messages.get(TalentsPane.class, "tier", tier + 1)));
+            }
+        }
+        if (tiers.isEmpty()) return true;
+        if (inventoryOpen) setInventoryOpen(false);
+        clearInputState();
+        positionInteractionLabel(null);
+        campaignDialogue = campaignDialogueReady = true;
+        campaignDialogueQuietFrame = false;
+        String title = Messages.titleCase(source.name());
+        showCampaignWindow(new WndOptions(title,
+                Messages.get(ScrollOfMetamorphosis.class, "choose_desc"), labels.toArray(new String[0])) {
+            @Override protected void onSelect(int index) {
+                if (index < 0 || index >= tiers.size() || !canSelectMetamorphosis(hero, source, quantity)) return;
+                int tier = tiers.get(index);
+                var originals = FpsMetamorphosis.sources(hero, tier);
+                showCampaignWindow(new WndOptions(title, Messages.get(ScrollOfMetamorphosis.class, "choose_desc"),
+                        originals.stream().map(Talent::title).toArray(String[]::new)) {
+                    @Override protected void onSelect(int original) {
+                        if (original < 0 || original >= originals.size()
+                                || !canSelectMetamorphosis(hero, source, quantity)) return;
+                        Talent old = originals.get(original);
+                        var choices = FpsMetamorphosis.choices(hero, tier, old);
+                        if (choices.isEmpty()) return;
+                        showCampaignWindow(new WndOptions(title,
+                                Messages.get(ScrollOfMetamorphosis.class, "replace_desc"),
+                                choices.stream().map(c -> c.to.title()).toArray(String[]::new)) {
+                            @Override protected boolean hasInfo(int index) { return true; }
+                            @Override protected void onInfo(int index) {
+                                if (index >= 0 && index < choices.size()) {
+                                    var choice = choices.get(index);
+                                    showCampaignWindow(new WndOptions(choice.to.title(), choice.to.desc(true)));
+                                }
+                            }
+                            @Override protected void onSelect(int replacement) {
+                                if (replacement < 0 || replacement >= choices.size() || tacticalScrollToken != 0
+                                        || !canSelectMetamorphosis(hero, source, quantity)) return;
+                                var selected = choices.get(replacement);
+                                if (!selected.current(hero)) return;
+                                long token = bridge.reserveExoticScroll(EXOTIC_METAMORPHOSIS, appearance, quantity, null);
+                                if (token <= 0) return;
+                                tacticalScrollSource = source;
+                                tacticalScrollQuantity = quantity;
+                                tacticalMetamorphosis = selected;
+                                tacticalScrollToken = token;
+                            }
+                        });
+                    }
+                });
+            }
+        });
+        return true;
     }
 
     private static int divineBoostedTiers(Hero hero) {
@@ -1814,13 +1928,40 @@ public final class RustFpsScene extends PixelScene {
                 && tacticalScrollSource.quantity() == tacticalScrollQuantity;
     }
 
+    private Mob sirenMobAt(int slot) {
+        if (activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()
+                || slot < 0 || slot >= activeLevelSnapshot.enemyRefs.length) return null;
+        Mob target = activeLevelSnapshot.enemyRefs[slot];
+        return target != null && target.isAlive() && target.alignment == Char.Alignment.ENEMY
+                && Dungeon.level.mobs.contains(target) ? target : null;
+    }
+
+    private boolean finishSiren() {
+        Mob mob = sirenMobAt(tacticalSirenSlot);
+        if (mob == null || mob != tacticalSirenTarget || Dungeon.hero == null
+                || !Dungeon.hero.isAlive()) return false;
+        int[] effects = activeLevelSnapshot.captureSirenEffects();
+        if (!bridge.commitSiren(tacticalScrollToken, tacticalSirenSlot, effects)) return false;
+        if ((effects[tacticalSirenSlot] & 1) != 0) {
+            int preRewardMaxHp = Dungeon.hero.HT;
+            Dungeon.hero.HP = Math.max(1, Math.round(bridge.state()[RustFpsBridge.PLAYER_HP]));
+            AllyBuff.affectAndLoot(mob, Dungeon.hero, ScrollOfSirensSong.Enthralled.class);
+            if (Dungeon.hero.HT != preRewardMaxHp) {
+                bridge.syncPotionVitals(Dungeon.hero.HP, Dungeon.hero.HT);
+            }
+        }
+        return true;
+    }
+
     private void validateTacticalScroll() {
         if (tacticalScrollToken != 0 && (!ownsReservedConsumable()
                 || (tacticalScrollSource instanceof Scroll
                         && !((Scroll)tacticalScrollSource).canReadForFps(Dungeon.hero))
+                || (tacticalMetamorphosis != null && !tacticalMetamorphosis.current(Dungeon.hero))
                 || (tacticalSpiritTarget != null
                         && ScrollOfRemoveCurse
                                 .adjacentSpirit(Dungeon.hero) != tacticalSpiritTarget)
+                || (tacticalSirenTarget != null && sirenMobAt(tacticalSirenSlot) != tacticalSirenTarget)
                 || (tacticalScrollTarget != null
                         && !validTacticalTarget(tacticalScrollSource, tacticalScrollTarget)))) {
             bridge.tacticalScroll(tacticalScrollToken, 2);
@@ -1973,6 +2114,60 @@ public final class RustFpsScene extends PixelScene {
     private boolean canTransferCampaignDefense() {
         return live && bridge != null && activeLevelSnapshot != null
                 && activeLevelSnapshot.isCurrentFloor() && Dungeon.hero != null && Dungeon.hero.isAlive();
+    }
+
+    private void take2DAntiMagic() {
+        if (!canTransferCampaignDefense()) return;
+        MagicImmune existing = Dungeon.hero.buff(MagicImmune.class);
+        if (existing != null && bridge.state()[RustFpsBridge.ANTI_MAGIC_SECONDS] <= 0f) {
+            float remaining = Math.min(MagicImmune.DURATION, existing.cooldown());
+            long[] words = remaining > 0f ? bridge.realtimeStatus() : null;
+            if (words != null) {
+                words[RustFpsBridge.ANTI_MAGIC_SAVE_WORD] = Double.doubleToLongBits(remaining);
+                bridge.restoreRealtimeStatus(words);
+            }
+        }
+        mirrorAntiMagicToCampaign();
+    }
+
+    // Reuse the campaign's original immunity/resist list, artifact and spell
+    // gates, and Ring of Might HP behavior. Rust advances the only live clock.
+    private void mirrorAntiMagicToCampaign() {
+        if (!canTransferCampaignDefense()) return;
+        Hero hero = Dungeon.hero;
+        MagicImmune existing = hero.buff(MagicImmune.class);
+        float[] state = bridge.state();
+        float remaining = state[RustFpsBridge.ANTI_MAGIC_SECONDS];
+        if (state[RustFpsBridge.PLAYER_ALIVE] <= 0.5f) return;
+        if ((remaining > 0f) != (existing != null)) {
+            hero.HP = Math.min(hero.HT, Math.max(1, (int)state[RustFpsBridge.PLAYER_HP]));
+            if (remaining > 0f) existing = Buff.affect(hero, MagicImmune.class);
+            else { existing.detach(); existing = null; }
+            bridge.syncPotionVitals(hero.HP, hero.HT);
+        }
+        if (existing != null) existing.syncFromFps(remaining);
+    }
+
+    /** Hand ownership to real 2D turns even after loading a 3D save in classic mode. */
+    static void adoptAntiMagicIn2D(Hero hero) {
+        long[] words = hero.fpsRealtimeStatus();
+        int index = RustFpsBridge.ANTI_MAGIC_SAVE_WORD;
+        if (words == null || words.length <= index || words[index] == 0) return;
+        double remaining = Double.longBitsToDouble(words[index]);
+        if (hero.isAlive() && remaining > 0 && remaining <= MagicImmune.DURATION) {
+            Buff.affect(hero, MagicImmune.class).syncFromFps((float)remaining);
+        }
+        words[index] = 0;
+    }
+
+    private void returnAntiMagicTo2D() {
+        if (!canTransferCampaignDefense()) return;
+        mirrorAntiMagicToCampaign();
+        long[] words = bridge.realtimeStatus();
+        if (words != null && words[RustFpsBridge.ANTI_MAGIC_SAVE_WORD] != 0) {
+            words[RustFpsBridge.ANTI_MAGIC_SAVE_WORD] = 0;
+            bridge.restoreRealtimeStatus(words);
+        }
     }
 
     private void take2DArcaneArmor() {
@@ -2152,6 +2347,100 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
+    private static int dreadPolicy(Mob mob) {
+        if (mob == null || !mob.isAlive() || mob.alignment != Char.Alignment.ENEMY
+                || Dungeon.level == null || !Dungeon.level.mobs.contains(mob)) return 0;
+        if (!mob.isImmune(Dread.class) && !mob.properties().contains(Char.Property.BOSS)
+                && !mob.properties().contains(Char.Property.MINIBOSS)) return 1;
+        return mob.isImmune(Terror.class) ? 0 : 2;
+    }
+
+    private boolean confirmCampaignDread(long token) {
+        if (!live || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()
+                || Dungeon.hero == null || !Dungeon.hero.isAlive()) return false;
+        Mob[] roster = activeLevelSnapshot.enemyRefs;
+        float[] policy = new float[roster.length];
+        for (int i = 0; i < roster.length; i++) {
+            int rule = dreadPolicy(roster[i]);
+            if (rule == 1) policy[i] = 1f;
+            if (rule == 2) policy[i] = -Terror.DURATION * Math.min(1f, roster[i].resist(Terror.class));
+        }
+        if (!bridge.confirmDread(token, Math.max(1, Math.min(32, Dungeon.hero.viewDistance)), policy)) return false;
+        for (int i = 0; i < roster.length; i++) {
+            float remaining = bridge.state()[RustFpsBridge.DREAD_START + i];
+            if (policy[i] != 0 && remaining != 0f) {
+                mirrorCampaignDread(roster[i], remaining);
+                mirroredDread[i] = true;
+            }
+        }
+        return true;
+    }
+
+    private void importCampaignDread() {
+        if (!live || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()
+                || Dungeon.hero == null) return;
+        Mob[] roster = activeLevelSnapshot.enemyRefs;
+        float[] remaining = null;
+        for (int i = 0; i < roster.length; i++) {
+            Mob mob = roster[i];
+            int policy = dreadPolicy(mob);
+            if (policy == 0) continue;
+            Dread dread = mob.buff(Dread.class);
+            Terror terror = mob.buff(Terror.class);
+            float value = policy == 1 && dread != null && dread.object == Dungeon.hero.id()
+                    ? Math.min(20, dread.turnsForFps())
+                    : terror != null && terror.object == Dungeon.hero.id()
+                        ? -Math.max(0f, Math.min(120f, terror.cooldown())) : 0f;
+            if (value == 0f) continue;
+            if (remaining == null) remaining = new float[roster.length];
+            remaining[i] = value;
+        }
+        if (remaining != null) {
+            if (bridge.restoreDread(Math.max(1, Math.min(32, Dungeon.hero.viewDistance)), remaining)) {
+                for (int i = 0; i < remaining.length; i++) mirroredDread[i] = remaining[i] != 0f;
+            }
+        }
+    }
+
+    private static void mirrorCampaignDread(Mob mob, float remaining) {
+        int caster = Dungeon.hero.id();
+        if (remaining > 0f) {
+            Dread dread = mob.buff(Dread.class);
+            if (dread == null) dread = Buff.affect(mob, Dread.class);
+            dread.syncTurnsFromFps((int) Math.ceil(remaining), caster);
+        } else if (remaining < 0f && remaining != DREAD_ESCAPED) {
+            Terror terror = mob.buff(Terror.class);
+            if (terror == null) terror = Buff.affect(mob, Terror.class);
+            terror.syncDurationFromFps(-remaining, caster);
+        } else if (remaining == 0f) {
+            Dread dread = mob.buff(Dread.class);
+            if (dread != null && dread.object == caster) dread.detach();
+            Terror terror = mob.buff(Terror.class);
+            if (terror != null && terror.object == caster) terror.detach();
+        }
+    }
+
+    private void restoreCampaignChallenge() {
+        if (!live || bridge == null || activeLevelSnapshot == null
+                || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) return;
+        Hero hero = Dungeon.hero;
+        int[] saved = hero.fpsChallengeArena();
+        hero.fpsChallengeArena(null);
+        if (saved != null && saved.length >= 4 && saved[0] == Dungeon.depth && saved[1] == Dungeon.branch) {
+            bridge.restoreChallenge(java.util.Arrays.copyOfRange(saved, 2, saved.length));
+        }
+        ScrollOfChallenge.ChallengeArena classic = hero.buff(ScrollOfChallenge.ChallengeArena.class);
+        if (classic != null && bridge.restoreChallenge(classic.fpsSnapshot())) classic.detach();
+    }
+
+    public static boolean campaignChallengeProtects(Char target) {
+        if (target == null || target != Dungeon.hero || Game.instance == null
+                || !(Game.scene() instanceof RustFpsScene)) return false;
+        RustFpsScene fps = (RustFpsScene)Game.scene();
+        return fps.live && fps.bridge != null && fps.activeLevelSnapshot != null
+                && fps.activeLevelSnapshot.isCurrentFloor() && fps.bridge.challengeProtects(target.pos);
+    }
+
     private void finishTacticalScroll() {
         if (tacticalScrollToken == 0 || bridge == null) return;
         int status = bridge.tacticalScroll(tacticalScrollToken, 0);
@@ -2270,10 +2559,27 @@ public final class RustFpsScene extends PixelScene {
                     valid = valid && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
                             && Dungeon.hero.isAlive() && bridge.state()[RustFpsBridge.PLAYER_ALIVE] > 0.5f;
                 }
+                if (valid && exoticScrollCode == EXOTIC_DREAD) {
+                    valid = confirmCampaignDread(tacticalScrollToken);
+                }
+                if (valid && exoticScrollCode == 12) valid = finishSiren();
                 if (valid && exoticScrollCode == EXOTIC_PRISM) {
                     valid = prismCampaignCompatible()
                             && Dungeon.hero != null && Dungeon.hero.isAlive()
                             && bridge.renewPrism(tacticalScrollToken, Dungeon.hero.lvl);
+                }
+                if (valid && exoticScrollCode == EXOTIC_METAMORPHOSIS) {
+                    valid = tacticalMetamorphosis != null
+                            && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+                            && bridge.state()[RustFpsBridge.PLAYER_ALIVE] > 0.5f
+                            && runCampaignGearMutationWithoutTurn(Dungeon.hero,
+                                    () -> tacticalMetamorphosis.apply(Dungeon.hero));
+                    if (valid) refreshTacticalCampaignWorld = true;
+                }
+                if (valid && exoticScrollCode == EXOTIC_CHALLENGE) {
+                    valid = activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+                            && Dungeon.hero != null && Dungeon.hero.isAlive()
+                            && bridge.confirmChallenge(tacticalScrollToken, Dungeon.level.losBlocking);
                 }
                 if (valid) {
                     Item source = tacticalScrollSource;
@@ -2288,9 +2594,19 @@ public final class RustFpsScene extends PixelScene {
                         artifactRechargeActive = true;
                         com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.CHARGEUP);
                         showFpsHudFeedback("ARTIFACTS / RECHARGING");
+                    } else if (exoticScrollCode == EXOTIC_METAMORPHOSIS) {
+                        revealTacticalItem(source);
+                        showFpsHudFeedback(tacticalMetamorphosis.to.title());
                     } else if (exoticScrollCode == EXOTIC_PRISM) {
                         revealTacticalItem(source);
                         showFpsHudFeedback("PRISMATIC GUARD / READY");
+                    } else if (exoticScrollCode == EXOTIC_ANTI_MAGIC) {
+                        revealTacticalItem(source);
+                        mirrorAntiMagicToCampaign();
+                        showFpsHudFeedback("ANTI-MAGIC / ACTIVE");
+                    } else if (exoticScrollCode == EXOTIC_DREAD) {
+                        revealTacticalItem(source);
+                        showFpsHudFeedback("DREAD / HOSTILES FLEEING");
                     } else if (source instanceof ScrollOfPsionicBlast) {
                         revealTacticalItem(source);
                         com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.BLAST);
@@ -2300,6 +2616,16 @@ public final class RustFpsScene extends PixelScene {
                         pendingEnchantment.apply.run();
                         Item.updateQuickslot();
                         showFpsHudFeedback(pendingEnchantment.name);
+                    } else if (source instanceof ScrollOfSirensSong) {
+                        revealTacticalItem(source);
+                        refreshTacticalCampaignWorld = true;
+                        com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.CHARMS);
+                        com.watabou.noosa.audio.Sample.INSTANCE.playDelayed(Assets.Sounds.LULLABY, 0.1f);
+                        showFpsHudFeedback("SIREN'S SONG");
+                    } else if (exoticScrollCode == EXOTIC_CHALLENGE) {
+                        revealTacticalItem(source);
+                        com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.CHALLENGE);
+                        showFpsHudFeedback("CHALLENGE / STAY IN THE ARENA");
                     } else if (source instanceof ScrollOfForesight) {
                         ((ScrollOfForesight)source).applyForFps(Dungeon.hero);
                         lastForesightCell = Dungeon.hero.pos;
@@ -2492,6 +2818,16 @@ public final class RustFpsScene extends PixelScene {
                 && scene.activeLevelSnapshot != null && scene.activeLevelSnapshot.isCurrentFloor()) {
             long[] words = scene.bridge.realtimeStatus();
             if (words != null) owner.fpsRealtimeStatus(words);
+            int[] challenge = scene.bridge.challengeSnapshot();
+            if (challenge == null) {
+                owner.fpsChallengeArena(null);
+            } else {
+                int[] saved = new int[challenge.length + 2];
+                saved[0] = Dungeon.depth;
+                saved[1] = Dungeon.branch;
+                System.arraycopy(challenge, 0, saved, 2, challenge.length);
+                owner.fpsChallengeArena(saved);
+            }
         }
     }
 
@@ -2547,6 +2883,27 @@ public final class RustFpsScene extends PixelScene {
 
                 int base = RustFpsBridge.ENEMY_DATA_START
                         + index * RustFpsBridge.ENEMY_DATA_STRIDE;
+                float dread = state[RustFpsBridge.DREAD_START + index];
+                if (dread == DREAD_ESCAPED) {
+                    mirroredDread[index] = false;
+                    if (dreadPolicy(mob) == 1) {
+                        int destination = nearestCampaignWalkableCell(state[base], state[base + 1]);
+                        if (destination >= 0) mob.pos = destination;
+                        // Same path as Dread.act: half EXP, original destroy hooks, no die loot or FPS salvage.
+                        mob.EXP /= 2;
+                        mob.destroy();
+                        Dungeon.level.mobs.remove(mob);
+                    } else {
+                        mirrorCampaignDread(mob, 0f);
+                    }
+                    // If policy changed during the flight, reconcile back to the still-live campaign actor.
+                    campaignContentChanged = true;
+                    continue;
+                }
+                if (dread != 0f || mirroredDread[index]) {
+                    mirrorCampaignDread(mob, dread);
+                    mirroredDread[index] = dread != 0f;
+                }
                 int restoredMobHp = Math.max(0, Math.min(mob.HT,
                         Math.round(state[base + 2])));
                 int rivalSourceSlot = (int) state[RustFpsBridge.RAGE_DAMAGE_SOURCE_START + index] - 1;
@@ -4171,6 +4528,7 @@ public final class RustFpsScene extends PixelScene {
             returnMagicalSightTo2D();
             returnBarkskinTo2D();
             returnArcaneArmorTo2D();
+            returnAntiMagicTo2D();
             returnBarrierTo2D();
             captureRealtimeStatus(Dungeon.hero);
             RustGameModeBridge.leaveFpsMode();
@@ -4386,6 +4744,7 @@ public final class RustFpsScene extends PixelScene {
             finishTacticalScroll();
             revealMagicalSightTerrain();
             mirrorArcaneArmorToCampaign();
+            mirrorAntiMagicToCampaign();
             mirrorBarrierToCampaign();
             pumpWandRecharge();
             pumpArtifactRecharge();
@@ -6175,6 +6534,11 @@ public final class RustFpsScene extends PixelScene {
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.POTION_CONFUSION_SECONDS], "CONFUSED");
             boolean harmful = realtimeEffects.length() != 0;
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.MAGICAL_SIGHT_SECONDS], "MAGICAL SIGHT");
+            appendDebuffLabel(realtimeEffects, state[RustFpsBridge.ANTI_MAGIC_SECONDS], "ANTI-MAGIC");
+            if (bridge.challengeSeconds() > 0f) {
+                if (realtimeEffects.length() > 0) realtimeEffects.append("  ");
+                realtimeEffects.append("CHALLENGE ").append((int)Math.ceil(bridge.challengeSeconds()));
+            }
             int barkskin = (int)state[RustFpsBridge.BARKSKIN_LEVEL];
             if (barkskin > 0) {
                 if (realtimeEffects.length() > 0) realtimeEffects.append("  ");
@@ -6335,6 +6699,9 @@ public final class RustFpsScene extends PixelScene {
             for (int i = 0; i < count; i++) {
                 int base = RustFpsBridge.ENEMY_DATA_START + i * RustFpsBridge.ENEMY_DATA_STRIDE;
                 if (state[base + 3] < 0.5f) continue;
+                if (activeLevelSnapshot != null && i < activeLevelSnapshot.enemyRefs.length
+                        && activeLevelSnapshot.enemyRefs[i] != null
+                        && activeLevelSnapshot.enemyRefs[i].alignment == Char.Alignment.ALLY) continue;
                 alive++;
                 float dx = state[base] - playerX;
                 float dy = state[base + 1] - playerY;

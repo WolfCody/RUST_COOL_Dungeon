@@ -157,7 +157,9 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int ARCANE_ARMOR_DECAY = ARCANE_ARMOR_LEVEL + 1;
     public static final int BARRIER_POINTS = ARCANE_ARMOR_DECAY + 1;
     public static final int BARRIER_PARTIAL_LOSS = BARRIER_POINTS + 1;
-    public static final int STATE_FLOATS = BARRIER_PARTIAL_LOSS + 1;
+    public static final int ANTI_MAGIC_SECONDS = BARRIER_PARTIAL_LOSS + 1;
+    public static final int DREAD_START = ANTI_MAGIC_SECONDS + 1;
+    public static final int STATE_FLOATS = DREAD_START + MAX_ENEMIES;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -536,6 +538,19 @@ public final class RustFpsBridge implements AutoCloseable {
         return nativeDevGrant(enabled, alive, family, code, count);
     }
 
+    public int sirenTarget() {
+        requireOpen();
+        return nativeSirenTarget(handle);
+    }
+
+    public boolean commitSiren(long token, int slot, int[] immunity) {
+        requireOpen();
+        return nativeCommitSiren(handle, token, slot, immunity);
+    }
+
+    private static native int nativeSirenTarget(long handle);
+    private static native boolean nativeCommitSiren(long handle, long token, int slot, int[] immunity);
+
     public long reserveExoticScroll(int directCode, int visualLabel, int quantity, float[] psionicResistance) {
         if (handle == 0) return 0;
         return nativeReserveExoticScroll(handle, directCode, visualLabel, quantity, psionicResistance);
@@ -546,6 +561,17 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     private static native boolean nativeRenewPrism(long handle, long token, int level);
+
+    public boolean confirmDread(long token, int sight, float[] policies) {
+        return handle != 0 && nativeConfirmDread(handle, token, sight, policies, state);
+    }
+
+    public boolean restoreDread(int sight, float[] remaining) {
+        return handle != 0 && nativeRestoreDread(handle, sight, remaining, state);
+    }
+
+    private static native boolean nativeConfirmDread(long handle, long token, float sight, float[] policies, float[] state);
+    private static native boolean nativeRestoreDread(long handle, float sight, float[] remaining, float[] state);
 
     private static native long nativeReserveExoticScroll(long handle, int directCode,
                                                         int visualLabel, int quantity, float[] psionicResistance);
@@ -613,7 +639,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int BARKSKIN_SAVE_WORD = MAGICAL_SIGHT_SAVE_WORD + 1;
     public static final int ARCANE_ARMOR_SAVE_WORD = BARKSKIN_SAVE_WORD + 1;
     public static final int BARRIER_SAVE_WORD = ARCANE_ARMOR_SAVE_WORD + 1;
-    public static final int REALTIME_STATUS_WORDS = BARRIER_SAVE_WORD + 2;
+    public static final int ANTI_MAGIC_SAVE_WORD = BARRIER_SAVE_WORD + 2;
+    public static final int REALTIME_STATUS_WORDS = ANTI_MAGIC_SAVE_WORD + 1;
 
     public long[] realtimeStatus() {
         requireOpen();
@@ -658,6 +685,8 @@ public final class RustFpsBridge implements AutoCloseable {
         boolean present = words.length >= BARRIER_SAVE_WORD + 2;
         state[BARRIER_POINTS] = present ? words[BARRIER_SAVE_WORD] : 0;
         state[BARRIER_PARTIAL_LOSS] = present ? Float.intBitsToFloat((int)words[BARRIER_SAVE_WORD + 1]) : 0f;
+        state[ANTI_MAGIC_SECONDS] = words.length > ANTI_MAGIC_SAVE_WORD
+                ? (float)Double.longBitsToDouble(words[ANTI_MAGIC_SAVE_WORD]) : 0f;
     }
 
     private void updateArcaneArmorReadout(long word) {
@@ -940,6 +969,7 @@ public final class RustFpsBridge implements AutoCloseable {
         if (doorVersion < 0L) {
             throw new IllegalStateException("Rust FPS simulation step failed");
         }
+        updateChallengeReadout((int)state[FIXED_STEPS]);
         if (checkpoint) {
             RuntimeDiagnostics.mark("RustFpsBridge: nativeStep " + diagnosticStep + " complete");
         }
@@ -1093,6 +1123,60 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     private static native boolean nativeReconcileCampaignCripple(long handle, float remaining);
+
+    private static final float[] NO_CHALLENGE_MESH = new float[0];
+    private float[] challengeMesh = NO_CHALLENGE_MESH;
+    private float challengeSeconds;
+    private int challengeReadoutSteps;
+
+    public boolean confirmChallenge(long token, boolean[] losBlocking) {
+        if (handle == 0 || !nativeConfirmChallenge(handle, token, losBlocking)) return false;
+        loadChallengeReadout();
+        return true;
+    }
+
+    public int[] challengeSnapshot() {
+        return handle == 0 || challengeSeconds <= 0f ? null : nativeChallengeSnapshot(handle);
+    }
+
+    public boolean restoreChallenge(int[] packet) {
+        if (handle == 0 || packet == null || !nativeRestoreChallenge(handle, packet)) return false;
+        loadChallengeReadout();
+        return true;
+    }
+
+    public float challengeSeconds() { return challengeSeconds; }
+    public float[] challengeMesh() { return challengeMesh; }
+    public boolean challengeProtects(int cell) {
+        // Cold original Java damage/hunger callbacks, not frame updates.
+        return handle != 0 && cell >= 0 && challengeSeconds > 0f
+                && nativeChallengeStatus(handle, cell) > 0f;
+    }
+
+    private void loadChallengeReadout() {
+        challengeSeconds = nativeChallengeStatus(handle, -1);
+        float[] vertices = nativeChallengeMesh(handle);
+        challengeMesh = vertices == null ? NO_CHALLENGE_MESH : vertices;
+        challengeReadoutSteps = 0;
+    }
+
+    private void updateChallengeReadout(int steps) {
+        if (challengeSeconds <= 0f || steps <= 0) return;
+        challengeReadoutSteps += steps;
+        if (challengeReadoutSteps >= 12) {
+            // Presentation polls only while active (~10Hz); Rust timers and
+            // mitigation never depend on this cached HUD/mesh readout.
+            challengeSeconds = nativeChallengeStatus(handle, -1);
+            challengeReadoutSteps = 0;
+            if (challengeSeconds <= 0f) challengeMesh = NO_CHALLENGE_MESH;
+        }
+    }
+
+    private static native boolean nativeConfirmChallenge(long handle, long token, boolean[] losBlocking);
+    private static native boolean nativeRestoreChallenge(long handle, int[] packet);
+    private static native float nativeChallengeStatus(long handle, int cell);
+    private static native int[] nativeChallengeSnapshot(long handle);
+    private static native float[] nativeChallengeMesh(long handle);
 
     public String backpackNameForId(int instanceId) {
         int index = instanceId - 1;

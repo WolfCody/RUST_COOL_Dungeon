@@ -11,7 +11,12 @@ pub enum ExoticScrollKind {
     MysticalEnergy = 4,
     PrismaticImage = 5,
     PsionicBlast = 6,
+    AntiMagic = 7,
+    Dread = 8,
     Enchantment = 9,
+    Metamorphosis = 10,
+    Challenge = 11,
+    SirensSong = 12,
 }
 
 impl TryFrom<u8> for ExoticScrollKind {
@@ -25,7 +30,12 @@ impl TryFrom<u8> for ExoticScrollKind {
             4 => Ok(Self::MysticalEnergy),
             5 => Ok(Self::PrismaticImage),
             6 => Ok(Self::PsionicBlast),
+            7 => Ok(Self::AntiMagic),
+            8 => Ok(Self::Dread),
             9 => Ok(Self::Enchantment),
+            10 => Ok(Self::Metamorphosis),
+            11 => Ok(Self::Challenge),
+            12 => Ok(Self::SirensSong),
             _ => Err(UseError::Unsupported),
         }
     }
@@ -122,7 +132,7 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
-        if self.player_blindness_remaining > 0.0 {
+        if self.player_blindness_remaining > 0.0 || self.anti_magic_remaining > 0.0 {
             return Err(UseError::Unsupported);
         }
         if self.hands_busy()
@@ -167,11 +177,20 @@ impl FpsRuntime {
             return;
         };
         if let Ok(item) = self.tactical_slot.commit(pending.reservation.token) {
-            self.player_health
-                .status_effects_mut()
-                .clear(StatusKind::Invisibility);
+            // Challenge needs the Java owner's exact-item receipt before it
+            // may reveal the player, challenge mobs or change the arena.
+            if pending.kind == ExoticScrollKind::Challenge {
+                self.challenge_receipt_used = false;
+            } else if pending.kind != ExoticScrollKind::SirensSong {
+                self.player_health
+                    .status_effects_mut()
+                    .clear(StatusKind::Invisibility);
+            }
             if pending.kind == ExoticScrollKind::MysticalEnergy {
                 self.artifact_recharge.refresh();
+            }
+            if pending.kind == ExoticScrollKind::AntiMagic {
+                self.start_anti_magic();
             }
             self.exotic_scroll_receipt = Some(ExoticScrollReceipt {
                 token: pending.reservation.token,

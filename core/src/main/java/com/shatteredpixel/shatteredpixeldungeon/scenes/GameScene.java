@@ -63,6 +63,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.journal.Guidebook;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.Potion;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.InventoryScroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfTeleportation;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfChallenge;
 import com.shatteredpixel.shatteredpixeldungeon.items.trinkets.DimensionalSundial;
 import com.shatteredpixel.shatteredpixeldungeon.items.trinkets.TrinketCatalyst;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.melee.MeleeWeapon;
@@ -233,6 +234,7 @@ public class GameScene extends PixelScene {
 			return;
 		}
 
+		RustFpsScene.adoptAntiMagicIn2D(Dungeon.hero);
 		fpsLandingCovered = RustFpsScene.isCampaignLandingFloor(Dungeon.level);
 		Dungeon.level.playLevelMusic();
 		if (Dungeon.level instanceof SurfaceTownLevel) {
@@ -320,6 +322,7 @@ public class GameScene extends PixelScene {
 		hero.place( Dungeon.hero.pos );
 		hero.updateArmor();
 		mobs.add( hero );
+        ScrollOfChallenge.resumeClassicArena(Dungeon.hero);
 		
 		for (Mob mob : Dungeon.level.mobs) {
 			addMobSprite( mob );

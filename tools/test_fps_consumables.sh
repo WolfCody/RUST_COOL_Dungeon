@@ -8,14 +8,15 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 tests=(
+    FpsMetamorphosisTest
     FpsPsionicBlastTest
-    FpsMagicMappingTest
-    FpsTargetedScrollTest FpsEnchantmentScrollTest FpsPotionCatalogTest FpsHealingPotionTest
+    FpsMagicMappingTest FpsChallengeTest
+    FpsAntiMagicScrollTest FpsTargetedScrollTest FpsEnchantmentScrollTest FpsPotionCatalogTest FpsHealingPotionTest
     FpsCleansingPotionTest FpsMagicalSightPotionTest FpsDivineInspirationPotionTest
     FpsEarthenArmorPotionTest FpsShieldingPotionTest FpsArcaneArmorElixirTest FpsArmorInteropTest
     FpsArmorEquipmentTest
     FpsMightElixirTest FpsHoneyedElixirTest
-    FpsRechargingTest FpsMirrorImageTest FpsPrismaticImageTest FpsExoticStaminaTest FpsMasteryPotionTest
+    FpsRechargingTest FpsMirrorImageTest FpsPrismaticImageTest FpsSirensSongTest FpsExoticStaminaTest FpsMasteryPotionTest
     FpsAquaticElixirTest FpsMysticalEnergyTest FpsPassageTest FpsCampaignDialogueTest FpsProximityTest
     FpsMenuSettingsTest
     FpsTitleNavigationTest
@@ -23,6 +24,7 @@ tests=(
     FpsWorldUploadTest
     FpsSnapshotReuseTest
     FpsDoorFractureCampaignTest
+    FpsDreadScrollTest
 )
 find core/src/main/java SPD-classes/src/main/java services \
     -path '*/src/main/java/*' -name '*.java' \

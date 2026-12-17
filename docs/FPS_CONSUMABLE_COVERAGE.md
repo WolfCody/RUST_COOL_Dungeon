@@ -70,6 +70,11 @@ These checks do not replace Android playtesting.
   reading animation. Canceling either picker or losing the target retains
   the scroll. The original campaign item stores the enchantment; this does
   not port any remaining 2D-only combat procs to 3D.
+- **Read:** Anti-Magic grants 20 seconds of magic immunity after the normal
+  3D scroll animation. Native magic bolts and the corresponding negative
+  effects are blocked; physical damage and ordinary healing are unchanged.
+  Reading another scroll is blocked during immunity. Remaining time survives
+  saves and campaign mode changes.
 - **Read:** Divination reveals up to four unknown potion, scroll, and ring
   types using the original campaign knowledge selection. Its typed 450 ms
   receipt is independent of ordinary Identify; the original exotic/base
@@ -90,6 +95,13 @@ These checks do not replace Android playtesting.
   Stasis-bound legacy 2D guardians are not converted or duplicated; casting
   is blocked with the scroll retained. Its deterministic native strike and
   defense do not execute 2D rings, armor glyphs, or the original death fade.
+- **Read:** Metamorphosis opens a paused 3D picker for the hero's original
+  class talents (not subclass or armor abilities), with one eligible
+  replacement offered per other class. The rune marker preserves the old
+  talent's slot and points and saves the replacement in the original
+  campaign format. Canceling or invalidating the choice retains even an
+  unknown scroll; it is revealed and spent only after a successful cast.
+  Vision talents refresh campaign fog without invoking 2D auto-targeting.
 - **Read:** Mystical Energy restores charges to uncursed equipped artifacts
   for 30 pulses, not to wands or firearms. Pending pulses are saved; a mode
   switch carries the remaining whole pulses through the original buff.
@@ -129,15 +141,42 @@ These checks do not replace Android playtesting.
   backlash decreases as more targets are hit, and applies weakness and
   blindness unless protected.
 
+- **Read:** Siren's Song uses the 3D crosshair to select a living enemy
+  in the active native roster. Walls and closed door panels block selection;
+  cancelling or losing the original target retains the scroll. The typed
+  450 ms cast permanently enthralls the actual actor if eligible, and grants
+  the original loot and experience once. Rust simulates allied movement,
+  attacks, and retaliation; the original saved buff preserves allegiance
+  across scene changes. A conversion-immune foe and other visible foes
+  receive a 10-second charm only if susceptible (damage shortens it). This
+  temporary charm does not survive native session recreation. Neutral NPCs,
+  off-roster mobs, and actor types outside the active native roster are not
+  available as 3D targets; the ordinary 2D selection remains unchanged.
+
+- **Read:** Challenge beckons hostiles to the caster and marks the original
+  passable/avoid arena footprint in red. Rust applies the 0.67× damage
+  factor before armor, and tracks 100 active seconds while the player
+  remains inside. Saving on the same floor preserves the arena; leaving
+  it or changing floors ends it. Cancelled/stale casts do not start an arena.
+
 - **Throw:** No exotic throw effects are enabled. Unsupported items stay
   in the inventory and cannot resolve as the ordinary ingredient.
+
+- **Read:** Dread uses a typed rune receipt. Visible hostile targets flee
+  at twice their movement rate for up to 20 seconds; damage subtracts five
+  seconds of panic. A target outside sight at least six cells away escapes,
+  granting the original half XP via campaign destruction, with no death loot
+  or FPS salvage. Dread-immune targets fall back to non-lethal Terror if
+  eligible. Boss/quest protections are preserved. Active flight is mirrored
+  to the original saved mob buff and can continue in 2D. Steering and sight
+  use the current 3D simulation; this does not reproduce 2D tile pathfinding
+  or apply to neutral NPCs excluded from the native hostile roster.
 
 ## Separate catalog still to port
 
 | Family | Items |
 | --- | --- |
 | 5 exotic potions | Corrosive Gas, Dragon's Breath, Shrouding Fog, Snap Freeze, Storm Clouds |
-| 5 exotic scrolls | Anti-Magic, Challenge, Dread, Metamorphosis, Siren's Song |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
 | 3 elixirs | Dragon's Blood, Icy Touch, Toxic Essence |
 

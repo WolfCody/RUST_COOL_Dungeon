@@ -483,7 +483,7 @@ public abstract class Char extends Actor {
 				dmg = endure.adjustDamageTaken(dmg);
 			}
 
-			if (enemy.buff(ScrollOfChallenge.ChallengeArena.class) != null){
+			if (enemy.buff(ScrollOfChallenge.ChallengeArena.class) != null || RustFpsScene.campaignChallengeProtects(enemy)){
 				dmg *= 0.67f;
 			}
 

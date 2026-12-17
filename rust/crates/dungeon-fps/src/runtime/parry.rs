@@ -134,7 +134,7 @@ impl FpsRuntime {
                 let lead = enemy.brain.melee_windup(self.player_id(), player)?;
                 if lead > WINDOW
                     || lead <= 0.0
-                    || !enemy.health.vitals().is_alive()
+                    || !enemy.is_living_hostile()
                     || senses.is_some_and(|s| !sense_for_enemy(s, i, enemy.id()).player_visible)
                 {
                     return None;
@@ -205,7 +205,7 @@ impl FpsRuntime {
                 } else {
                     config.attack_range
                 };
-                if !enemy.health.vitals().is_alive()
+                if !enemy.is_living_hostile()
                     || !sense_for_enemy(senses, index, id).player_visible
                     || dist > reach
                 {

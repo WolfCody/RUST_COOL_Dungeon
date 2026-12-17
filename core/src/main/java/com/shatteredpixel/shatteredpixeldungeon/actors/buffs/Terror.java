@@ -59,6 +59,11 @@ public class Terror extends FlavourBuff {
 		return Math.max(0, (DURATION - visualcooldown()) / DURATION);
 	}
 
+	public void syncDurationFromFps(float turns, int caster) {
+		object = caster;
+		spendConstant(turns - cooldown());
+	}
+
 	public boolean ignoreNextHit = false;
 
 	public void recover() {

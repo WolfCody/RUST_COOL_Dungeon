@@ -461,6 +461,65 @@ impl EnemyBrain {
         self.mode = EnemyMode::Chasing;
     }
 
+    pub(crate) fn advance_scroll_panic(
+        &mut self,
+        delta: f32,
+        mut perception: EnemyPerception,
+        collision: GridCollision<'_>,
+        speed: f32,
+        dread: bool,
+        owner: Vec2,
+    ) -> Result<EnemyFrame, EnemyError> {
+        perception.player_position = owner;
+        if dread {
+            // Pick a free local steering direction, preferring travel away
+            // from the caster without repeatedly walking into the same wall.
+            let away = subtract(self.position, owner);
+            let norm = away.length();
+            let direction = if norm <= f32::EPSILON {
+                scale(self.facing, -1.0)
+            } else {
+                scale(away, 1.0 / norm)
+            };
+            for (s, c) in [
+                (0., 1.),
+                (0.71, 0.71),
+                (-0.71, 0.71),
+                (1., 0.),
+                (-1., 0.),
+                (0.71, -0.71),
+                (-0.71, -0.71),
+                (0., -1.),
+            ] {
+                let heading = Vec2::new(
+                    direction.x * c - direction.y * s,
+                    direction.x * s + direction.y * c,
+                );
+                let probe = Vec2::new(
+                    self.position.x + heading.x * 0.55,
+                    self.position.y + heading.y * 0.55,
+                );
+                if collision.can_traverse(self.position, probe, self.config.collision_radius) {
+                    perception.player_position = subtract(self.position, heading);
+                    break;
+                }
+            }
+        }
+        // Reuse movement interruption/slow/paralysis handling, but keep the
+        // exotic timer and actor lifecycle wholly outside ordinary Terror.
+        self.fear_remaining = delta;
+        self.timer_remaining = 0.0;
+        self.windup_target_id = None;
+        let result = self.advance_with_speed_multiplier(
+            delta,
+            perception,
+            collision,
+            speed * if dread { 2.0 } else { 1.0 },
+        );
+        self.fear_remaining = 0.0;
+        result
+    }
+
     pub const fn fear_remaining(self) -> f32 {
         self.fear_remaining
     }
@@ -876,6 +935,15 @@ impl EnemyBrain {
         self.advance_position(delta_seconds, movement_target, stop_distance, collision);
 
         Ok(self.frame(attack_windup_started, attack))
+    }
+
+    pub(crate) fn cancel_target_for_faction_change(&mut self) {
+        if self.mode != EnemyMode::Dead {
+            self.last_known_target = None;
+            self.memory_remaining = 0.0;
+            self.velocity = Vec2::default();
+            self.cancel_windup(false);
+        }
     }
 
     pub(crate) fn beckon(&mut self, position: Vec2) {

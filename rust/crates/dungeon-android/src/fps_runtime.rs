@@ -226,6 +226,7 @@ const LEGACY_BACKPACK_BASE_CAPACITY: usize = 20;
 const MAX_ENEMY_VISUAL_KIND: i32 = 82;
 /// 8 is Scorpio; 9 suppresses movement/attacks during the King's throne phase.
 const MAX_ENEMY_PROFILE: i32 = 9;
+const CAMPAIGN_ALLY_PROFILE_FLAG: i32 = 1 << 16;
 
 // Conservative organic roster; bosses, machinery and unrecognized variants
 // are never disabled by the experimental fear spell.
@@ -264,7 +265,7 @@ fn is_supported_enemy_visual_kind(kind: i32) -> bool {
 }
 
 fn is_supported_enemy_profile(profile: i32) -> bool {
-    (0..=MAX_ENEMY_PROFILE).contains(&profile)
+    profile >= 0 && (0..=MAX_ENEMY_PROFILE).contains(&(profile & !CAMPAIGN_ALLY_PROFILE_FLAG))
 }
 const ACTIVE_WEAPON_INDEX: usize = BACKPACK_ITEMS_START + BACKPACK_MAX_SLOTS * BACKPACK_ITEM_STRIDE;
 const PLAYER_FLOOR_HEIGHT_INDEX: usize = ACTIVE_WEAPON_INDEX + 1;
@@ -360,6 +361,8 @@ const MAGICAL_SIGHT_OUTPUT_FLOATS: usize = CLEANSING_OUTPUT_FLOATS + 1;
 const BARKSKIN_OUTPUT_FLOATS: usize = MAGICAL_SIGHT_OUTPUT_FLOATS + 1;
 const ARCANE_ARMOR_OUTPUT_FLOATS: usize = BARKSKIN_OUTPUT_FLOATS + 2;
 const BARRIER_OUTPUT_FLOATS: usize = ARCANE_ARMOR_OUTPUT_FLOATS + 2;
+const ANTI_MAGIC_OUTPUT_FLOATS: usize = BARRIER_OUTPUT_FLOATS + 1;
+const DREAD_OUTPUT_FLOATS: usize = ANTI_MAGIC_OUTPUT_FLOATS + MAX_RENDERED_ENEMIES;
 
 fn nearby_secret_door(tiles: &[i32], width: usize, height: usize, pos: Vec2) -> Option<usize> {
     const SECRET_DOOR: i32 = 16; // Legacy campaign Terrain.SECRET_DOOR.
@@ -424,11 +427,13 @@ fn valid_output_len(len: usize) -> bool {
         || len == BARKSKIN_OUTPUT_FLOATS
         || len == ARCANE_ARMOR_OUTPUT_FLOATS
         || len == BARRIER_OUTPUT_FLOATS
+        || len == ANTI_MAGIC_OUTPUT_FLOATS
+        || len == DREAD_OUTPUT_FLOATS
 }
 
-fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; BARRIER_OUTPUT_FLOATS - OUTPUT_FLOATS] {
+fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; DREAD_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    let mut tail = [0.0; BARRIER_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    let mut tail = [0.0; DREAD_OUTPUT_FLOATS - OUTPUT_FLOATS];
     tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
         session
             .runtime
@@ -540,11 +545,22 @@ fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; BARRIER_OUTPUT_FLOATS -
     tail[BARKSKIN_OUTPUT_FLOATS + 1 - OUTPUT_FLOATS] = remaining;
     tail[ARCANE_ARMOR_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.barrier() as f32;
     tail[ARCANE_ARMOR_OUTPUT_FLOATS + 1 - OUTPUT_FLOATS] = session.runtime.barrier_loss();
+    tail[BARRIER_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.anti_magic_remaining();
+    write_dread_readout(
+        session,
+        &mut tail[ANTI_MAGIC_OUTPUT_FLOATS - OUTPUT_FLOATS..],
+    );
     tail
 }
 
 // Append the marks after the live debris, preserving every existing JNI offset.
 // Java reuses its array, so both counts are always sent, even on empty frames.
+fn write_dread_readout(session: &AndroidFpsSession, output: &mut [f32]) {
+    for (word, enemy) in output.iter_mut().zip(session.runtime.enemies()) {
+        *word = enemy.dread_readout();
+    }
+}
+
 fn pellet_fx_header(snapshot: &[jfloat; OUTPUT_FLOATS]) -> usize {
     let count = (snapshot[DEBRIS_COUNT] as usize).min(DEBRIS_CAPACITY);
     DEBRIS_START + count * DEBRIS_STRIDE
@@ -2403,9 +2419,15 @@ impl AndroidFpsSession {
         self.runtime
             .sync_campaign_snapshot(player_position, player_hp, player_alive, enemy_states)
             .map_err(|error| error.to_string())?;
+        for (index, &profile) in enemy_profiles.iter().enumerate() {
+            self.runtime
+                .set_campaign_enemy_ally(index, profile & CAMPAIGN_ALLY_PROFILE_FLAG != 0);
+        }
         // Actual campaign corrections must not blend the pre-teleport camera
         // across geometry, even when the relocation is shorter than one tile.
         if relocated {
+            let cell = player_position.y as usize * self.width + player_position.x as usize;
+            self.runtime.reconcile_challenge_position(cell);
             if let Some(floor) = collision.floor_height_at(player_position) {
                 self.runtime
                     .sync_player_floor_height(floor)
@@ -4642,6 +4664,7 @@ fn shaman_magic_config(effect: EnemyStatusEffect) -> EnemyConfig {
 /// Shattered Pixel Dungeon mob family. The original class still owns campaign
 /// loot, progression and turn-based behavior when the FPS scene is closed.
 fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
+    let profile = profile & !CAMPAIGN_ALLY_PROFILE_FLAG;
     let mut config = match profile {
         // Original DM100 uses attackSkill 11, melee damage 2..=8 and MAGIC_BOLT damage 3..=10.
         // The source hit roll and discrete Ballistica path are ported; campaign RNG parity remains.
@@ -5353,6 +5376,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let mut enemy_spawns = Vec::with_capacity(enemy_count);
     let mut enemy_visual_kinds = Vec::with_capacity(enemy_count);
     let mut enemy_max_hp = [0; MAX_RENDERED_ENEMIES];
+    let mut campaign_allies = [false; MAX_RENDERED_ENEMIES];
     for (index, values) in enemy_records.chunks_exact(enemy_stride).enumerate() {
         let Some(max) = enemy_record_max_hp(values) else {
             throw_argument(&mut env, "FPS level contains invalid enemy max health");
@@ -5363,6 +5387,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         let enemy_y = values[1];
         let enemy_hp = values[2];
         let profile = values[3];
+        campaign_allies[index] = profile & CAMPAIGN_ALLY_PROFILE_FLAG != 0;
         let visual_kind = values[4];
         if enemy_x < 0
             || enemy_y < 0
@@ -5415,6 +5440,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     session
         .runtime
         .sync_campaign_enemy_max_hp(&enemy_max_hp[..enemy_count]);
+    for (index, &allied) in campaign_allies[..enemy_count].iter().enumerate() {
+        session.runtime.set_campaign_enemy_ally(index, allied);
+    }
     if let Err(error) = session
         .runtime
         .restore_player_status_effects(raw_player_status_effects)
@@ -6898,6 +6926,182 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     )
 }
 
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeConfirmDread(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    token: jlong,
+    sight: jfloat,
+    policies: JFloatArray<'_>,
+    output: JFloatArray<'_>,
+) -> jboolean {
+    let Ok(token) = u64::try_from(token) else {
+        return 0;
+    };
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    let len = session.runtime.enemies().len();
+    if !session.live
+        || env.get_array_length(&policies).ok() != Some(len as jint)
+        || env.get_array_length(&output).ok() != Some(DREAD_OUTPUT_FLOATS as jint)
+    {
+        return 0;
+    }
+    let mut rules = [0.; MAX_RENDERED_ENEMIES];
+    if env
+        .get_float_array_region(&policies, 0, &mut rules[..len])
+        .is_err()
+    {
+        return 0;
+    }
+    let mut scratch = std::array::from_fn(|_| FpsEnemySense::default());
+    let Ok(senses) = session.enemy_senses(&mut scratch) else {
+        return 0;
+    };
+    if !session
+        .runtime
+        .confirm_dread(token, sight, &rules[..len], senses)
+    {
+        return 0;
+    }
+    let mut words = [0.; MAX_RENDERED_ENEMIES];
+    write_dread_readout(session, &mut words);
+    u8::from(
+        env.set_float_array_region(&output, ANTI_MAGIC_OUTPUT_FLOATS as jint, &words)
+            .is_ok(),
+    )
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeRestoreDread(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    sight: jfloat,
+    remaining: JFloatArray<'_>,
+    output: JFloatArray<'_>,
+) -> jboolean {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    let len = session.runtime.enemies().len();
+    if !session.live
+        || env.get_array_length(&remaining).ok() != Some(len as jint)
+        || env.get_array_length(&output).ok() != Some(DREAD_OUTPUT_FLOATS as jint)
+    {
+        return 0;
+    }
+    let mut words = [0.; MAX_RENDERED_ENEMIES];
+    if env
+        .get_float_array_region(&remaining, 0, &mut words[..len])
+        .is_err()
+        || !session.runtime.restore_dread(sight, &words[..len])
+    {
+        return 0;
+    }
+    words.fill(0.);
+    write_dread_readout(session, &mut words);
+    u8::from(
+        env.set_float_array_region(&output, ANTI_MAGIC_OUTPUT_FLOATS as jint, &words)
+            .is_ok(),
+    )
+}
+
+/// Cold, render-aligned aim query for the distinct Siren selection UI.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeSirenTarget(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jint {
+    let mut guard = sessions();
+    let Ok(s) = get_session_mut(&mut guard, handle) else {
+        return -1;
+    };
+    let Ok(collision) =
+        GridCollision::with_height_field(s.width, s.height, &s.solid, &s.height_field)
+    else {
+        return -1;
+    };
+    let Ok(mut ray) = s.runtime.player_controller().aim_ray() else {
+        return -1;
+    };
+    let Ok((_, _, _, origin)) = s.bodycam_camera_pose(ray) else {
+        return -1;
+    };
+    ray.origin = Vec3::new(origin.x, origin.y, origin.z);
+    let Ok(wall_distance) = world_surface_distance_with_fractures(
+        &s.height_field,
+        s.width,
+        s.height,
+        &s.solid,
+        &s.tile_types,
+        ray,
+        12.0,
+        Some(&FractureRayContext {
+            panels: &s.world_mesh.door_panels,
+            progress: &s.door_progress,
+            damaged: &s.fractured_doors,
+        }),
+    ) else {
+        return -1;
+    };
+    s.runtime
+        .siren_aim_target(ray, wall_distance, collision)
+        .map_or(-1, |slot| slot as jint)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCommitSiren(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    token: jlong,
+    index: jint,
+    flags: JIntArray<'_>,
+) -> jboolean {
+    let (Ok(token), Ok(index)) = (u64::try_from(token), usize::try_from(index)) else {
+        return 0;
+    };
+    let mut guard = sessions();
+    let Ok(s) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    let count = s.runtime.enemies().len();
+    if count > MAX_RENDERED_ENEMIES
+        || !env
+            .get_array_length(&flags)
+            .is_ok_and(|len| len as usize == count)
+    {
+        return 0;
+    }
+    let mut profiles = [0; MAX_RENDERED_ENEMIES];
+    if env
+        .get_int_array_region(&flags, 0, &mut profiles[..count])
+        .is_err()
+    {
+        return 0;
+    }
+    let mut visible = [false; MAX_RENDERED_ENEMIES];
+    if let Some(frame) = &s.last_frame {
+        for (slot, pose) in visible.iter_mut().zip(&frame.enemies) {
+            *slot = pose.alive && pose.visible;
+        }
+    }
+    u8::from(
+        s.runtime
+            .commit_sirens_song(token, index, &profiles[..count], &visible[..count]),
+    )
+}
+
 /// Direct exotic codes are deliberately not looked up in the standard map.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -7710,6 +7914,196 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             .runtime
             .reconcile_campaign_cripple(remaining)
             .is_ok(),
+    )
+}
+
+fn challenge_mesh(session: &AndroidFpsSession) -> Vec<f32> {
+    let cells = session.runtime.challenge_cells();
+    let mut vertices = Vec::with_capacity(cells.len().saturating_mul(42));
+    for &cell in cells {
+        if session.tile_types[cell] == 0 || session.solid[cell] {
+            continue;
+        }
+        let (x, y) = (cell % session.width, cell / session.width);
+        let x1 = x as f32 + 0.025;
+        let y1 = y as f32 + 0.025;
+        let x2 = x as f32 + 0.975;
+        let y2 = y as f32 + 0.975;
+        for (neighbor, ax, ay, bx, by) in [
+            ((x > 0).then(|| cell - 1), x1, y1, x1, y2),
+            ((x + 1 < session.width).then_some(cell + 1), x2, y1, x2, y2),
+            ((y > 0).then(|| cell - session.width), x1, y1, x2, y1),
+            (
+                (y + 1 < session.height).then_some(cell + session.width),
+                x1,
+                y2,
+                x2,
+                y2,
+            ),
+        ] {
+            if neighbor.is_some_and(|n| {
+                cells.binary_search(&n).is_ok() && !session.solid[n] && session.tile_types[n] != 0
+            }) {
+                continue;
+            }
+            let (Some(a), Some(b)) = (
+                session.height_field.floor_at(ax, ay),
+                session.height_field.floor_at(bx, by),
+            ) else {
+                continue;
+            };
+            let mut point =
+                |x, y, z, alpha| vertices.extend_from_slice(&[x, y, z, 1.0, 0.10, 0.035, alpha]);
+            let az = a.height + 0.035;
+            let bz = b.height + 0.035;
+            point(ax, ay, az, 0.74);
+            point(bx, by, bz, 0.74);
+            point(bx, by, bz + 0.37, 0.03);
+            point(ax, ay, az, 0.74);
+            point(bx, by, bz + 0.37, 0.03);
+            point(ax, ay, az + 0.37, 0.03);
+        }
+    }
+    vertices
+}
+
+/// Cold Rust-produced boundary; reuse the same GL mesh until the next cast.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeChallengeMesh(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jfloatArray {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return std::ptr::null_mut();
+    };
+    let vertices = challenge_mesh(session);
+    let Ok(out) = env.new_float_array(vertices.len() as i32) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_float_array_region(&out, 0, &vertices).is_err() {
+        return std::ptr::null_mut();
+    }
+    out.into_raw()
+}
+
+/// Commit only after the legacy backpack still owns the exact scroll.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeConfirmChallenge(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    token: jlong,
+    blocking: JBooleanArray<'_>,
+) -> jboolean {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    let Ok(grid) = dungeon_core::grid::Grid::new(session.width, session.height) else {
+        return 0;
+    };
+    if token <= 0 || env.get_array_length(&blocking).ok() != Some(grid.area() as i32) {
+        return 0;
+    }
+    let mut raw = vec![0; grid.area()];
+    if env
+        .get_boolean_array_region(&blocking, 0, &mut raw)
+        .is_err()
+    {
+        return 0;
+    }
+    let los: Vec<bool> = raw.into_iter().map(|cell| cell != 0).collect();
+    u8::from(session.runtime.confirm_challenge(
+        token as u64,
+        dungeon_fps::runtime::ChallengeTerrain {
+            grid,
+            depth: session.depth,
+            blocking: &los,
+            passable: &session.ballistica_passable,
+            avoid: &session.ballistica_avoid,
+        },
+    ))
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeChallengeStatus(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    cell: jint,
+) -> jfloat {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0.0;
+    };
+    if cell >= 0 && !session.runtime.challenge_protects(cell as usize) {
+        return 0.0;
+    }
+    session.runtime.challenge_remaining()
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeChallengeSnapshot(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jintArray {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return std::ptr::null_mut();
+    };
+    if session.runtime.challenge_remaining() <= 0.0 {
+        return std::ptr::null_mut();
+    }
+    let cells = session.runtime.challenge_cells();
+    let mut packet = Vec::with_capacity(cells.len() + 1);
+    packet.push(session.runtime.challenge_remaining().to_bits() as i32);
+    packet.extend(cells.iter().map(|&cell| cell as i32));
+    let Ok(out) = env.new_int_array(packet.len() as i32) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_int_array_region(&out, 0, &packet).is_err() {
+        return std::ptr::null_mut();
+    }
+    out.into_raw()
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeRestoreChallenge(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    packet: JIntArray<'_>,
+) -> jboolean {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    let Ok(grid) = dungeon_core::grid::Grid::new(session.width, session.height) else {
+        return 0;
+    };
+    let Ok(len) = env.get_array_length(&packet) else {
+        return 0;
+    };
+    if len < 2 || len as usize > grid.area() + 1 {
+        return 0;
+    }
+    let mut data = vec![0; len as usize];
+    if env.get_int_array_region(&packet, 0, &mut data).is_err() {
+        return 0;
+    }
+    let cells = data[1..].iter().map(|&cell| cell as usize).collect();
+    u8::from(
+        session
+            .runtime
+            .restore_challenge(grid, f32::from_bits(data[0] as u32), cells),
     )
 }
 

@@ -8,6 +8,8 @@
 
 mod berserk;
 pub use berserk::{BladeEvent, BERSERK_HEAVY_REACH};
+mod challenge;
+pub use challenge::ChallengeTerrain;
 mod exotic_scroll;
 use exotic_scroll::PendingExoticScroll;
 pub use exotic_scroll::{ExoticScrollKind, ExoticScrollReceipt};
@@ -174,9 +176,15 @@ pub struct FpsEnemyUnit {
     hitbox_center_height: f32,
     swept: bool,
     terror_vulnerable: bool,
+    campaign_ally: bool,
+    siren_charm_remaining: f32,
     blindness_remaining: f32,
     amok: crate::amok::Amok,
     last_rival_damage_source: Option<u64>,
+    // Positive is departing flight, negative is the immune target's Terror fallback.
+    dread_remaining: f32,
+    dread_sight: f32,
+    dread_escaped: bool,
 }
 
 impl FpsEnemyUnit {
@@ -216,14 +224,42 @@ impl FpsEnemyUnit {
             hitbox_center_height,
             swept: false,
             terror_vulnerable: true,
+            campaign_ally: false,
+            siren_charm_remaining: 0.0,
             blindness_remaining: 0.0,
             amok: crate::amok::Amok::default(),
             last_rival_damage_source: None,
+            dread_remaining: 0.0,
+            dread_sight: 8.0,
+            dread_escaped: false,
         })
     }
 
     pub const fn id(&self) -> u64 {
         self.brain.id()
+    }
+
+    pub fn dread_readout(&self) -> f32 {
+        if self.dread_escaped {
+            -1024.0
+        } else if self.health.vitals().is_alive() {
+            self.dread_remaining
+        } else {
+            0.0
+        }
+    }
+
+    fn recover_from_dread(&mut self) {
+        self.dread_remaining =
+            self.dread_remaining.signum() * (self.dread_remaining.abs() - 5.0).max(0.0);
+    }
+
+    pub const fn campaign_ally(&self) -> bool {
+        self.campaign_ally
+    }
+
+    fn is_living_hostile(&self) -> bool {
+        !self.campaign_ally && self.health.vitals().is_alive()
     }
 
     pub const fn last_rival_damage_source(&self) -> Option<u64> {
@@ -253,10 +289,13 @@ impl FpsEnemyUnit {
         // A cell-entry callback can change HP while echoing the live position.
         // Resetting the brain on that echo interrupts pursuit and attack timers.
         if alive && hp < self.health.vitals().hp() {
+            self.recover_from_dread();
             self.brain.wake_from_lullaby();
         }
         if !alive {
+            self.dread_remaining = 0.0;
             self.amok = crate::amok::Amok::default();
+            self.siren_charm_remaining = 0.0;
             self.brain.mark_dead();
         } else if !self.health.vitals().is_alive()
             || self.brain.mode() == crate::enemy::EnemyMode::Dead
@@ -271,6 +310,8 @@ impl FpsEnemyUnit {
             // Also allow a legacy callback to heal an actor above its loaded HP.
             if !self.health.vitals().is_alive() {
                 self.last_rival_damage_source = None;
+                self.dread_remaining = 0.0;
+                self.dread_escaped = false;
                 self.amok = crate::amok::Amok::default();
                 self.health = FpsTargetState::new(
                     self.id(),
@@ -567,6 +608,8 @@ pub struct FpsRuntime {
     pending_scroll: Option<PendingScroll>,
     pending_exotic_scroll: Option<PendingExoticScroll>,
     exotic_scroll_receipt: Option<ExoticScrollReceipt>,
+    challenge: challenge::Arena,
+    challenge_receipt_used: bool,
     pending_drink: Option<PendingDrink>,
     drink_fx: Option<DrinkFx>,
     scroll_receipt: Option<ScrollReceipt>,
@@ -591,6 +634,7 @@ pub struct FpsRuntime {
     player_blindness_remaining: f32,
     cleansing_remaining: f64,
     magical_sight_remaining: f64,
+    anti_magic_remaining: f64,
     barkskin: crate::barkskin::Barkskin,
     barkskin_roll_state: u64,
     arcane_armor: crate::arcane_armor::ArcaneArmor,
@@ -626,6 +670,8 @@ impl FpsRuntime {
             pending_scroll: self.pending_scroll,
             pending_exotic_scroll: self.pending_exotic_scroll,
             exotic_scroll_receipt: self.exotic_scroll_receipt,
+            challenge: self.challenge.clone(),
+            challenge_receipt_used: self.challenge_receipt_used,
             pending_drink: self.pending_drink,
             drink_fx: self.drink_fx,
             scroll_receipt: self.scroll_receipt,
@@ -650,6 +696,7 @@ impl FpsRuntime {
             player_blindness_remaining: self.player_blindness_remaining,
             cleansing_remaining: self.cleansing_remaining,
             magical_sight_remaining: self.magical_sight_remaining,
+            anti_magic_remaining: self.anti_magic_remaining,
             barkskin: self.barkskin,
             barkskin_roll_state: self.barkskin_roll_state,
             arcane_armor: self.arcane_armor,
@@ -696,6 +743,8 @@ impl FpsRuntime {
             pending_scroll: None,
             pending_exotic_scroll: None,
             exotic_scroll_receipt: None,
+            challenge: Default::default(),
+            challenge_receipt_used: false,
             pending_drink: None,
             drink_fx: None,
             scroll_receipt: None,
@@ -721,6 +770,7 @@ impl FpsRuntime {
             player_blindness_remaining: 0.0,
             cleansing_remaining: 0.0,
             magical_sight_remaining: 0.0,
+            anti_magic_remaining: 0.0,
             barkskin: crate::barkskin::Barkskin::default(),
             barkskin_roll_state: (u64::from(player.position().x.to_bits()) << 32)
                 | u64::from(player.position().y.to_bits()),
@@ -901,6 +951,39 @@ impl FpsRuntime {
             && self.acknowledge_scroll_receipt(token)
     }
 
+    const ANTI_MAGIC_DURATION: f64 = 20.0;
+
+    pub fn anti_magic_remaining(&self) -> f32 {
+        self.anti_magic_remaining as f32
+    }
+
+    fn anti_magic_resists_status(effect: EnemyStatusEffect) -> bool {
+        matches!(
+            effect,
+            EnemyStatusEffect::Weakness
+                | EnemyStatusEffect::Vulnerable
+                | EnemyStatusEffect::Hex
+                | EnemyStatusEffect::Degrade
+        )
+    }
+
+    fn clear_magic_afflictions(&mut self) {
+        for effect in [
+            EnemyStatusEffect::Weakness,
+            EnemyStatusEffect::Vulnerable,
+            EnemyStatusEffect::Hex,
+            EnemyStatusEffect::Degrade,
+        ] {
+            self.player_status_effects.remaining_seconds[effect.snapshot_slot()] = 0.0;
+        }
+        self.lullaby.wake();
+    }
+
+    fn start_anti_magic(&mut self) {
+        self.anti_magic_remaining = Self::ANTI_MAGIC_DURATION;
+        self.clear_magic_afflictions();
+    }
+
     pub fn magical_sight_remaining(&self) -> f32 {
         self.magical_sight_remaining as f32
     }
@@ -1009,6 +1092,172 @@ impl FpsRuntime {
     }
 
     /// The campaign adapter marks boss and mechanical proxies immune.
+    /// Consume only the verified, dedicated exotic receipt. Class and immunity
+    /// checks belong to the actual campaign roster, not a visual ID.
+    pub fn confirm_dread(
+        &mut self,
+        token: u64,
+        radius: f32,
+        policy: &[f32],
+        senses: &[FpsEnemySense],
+    ) -> bool {
+        if !self.player_health.vitals().is_alive()
+            || !(1.0..=32.0).contains(&radius)
+            || policy.len() != self.enemies.len()
+            || policy
+                .iter()
+                .any(|&rule| rule != 1.0 && !(-20.0..=0.0).contains(&rule))
+            || !self
+                .exotic_scroll_receipt()
+                .is_some_and(|r| r.token == token && r.kind == ExoticScrollKind::Dread)
+        {
+            return false;
+        }
+        let owner = self.player.position();
+        let mindsight = self.potion_timers[PotionTimer::MindVision as usize] > 0.0;
+        let radius = if self.magical_sight_remaining > 0.0 {
+            radius.max(12.0)
+        } else {
+            radius
+        };
+        for (index, (enemy, &policy)) in self.enemies.iter_mut().zip(policy).enumerate() {
+            let pos = enemy.brain.position();
+            let distance = (pos.x.floor() - owner.x.floor())
+                .abs()
+                .max((pos.y.floor() - owner.y.floor()).abs());
+            if !enemy.health.vitals().is_alive()
+                || !mindsight
+                    && !(sense_for_enemy(senses, index, enemy.id()).player_visible
+                        && distance <= radius)
+            {
+                continue;
+            }
+            if policy == 1.0 && enemy.dread_remaining <= 0.0 {
+                enemy.dread_remaining = 20.0;
+                enemy.dread_sight = radius;
+                enemy.brain.wake_from_lullaby();
+            } else if policy < 0.0 && enemy.dread_remaining <= 0.0 {
+                enemy.dread_remaining = (enemy.dread_remaining + policy).max(-120.0);
+                enemy.brain.wake_from_lullaby();
+            }
+        }
+        self.acknowledge_scroll_receipt(token)
+    }
+
+    pub fn restore_dread(&mut self, radius: f32, remaining: &[f32]) -> bool {
+        if !(1.0..=32.0).contains(&radius)
+            || remaining.len() != self.enemies.len()
+            || remaining
+                .iter()
+                .any(|&value| !(-120.0..=20.0).contains(&value))
+        {
+            return false;
+        }
+        for (enemy, &time) in self.enemies.iter_mut().zip(remaining) {
+            if time != 0.0 && enemy.health.vitals().is_alive() {
+                enemy.dread_remaining = time;
+                enemy.dread_sight = radius;
+            }
+        }
+        true
+    }
+
+    /// Synchronize an authoritative campaign faction without replacing the
+    /// actor ID, health, renderer slot, or original combat capabilities.
+    pub fn set_campaign_enemy_ally(&mut self, index: usize, allied: bool) -> bool {
+        let Some(enemy) = self.enemies.get_mut(index) else {
+            return false;
+        };
+        if allied && !enemy.health.vitals().is_alive() {
+            return false;
+        }
+        if enemy.campaign_ally != allied {
+            let id = enemy.id();
+            if self.berserk.and_then(|blade| blade.target()) == Some(id) {
+                self.berserk = Some(Default::default());
+            }
+            if self.parry.target() == Some(id) {
+                self.parry = parry::Parry::default();
+            }
+            enemy.campaign_ally = allied;
+            if allied {
+                enemy.dread_remaining = 0.0;
+            }
+            enemy.siren_charm_remaining = 0.0;
+            enemy.amok = crate::amok::Amok::default();
+            enemy.last_rival_damage_source = None;
+            enemy.brain.cancel_target_for_faction_change();
+        }
+        true
+    }
+
+    /// The campaign validates its original Mob reference and immunity flags
+    /// before handing off the typed receipt. Apply once, only to the pinned slot.
+    pub fn commit_sirens_song(
+        &mut self,
+        token: u64,
+        selected: usize,
+        effect_flags: &[i32],
+        visible: &[bool],
+    ) -> bool {
+        let valid_receipt = self.exotic_scroll_receipt.is_some_and(|receipt| {
+            receipt.token == token && receipt.kind == ExoticScrollKind::SirensSong
+        });
+        if !valid_receipt
+            || !self.player_health.vitals().is_alive()
+            || effect_flags.len() != self.enemies.len()
+            || visible.len() != self.enemies.len()
+            || selected >= self.enemies.len()
+            || !visible[selected]
+            || !self.enemies[selected].is_living_hostile()
+            || effect_flags.iter().any(|&flags| !(0..=3).contains(&flags))
+        {
+            return false;
+        }
+        // Bit 0: permitted to become ally. Bit 1: susceptible to charm.
+        if effect_flags[selected] & 1 != 0 && !self.set_campaign_enemy_ally(selected, true) {
+            return false;
+        }
+        for (index, enemy) in self.enemies.iter_mut().enumerate() {
+            if enemy.is_living_hostile() && visible[index] && effect_flags[index] & 2 != 0 {
+                enemy.siren_charm_remaining = enemy.siren_charm_remaining.max(10.0);
+                enemy.brain.cancel_target_for_faction_change();
+            }
+        }
+        self.player_health
+            .status_effects_mut()
+            .clear(StatusKind::Invisibility);
+        self.exotic_scroll_receipt = None;
+        true
+    }
+
+    pub fn siren_aim_target(
+        &self,
+        ray: AimRay,
+        wall_distance: Option<f32>,
+        collision: GridCollision<'_>,
+    ) -> Option<usize> {
+        use crate::hitscan::resolve_hitscan;
+        let mut best = None;
+        let mut nearest = 12.0;
+        for (index, enemy) in self.enemies.iter().enumerate() {
+            if !enemy.is_living_hostile() {
+                continue;
+            }
+            let mut hitbox = enemy.hitbox();
+            hitbox.center.z += collision
+                .floor_height_at(enemy.brain.position())
+                .unwrap_or(0.0);
+            if let Ok(Some(hit)) =
+                resolve_hitscan(ray, std::slice::from_ref(&hitbox), nearest, wall_distance)
+            {
+                nearest = hit.distance;
+                best = Some(index);
+            }
+        }
+        best
+    }
+
     pub fn set_enemy_terror_vulnerable(&mut self, index: usize, vulnerable: bool) {
         if let Some(enemy) = self.enemies.get_mut(index) {
             enemy.terror_vulnerable = vulnerable;
@@ -1073,8 +1322,10 @@ impl FpsRuntime {
             self.player_blindness_remaining = 0.0;
             self.cleansing_remaining = 0.0;
             self.magical_sight_remaining = 0.0;
+            self.anti_magic_remaining = 0.0;
             self.barkskin = crate::barkskin::Barkskin::default();
             self.arcane_armor = Default::default();
+            self.challenge = Default::default();
             self.reconcile_barrier(0, 0.0);
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
@@ -1647,7 +1898,7 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
-        if self.player_blindness_remaining > 0.0 {
+        if self.player_blindness_remaining > 0.0 || self.anti_magic_remaining > 0.0 {
             return Err(UseError::Unsupported);
         }
         if self.hands_busy()
@@ -1942,7 +2193,7 @@ impl FpsRuntime {
         candidates.extend(self.enemies.iter().map(|enemy| crate::amok::Candidate {
             id: enemy.id(),
             position: enemy.brain.position(),
-            alive: enemy.health.vitals().is_alive(),
+            alive: enemy.is_living_hostile(),
         }));
         for index in 0..self.mirrors.len() {
             let Some(mut image) = self.mirrors[index] else {
@@ -2089,7 +2340,7 @@ impl FpsRuntime {
                 }
             }
         }
-        if let Some(profile) = psionic {
+        if let Some(profile) = psionic.filter(|_| self.anti_magic_remaining <= 0.0) {
             let base = (hero_max_hp as f32 * 0.5 * 0.9f32.powi(affected)).round();
             let event = FpsDamageEvent {
                 source_id,
@@ -2104,6 +2355,7 @@ impl FpsRuntime {
                     event,
                     DamageModifiers {
                         post_champion_reductions: &reductions,
+                        pre_resistance_multipliers: self.challenge_damage_multipliers(),
                         ..DamageModifiers::neutral()
                     },
                 )
@@ -2115,8 +2367,10 @@ impl FpsRuntime {
                 self.player_blindness_remaining = RETRIBUTION_BLIND_SECONDS;
             }
             let weakness = EnemyStatusEffect::Weakness;
-            self.player_status_effects.apply(weakness);
-            if psionic.is_some() {
+            if self.anti_magic_remaining <= 0.0 {
+                self.player_status_effects.apply(weakness);
+            }
+            if psionic.is_some() && self.anti_magic_remaining <= 0.0 {
                 let remaining =
                     &mut self.player_status_effects.remaining_seconds[weakness.snapshot_slot()];
                 *remaining = remaining.max(weakness.duration_seconds() * 5.0);
@@ -2200,12 +2454,12 @@ impl FpsRuntime {
         } else if pending.identity.code == 4 {
             self.wand_recharge.refresh();
         } else if pending.identity.code == 6 {
-            if self.cleansing_remaining <= 0.0 {
+            if self.cleansing_remaining <= 0.0 && self.anti_magic_remaining <= 0.0 {
                 self.lullaby.apply();
             }
             for (index, enemy) in self.enemies.iter_mut().enumerate() {
                 if enemy.terror_vulnerable
-                    && enemy.health.vitals().is_alive()
+                    && enemy.is_living_hostile()
                     && sense_for_enemy(senses, index, enemy.id()).player_visible
                 {
                     enemy.brain.apply_lullaby();
@@ -2216,7 +2470,7 @@ impl FpsRuntime {
         } else if pending.identity.code == 8 {
             let position = self.player.position();
             for (index, enemy) in self.enemies.iter_mut().enumerate() {
-                if enemy.health.vitals().is_alive() {
+                if enemy.is_living_hostile() {
                     enemy.brain.beckon(position);
                     if sense_for_enemy(senses, index, enemy.id()).player_visible
                         && within_blind_sight(
@@ -2235,7 +2489,7 @@ impl FpsRuntime {
                 let other = enemy.brain.position();
                 let distance = Vec2::new(other.x - position.x, other.y - position.y).length();
                 if enemy.terror_vulnerable
-                    && enemy.health.vitals().is_alive()
+                    && enemy.is_living_hostile()
                     && distance <= 4.0
                     && sense_for_enemy(senses, index, enemy.id()).player_visible
                 {
@@ -2277,7 +2531,8 @@ impl FpsRuntime {
     const MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS: usize = Self::CLEANSING_EFFECT_SNAPSHOT_WORDS + 1;
     const BARKSKIN_EFFECT_SNAPSHOT_WORDS: usize = Self::MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS + 1;
     const ARCANE_EFFECT_SNAPSHOT_WORDS: usize = Self::BARKSKIN_EFFECT_SNAPSHOT_WORDS + 1;
-    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::ARCANE_EFFECT_SNAPSHOT_WORDS + 2;
+    const BARRIER_EFFECT_SNAPSHOT_WORDS: usize = Self::ARCANE_EFFECT_SNAPSHOT_WORDS + 2;
+    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::BARRIER_EFFECT_SNAPSHOT_WORDS + 1;
 
     pub fn player_effect_snapshot(&self) -> [u64; Self::PLAYER_EFFECT_SNAPSHOT_WORDS] {
         let mut words = [0; Self::PLAYER_EFFECT_SNAPSHOT_WORDS];
@@ -2306,6 +2561,7 @@ impl FpsRuntime {
                 (u64::from(self.barrier_tick.to_bits()) << 32)
                     | u64::from(self.barrier_loss.to_bits());
         }
+        words[Self::BARRIER_EFFECT_SNAPSHOT_WORDS] = self.anti_magic_remaining.to_bits();
         words
     }
 
@@ -2324,6 +2580,7 @@ impl FpsRuntime {
             || len == Self::MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS
             || len == Self::BARKSKIN_EFFECT_SNAPSHOT_WORDS
             || len == Self::ARCANE_EFFECT_SNAPSHOT_WORDS
+            || len == Self::BARRIER_EFFECT_SNAPSHOT_WORDS
             || len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS
     }
 
@@ -2430,7 +2687,7 @@ impl FpsRuntime {
         } else {
             Default::default()
         };
-        let (barrier, barrier_tick, barrier_loss) = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+        let (barrier, barrier_tick, barrier_loss) = if len >= Self::BARRIER_EFFECT_SNAPSHOT_WORDS {
             let amount = i32::try_from(words[Self::ARCANE_EFFECT_SNAPSHOT_WORDS])
                 .map_err(|_| StatusError::InvalidSnapshot)?;
             let phases = words[Self::ARCANE_EFFECT_SNAPSHOT_WORDS + 1];
@@ -2445,6 +2702,15 @@ impl FpsRuntime {
             (amount, tick, loss)
         } else {
             (0, 0.0, 0.0)
+        };
+        let anti_magic = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+            let seconds = f64::from_bits(words[Self::BARRIER_EFFECT_SNAPSHOT_WORDS]);
+            if !(0.0..=Self::ANTI_MAGIC_DURATION).contains(&seconds) {
+                return Err(StatusError::InvalidSnapshot);
+            }
+            seconds
+        } else {
+            0.0
         };
         let status = words[..status_len]
             .try_into()
@@ -2470,6 +2736,10 @@ impl FpsRuntime {
             self.player_health.set_barrier(barrier);
             self.barrier_tick = barrier_tick;
             self.barrier_loss = barrier_loss;
+            self.anti_magic_remaining = anti_magic;
+            if anti_magic > 0.0 {
+                self.clear_magic_afflictions();
+            }
         }
         Ok(())
     }
@@ -2609,7 +2879,7 @@ impl FpsRuntime {
             }
         }
         for enemy in &mut self.enemies {
-            if enemy.health.vitals().is_alive() && enemy_affected(enemy.hitbox().center) {
+            if enemy.is_living_hostile() && enemy_affected(enemy.hitbox().center) {
                 match effect {
                     DrinkEffect::Status(kind, duration, potency) => enemy
                         .health
@@ -2630,7 +2900,7 @@ impl FpsRuntime {
         mut affected: impl FnMut(Vec3) -> bool,
     ) -> Result<(), FpsRuntimeError> {
         for enemy in &mut self.enemies {
-            if !enemy.health.vitals().is_alive() || !affected(enemy.hitbox().center) {
+            if !enemy.is_living_hostile() || !affected(enemy.hitbox().center) {
                 continue;
             }
             let event = FpsDamageEvent {
@@ -2738,7 +3008,7 @@ impl FpsRuntime {
         let mut rune_cast_marker = false;
         // Status can change after reservation (for example on a campaign
         // callback). Losing the ability to read must not commit the scroll.
-        if self.player_blindness_remaining > 0.0
+        if (self.player_blindness_remaining > 0.0 || self.anti_magic_remaining > 0.0)
             && (self.pending_scroll.is_some() || self.pending_exotic_scroll.is_some())
         {
             self.cancel_uncommitted_cast();
@@ -2753,8 +3023,14 @@ impl FpsRuntime {
             (self.cleansing_remaining - f64::from(input.delta_seconds)).max(0.0);
         self.magical_sight_remaining =
             (self.magical_sight_remaining - f64::from(input.delta_seconds)).max(0.0);
+        self.anti_magic_remaining =
+            (self.anti_magic_remaining - f64::from(input.delta_seconds)).max(0.0);
         self.barkskin.advance(input.delta_seconds);
         self.arcane_armor.advance(input.delta_seconds);
+        self.advance_challenge(
+            input.delta_seconds,
+            collision.cell_at(self.player.position()),
+        );
         self.advance_barrier(input.delta_seconds);
         self.wand_recharge.advance(input.delta_seconds);
         self.artifact_recharge.advance(input.delta_seconds);
@@ -2787,8 +3063,10 @@ impl FpsRuntime {
             self.player_blindness_remaining = 0.0;
             self.cleansing_remaining = 0.0;
             self.magical_sight_remaining = 0.0;
+            self.anti_magic_remaining = 0.0;
             self.barkskin = crate::barkskin::Barkskin::default();
             self.arcane_armor = Default::default();
+            self.challenge = Default::default();
             self.reconcile_barrier(0, 0.0);
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
@@ -2903,7 +3181,7 @@ impl FpsRuntime {
             hitboxes.extend(
                 self.enemies
                     .iter()
-                    .filter(|enemy| enemy.health.vitals().is_alive())
+                    .filter(|enemy| enemy.is_living_hostile())
                     .map(FpsEnemyUnit::hitbox),
             );
         }
@@ -3063,10 +3341,18 @@ impl FpsRuntime {
         }
 
         let player_id = self.player_id();
-        advance_realtime_status(&mut self.player_health, input.delta_seconds, damage)?;
+        self.advance_challenge(0.0, collision.cell_at(self.player.position()));
+        let environmental = self.challenge_damage_multipliers();
+        advance_realtime_status(
+            &mut self.player_health,
+            input.delta_seconds,
+            environmental,
+            damage,
+        )?;
         for enemy in &mut self.enemies {
             let hp_before = enemy.health.vitals().hp();
-            let died = advance_realtime_status(&mut enemy.health, input.delta_seconds, damage)?;
+            let died =
+                advance_realtime_status(&mut enemy.health, input.delta_seconds, &[], damage)?;
             if enemy.health.vitals().hp() < hp_before {
                 enemy.brain.wake_from_lullaby();
             }
@@ -3137,7 +3423,12 @@ impl FpsRuntime {
         // Hostile rounds passing close to the player cause suppression without a hit.
         let player_floor = self.player.floor_height();
         for projectile in self.enemy_projectiles.active() {
-            if projectile.source_id == 0 {
+            if projectile.source_id == 0
+                || self
+                    .enemies
+                    .iter()
+                    .any(|enemy| enemy.id() == projectile.source_id && enemy.campaign_ally)
+            {
                 continue;
             }
             let dx = projectile.position.x - player_position.x;
@@ -3151,8 +3442,18 @@ impl FpsRuntime {
             }
         }
         for impact in projectile_impacts.iter().copied() {
+            let allied_source = self
+                .enemies
+                .iter()
+                .any(|enemy| enemy.id() == impact.source_id && enemy.campaign_ally);
             if let Some(target_id) = impact.target_id.filter(|&id| id != player_id) {
-                if impact.can_hit_hostile {
+                if impact.can_hit_hostile
+                    && (!allied_source
+                        || !self
+                            .enemies
+                            .iter()
+                            .any(|enemy| enemy.id() == target_id && enemy.campaign_ally))
+                {
                     self.apply_hostile_hit(
                         FpsDamageEvent {
                             source_id: impact.source_id,
@@ -3165,7 +3466,10 @@ impl FpsRuntime {
                 }
                 continue;
             }
-            if impact.target_id != Some(player_id) || !player_alive_before_projectiles {
+            if allied_source
+                || impact.target_id != Some(player_id)
+                || !player_alive_before_projectiles
+            {
                 continue;
             }
             let event = FpsDamageEvent {
@@ -3174,15 +3478,15 @@ impl FpsRuntime {
                 damage: impact.damage,
                 kind: FpsDamageKind::EnemyProjectile,
             };
-            let vulnerable_multiplier = [1.33_f32];
             let post_armor_multipliers: &[f32] = if self.player_status_effects.is_vulnerable() {
-                &vulnerable_multiplier
+                &[1.33]
             } else {
                 &[]
             };
             let reduction = [self.physical_armor_reduction(event)];
             let modifiers = DamageModifiers {
                 post_champion_reductions: &reduction,
+                pre_resistance_multipliers: self.challenge_damage_multipliers(),
                 post_armor_multipliers,
                 ..DamageModifiers::neutral()
             };
@@ -3193,7 +3497,10 @@ impl FpsRuntime {
             damage.push(FpsDamageFeedback::from_resolution(event, resolution));
             if !impact.can_hit_hostile && self.cleansing_remaining <= 0.0 {
                 if let Some(effect) = impact.on_hit_status_effect {
-                    self.player_status_effects.apply(effect);
+                    if self.anti_magic_remaining <= 0.0 || !Self::anti_magic_resists_status(effect)
+                    {
+                        self.player_status_effects.apply(effect);
+                    }
                 }
             }
         }
@@ -3221,8 +3528,9 @@ impl FpsRuntime {
         for (index, enemy) in self.enemies.iter().enumerate() {
             if player_invisible
                 || enemy.brain.asleep()
+                || enemy.dread_remaining != 0.0
                 || enemy.brain.potion_disoriented()
-                || !enemy.health.vitals().is_alive()
+                || !enemy.is_living_hostile()
                 || !sense_for_enemy(input.enemy_senses, index, enemy.id()).player_visible
                 || !within_blind_sight(
                     enemy.brain.position(),
@@ -3292,6 +3600,18 @@ impl FpsRuntime {
             &mut buffers.amok_candidates,
             damage,
         )?;
+        for hit in damage.iter() {
+            if hit.hp_after < hit.hp_before {
+                if let Some(enemy) = self
+                    .enemies
+                    .iter_mut()
+                    .find(|enemy| enemy.id() == hit.event.target_id)
+                {
+                    enemy.recover_from_dread();
+                }
+            }
+        }
+        let before_hostile_attacks = damage.len();
         let mirror_candidates = std::array::from_fn::<_, { crate::mirror::SLOTS }, _>(|index| {
             let image = self.mirrors[index].filter(|image| image.revealed);
             crate::amok::Candidate {
@@ -3303,16 +3623,49 @@ impl FpsRuntime {
         let has_visible_mirrors = mirror_candidates.iter().any(|candidate| candidate.alive);
         let amok_candidates = &mut buffers.amok_candidates;
         amok_candidates.clear();
-        if self.enemies.iter().any(|enemy| enemy.amok.active()) {
+        let has_campaign_allies = self
+            .enemies
+            .iter()
+            .any(|enemy| enemy.campaign_ally && enemy.health.vitals().is_alive());
+        let mut campaign_allies = [crate::amok::Candidate {
+            id: 0,
+            position: Vec2::default(),
+            alive: false,
+        }; 32];
+        if has_campaign_allies {
+            for (entry, enemy) in campaign_allies.iter_mut().zip(&self.enemies) {
+                *entry = crate::amok::Candidate {
+                    id: enemy.id(),
+                    position: enemy.brain.position(),
+                    alive: enemy.campaign_ally && enemy.health.vitals().is_alive(),
+                };
+            }
+        }
+        if has_campaign_allies || self.enemies.iter().any(|enemy| enemy.amok.active()) {
             amok_candidates.extend(self.enemies.iter().map(|enemy| crate::amok::Candidate {
                 id: enemy.id(),
                 position: enemy.brain.position(),
-                alive: enemy.health.vitals().is_alive(),
+                alive: enemy.is_living_hostile(),
             }));
         }
         for (enemy_index, enemy) in self.enemies.iter_mut().enumerate() {
+            let charmed = enemy.siren_charm_remaining > 0.0;
+            enemy.siren_charm_remaining =
+                (enemy.siren_charm_remaining - input.delta_seconds).max(0.0);
             let sense = sense_for_enemy(input.enemy_senses, enemy_index, enemy.id());
-            let rival = if enemy.amok.active() {
+            let rival = if enemy.campaign_ally {
+                let source = crate::amok::Candidate {
+                    id: enemy.id(),
+                    position: enemy.brain.position(),
+                    alive: enemy.health.vitals().is_alive(),
+                };
+                crate::amok::target(
+                    source,
+                    enemy.brain.config().sight_range,
+                    amok_candidates,
+                    collision,
+                )
+            } else if enemy.amok.active() {
                 let sight = enemy.brain.config().sight_range;
                 enemy.amok.choose(
                     amok_candidates[enemy_index],
@@ -3332,6 +3685,7 @@ impl FpsRuntime {
                 player_position,
                 player_alive,
                 player_visible: sense.player_visible
+                    && !charmed
                     && !player_invisible
                     && within_blind_sight(
                         enemy.brain.position(),
@@ -3352,8 +3706,22 @@ impl FpsRuntime {
                     .or(player_shot_noise)
                     .or(player_footstep_noise),
             };
+            if enemy.campaign_ally {
+                // A follower can approach its owner without seeing that owner as prey.
+                if rival.is_none()
+                    && player_alive
+                    && !crate::mirror::overlaps(enemy.brain.position(), player_position)
+                {
+                    enemy.brain.beckon(player_position);
+                }
+                perception.player_visible = false;
+                perception.noise = None;
+            }
             let rival = rival.or_else(|| {
-                if !has_visible_mirrors || !enemy.health.vitals().is_alive() {
+                if enemy.campaign_ally
+                    || (!has_visible_mirrors && !has_campaign_allies)
+                    || !enemy.health.vitals().is_alive()
+                {
                     return None;
                 }
                 let source = crate::amok::Candidate {
@@ -3393,6 +3761,7 @@ impl FpsRuntime {
                     );
                 }
                 crate::amok::target(source, sight, &mirror_candidates, collision)
+                    .or_else(|| crate::amok::target(source, sight, &campaign_allies, collision))
             });
             if let Some(rival) = rival {
                 perception.player_id = rival.id;
@@ -3405,15 +3774,47 @@ impl FpsRuntime {
                 perception.player_defense_roll_multiplier = 1.0;
                 perception.noise = None;
             }
-            let brain_frame = enemy
-                .brain
-                .advance_with_speed_multiplier(
+            let panic = enemy.dread_remaining;
+            if panic > 0.0 && enemy.health.vitals().is_alive() && player_alive {
+                let pos = enemy.brain.position();
+                let tile_distance = (pos.x.floor() - player_position.x.floor())
+                    .abs()
+                    .max((pos.y.floor() - player_position.y.floor()).abs());
+                let dread_visible = self.potion_timers[PotionTimer::MindVision as usize] > 0.0
+                    || within_blind_sight(player_position, pos, self.player_blindness_remaining)
+                        && (sense.player_visible && tile_distance <= enemy.dread_sight
+                            || self.magical_sight_remaining > 0.0 && tile_distance <= 12.0);
+                if tile_distance >= 6.0 && !dread_visible {
+                    enemy.dread_remaining = 0.0;
+                    enemy.dread_escaped = true;
+                    enemy.health.sync_campaign_health(0, false);
+                    enemy.brain.mark_dead();
+                }
+            }
+            let speed = enemy.health.status_effects().movement_multiplier();
+            let brain_frame = if panic != 0.0 && enemy.health.vitals().is_alive() && player_alive {
+                enemy.dread_remaining =
+                    panic.signum() * (panic.abs() - input.delta_seconds).max(0.0);
+                enemy.brain.advance_scroll_panic(
                     input.delta_seconds,
                     perception,
                     collision,
-                    enemy.health.status_effects().movement_multiplier(),
+                    speed,
+                    panic > 0.0,
+                    player_position,
                 )
-                .map_err(FpsRuntimeError::Enemy)?;
+            } else {
+                if !player_alive {
+                    enemy.dread_remaining = 0.0;
+                }
+                enemy.brain.advance_with_speed_multiplier(
+                    input.delta_seconds,
+                    perception,
+                    collision,
+                    speed,
+                )
+            }
+            .map_err(FpsRuntimeError::Enemy)?;
 
             if let Some(event) = brain_frame.attack {
                 enemy_attacks.push(event);
@@ -3429,6 +3830,7 @@ impl FpsRuntime {
             let dx = brain_frame.position.x - player_position.x;
             let dy = brain_frame.position.y - player_position.y;
             let scanned = alive
+                && !enemy.campaign_ally
                 && !visible
                 && (self.potion_timers[PotionTimer::MindVision as usize] > 0.0
                     || self.scanner_remaining > 0.0 && dx * dx + dy * dy <= 14.0 * 14.0
@@ -3446,6 +3848,18 @@ impl FpsRuntime {
 
         for attack in enemy_attacks.drain(..) {
             if attack.damage == 0 {
+                continue;
+            }
+            if self
+                .enemies
+                .iter()
+                .any(|enemy| enemy.id() == attack.enemy_id && enemy.campaign_ally)
+                && (attack.target_id == player_id
+                    || self
+                        .enemies
+                        .iter()
+                        .any(|enemy| enemy.id() == attack.target_id && enemy.campaign_ally))
+            {
                 continue;
             }
             let rival = if attack.target_id != player_id {
@@ -3505,30 +3919,35 @@ impl FpsRuntime {
                 self.apply_hostile_hit(event, damage)?;
                 continue;
             }
-            let arcane_reduction =
-                if attack.style == EnemyAttackStyle::MagicBolt && self.arcane_armor.level > 0 {
-                    self.enemies
-                        .iter_mut()
-                        .find(|enemy| enemy.brain.id() == attack.enemy_id)
-                        .map_or(0, |enemy| {
-                            i32::from(
-                                enemy
-                                    .brain
-                                    .normal_int_range(0, u16::from(self.arcane_armor.level)),
-                            )
-                        })
-                } else {
-                    0
-                };
-            let vulnerable_multiplier = [1.33_f32];
+            let immune =
+                attack.style == EnemyAttackStyle::MagicBolt && self.anti_magic_remaining > 0.0;
+            let arcane_reduction = if !immune
+                && attack.style == EnemyAttackStyle::MagicBolt
+                && self.arcane_armor.level > 0
+            {
+                self.enemies
+                    .iter_mut()
+                    .find(|enemy| enemy.brain.id() == attack.enemy_id)
+                    .map_or(0, |enemy| {
+                        i32::from(
+                            enemy
+                                .brain
+                                .normal_int_range(0, u16::from(self.arcane_armor.level)),
+                        )
+                    })
+            } else {
+                0
+            };
             let post_armor_multipliers: &[f32] = if self.player_status_effects.is_vulnerable() {
-                &vulnerable_multiplier
+                &[1.33]
             } else {
                 &[]
             };
             let armor_reductions = [self.physical_armor_reduction(event), arcane_reduction];
             let modifiers = DamageModifiers {
+                immune,
                 post_champion_reductions: &armor_reductions,
+                pre_resistance_multipliers: self.challenge_damage_multipliers(),
                 post_armor_multipliers,
                 ..DamageModifiers::neutral()
             };
@@ -3539,7 +3958,22 @@ impl FpsRuntime {
             damage.push(FpsDamageFeedback::from_resolution(event, resolution));
             if self.cleansing_remaining <= 0.0 {
                 if let Some(effect) = attack.status_effect {
-                    self.player_status_effects.apply(effect);
+                    if self.anti_magic_remaining <= 0.0 || !Self::anti_magic_resists_status(effect)
+                    {
+                        self.player_status_effects.apply(effect);
+                    }
+                }
+            }
+        }
+
+        for hit in &damage[before_hostile_attacks..] {
+            if hit.hp_after < hit.hp_before {
+                if let Some(enemy) = self
+                    .enemies
+                    .iter_mut()
+                    .find(|enemy| enemy.id() == hit.event.target_id)
+                {
+                    enemy.recover_from_dread();
                 }
             }
         }
@@ -3553,6 +3987,7 @@ impl FpsRuntime {
                 .iter_mut()
                 .find(|e| e.id() == hit.event.target_id)
             {
+                target.siren_charm_remaining = (target.siren_charm_remaining - 5.0).max(0.0);
                 target.last_rival_damage_source = (hit.event.source_id != player_id
                     && hit.event.source_id != 0)
                     .then_some(hit.event.source_id);
@@ -3572,8 +4007,10 @@ impl FpsRuntime {
             self.player_blindness_remaining = 0.0;
             self.cleansing_remaining = 0.0;
             self.magical_sight_remaining = 0.0;
+            self.anti_magic_remaining = 0.0;
             self.barkskin = crate::barkskin::Barkskin::default();
             self.arcane_armor = Default::default();
+            self.challenge = Default::default();
             self.reconcile_barrier(0, 0.0);
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
@@ -3599,6 +4036,9 @@ impl FpsRuntime {
         let player_teleported = teleport_cast
             && self.player_health.vitals().is_alive()
             && self.finish_scroll(input.enemy_senses, collision);
+        if player_teleported {
+            self.advance_challenge(0.0, collision.cell_at(self.player.position()));
+        }
         let aim_ray = if player_teleported {
             self.player.aim_ray().map_err(FpsRuntimeError::Controller)?
         } else {
@@ -3638,6 +4078,7 @@ impl FpsRuntime {
 fn advance_realtime_status(
     target: &mut FpsTargetState,
     delta_seconds: f32,
+    pre_resistance_multipliers: &[f32],
     damage: &mut Vec<FpsDamageFeedback>,
 ) -> Result<Option<u64>, FpsRuntimeError> {
     if !target.vitals().is_alive() {
@@ -3659,7 +4100,13 @@ fn advance_realtime_status(
             },
         };
         let resolution = target
-            .apply_damage_event(event, DamageModifiers::neutral())
+            .apply_damage_event(
+                event,
+                DamageModifiers {
+                    pre_resistance_multipliers,
+                    ..DamageModifiers::neutral()
+                },
+            )
             .map_err(FpsRuntimeError::Damage)?;
         damage.push(FpsDamageFeedback::from_resolution(event, resolution));
         if resolution.target_died {
@@ -3694,7 +4141,7 @@ fn suppress_enemies_near_shot_path(
     const RECOVERY_SECONDS: f32 = 0.42;
     let hit_target = first_impact.map(|impact| impact.hit.target_id);
     for enemy in enemies {
-        if !enemy.health.vitals().is_alive() || Some(enemy.id()) == hit_target {
+        if !enemy.is_living_hostile() || Some(enemy.id()) == hit_target {
             continue;
         }
         let hitbox = enemy.hitbox();
@@ -4965,6 +5412,89 @@ mod tests {
                 .player_status_effects
                 .is_active(EnemyStatusEffect::Cripple));
         }
+    }
+
+    #[test]
+    fn siren_receipt_rejects_stale_targets_and_charms_conversion_immune_enemy() {
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let mut game = runtime(Vec2::new(12.5, 14.5));
+        let token = game
+            .start_exotic_scroll(ExoticScrollKind::SirensSong, 13, 1, 44)
+            .unwrap();
+        for _ in 0..53 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+        }
+        assert!(!game.commit_sirens_song(token, 0, &[2], &[true]));
+        game.step(input(STEP, false, &[], None), collision).unwrap();
+        assert!(!game.commit_sirens_song(token, 0, &[2], &[false]));
+        assert!(!game.commit_sirens_song(token, 1, &[2], &[true]));
+        assert!(game.commit_sirens_song(token, 0, &[2], &[true]));
+        assert!(!game.commit_sirens_song(token, 0, &[1], &[true]));
+        assert!(!game.enemies[0].campaign_ally());
+        assert_eq!(game.enemies[0].siren_charm_remaining, 10.0);
+        for _ in 0..120 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+        }
+        assert!((game.enemies[0].siren_charm_remaining - 9.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn converted_actor_retains_real_health_and_fights_hostiles_not_hero() {
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let mut game = runtime(Vec2::new(12.5, 14.5));
+        game.player
+            .sync_campaign_position(Vec2::new(11.5, 14.5))
+            .unwrap();
+        let config = EnemyConfig {
+            sight_range: 8.0,
+            attack_range: 2.0,
+            melee_range: 1.0,
+            attack_style: EnemyAttackStyle::Melee,
+            attack_windup_seconds: 0.025,
+            attack_damage: 3,
+            move_speed: 0.01,
+            ..EnemyConfig::default()
+        };
+        game.enemies[0].brain = EnemyBrain::new(7, Vec2::new(12.5, 14.5), config).unwrap();
+        game.enemies.push(
+            FpsEnemyUnit::new(
+                EnemyBrain::new(8, Vec2::new(13.25, 14.5), config).unwrap(),
+                FpsTargetState::new(8, CharacterVitals::new(120, 120)),
+                0.4,
+                0.68,
+                0.8,
+            )
+            .unwrap(),
+        );
+        assert!(game.set_campaign_enemy_ally(0, true));
+        assert!(game.enemies[0].campaign_ally());
+        assert!(game.enemies[0].health.vitals().is_alive());
+        assert!(!game.set_campaign_enemy_ally(2, true));
+        let hero_hp = game.player_health().vitals().hp();
+        let mut ally_struck = false;
+        let mut hostile_struck = false;
+        let senses = [7, 8].map(|id| FpsEnemySense {
+            enemy_id: id,
+            player_visible: true,
+            magic_bolt_path_clear: true,
+            noise: None,
+        });
+        for _ in 0..120 {
+            let frame = game
+                .step(input(STEP, false, &senses, None), collision)
+                .unwrap();
+            for hit in &frame.damage {
+                ally_struck |= hit.event.source_id == 7 && hit.event.target_id == 8;
+                hostile_struck |= hit.event.source_id == 8 && hit.event.target_id == 7;
+            }
+            if ally_struck && hostile_struck {
+                break;
+            }
+        }
+        assert!(ally_struck && hostile_struck);
+        assert_eq!(game.player_health().vitals().hp(), hero_hp);
     }
 
     #[test]
@@ -6323,6 +6853,106 @@ mod tests {
     }
 
     #[test]
+    fn anti_magic_exotic_rune_blocks_magic_but_not_physical_after_its_marker() {
+        let mut game = runtime(Vec2::new(10.0, 6.0));
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        game.player_status_effects.apply(EnemyStatusEffect::Degrade);
+        game.player_status_effects.apply(EnemyStatusEffect::Cripple);
+        let canceled = game
+            .start_exotic_scroll(ExoticScrollKind::AntiMagic, 18, 2, 7)
+            .unwrap();
+        assert!(game.cancel_identify_scroll(canceled));
+        assert_eq!(game.anti_magic_remaining(), 0.0);
+        let token = game
+            .start_exotic_scroll(ExoticScrollKind::AntiMagic, 18, 2, 7)
+            .unwrap();
+        for _ in 0..53 {
+            game.step(input(STEP, false, &[], None), grid).unwrap();
+            assert_eq!(game.anti_magic_remaining(), 0.0);
+        }
+        game.step(input(STEP, false, &[], None), grid).unwrap();
+        assert_eq!(game.anti_magic_remaining(), 20.0);
+        assert_eq!(game.exotic_scroll_receipt().unwrap().remaining_count, 1);
+        assert!(game.acknowledge_scroll_receipt(token));
+        assert!(!game
+            .player_status_effects
+            .is_active(EnemyStatusEffect::Degrade));
+        assert!(game
+            .player_status_effects
+            .is_active(EnemyStatusEffect::Cripple));
+        assert_eq!(
+            game.start_exotic_scroll(ExoticScrollKind::Divination, 18, 1, 7),
+            Err(UseError::Unsupported)
+        );
+        assert_eq!(game.start_scroll(None, 7), Err(UseError::Unsupported));
+        let saved = game.player_effect_snapshot();
+
+        let hit = |mut target: FpsRuntime, style| {
+            target.enemies[0].brain = EnemyBrain::new(
+                7,
+                Vec2::new(
+                    10.0,
+                    if style == EnemyAttackStyle::Melee {
+                        9.5
+                    } else {
+                        6.0
+                    },
+                ),
+                EnemyConfig {
+                    sight_range: 8.0,
+                    attack_range: 7.0,
+                    attack_windup_seconds: 0.01,
+                    attack_style: style,
+                    attack_damage: 26,
+                    attack_skill: 11,
+                    on_hit_status_effect: Some(EnemyStatusEffect::Hex),
+                    on_hit_status_chance_percent: 100,
+                    ..EnemyConfig::default()
+                },
+            )
+            .unwrap();
+            let visible = [FpsEnemySense {
+                enemy_id: 7,
+                player_visible: true,
+                magic_bolt_path_clear: true,
+                noise: None,
+            }];
+            let mut frame = input(0.01, false, &visible, None);
+            frame.player_defense_skill = 0;
+            let hp = target.player_health.vitals().hp();
+            for _ in 0..5 {
+                target.step(frame, grid).unwrap();
+            }
+            (
+                hp - target.player_health.vitals().hp(),
+                target
+                    .player_status_effects
+                    .is_active(EnemyStatusEffect::Hex),
+            )
+        };
+        assert_eq!(hit(game.clone(), EnemyAttackStyle::MagicBolt), (0, false));
+        assert!(hit(game.clone(), EnemyAttackStyle::Melee).0 > 0);
+        game.restore_player_effect_snapshot(&saved[..FpsRuntime::BARRIER_EFFECT_SNAPSHOT_WORDS])
+            .unwrap();
+        assert_eq!(game.anti_magic_remaining(), 0.0);
+        assert!(hit(game.clone(), EnemyAttackStyle::MagicBolt).0 > 0);
+
+        game.restore_player_effect_snapshot(&saved).unwrap();
+        game.player_health.sync_campaign_health(50, true);
+        assert_eq!(
+            game.heal_player(7),
+            7,
+            "ordinary healing is not AntiMagic damage"
+        );
+        for _ in 0..2410 {
+            game.step(input(STEP, false, &[], None), grid).unwrap();
+        }
+        assert_eq!(game.anti_magic_remaining(), 0.0);
+        assert!(hit(game, EnemyAttackStyle::MagicBolt).0 > 0);
+    }
+
+    #[test]
     fn arcane_armor_typed_receipt_mitigates_magic_not_physical_attacks() {
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();
@@ -6409,6 +7039,49 @@ mod tests {
             before - game.player_health.vitals().hp()
         };
         assert!(cast_backlash(armored) < cast_backlash(baseline));
+    }
+
+    #[test]
+    fn dread_has_its_own_receipt_flight_recovery_and_non_damage_escape() {
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        let seen = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            ..Default::default()
+        }];
+        let mut game = runtime(Vec2::new(14.5, 10.0));
+        let token = game
+            .start_exotic_scroll(ExoticScrollKind::Dread, 14, 2, 1)
+            .unwrap();
+        for _ in 0..53 {
+            game.step(input(STEP, false, &[], None), grid).unwrap();
+            assert!(!game.confirm_dread(token, 8.0, &[1.0], &seen));
+        }
+        game.step(input(STEP, false, &[], None), grid).unwrap();
+        assert!(game.confirm_dread(token, 8.0, &[1.0], &seen));
+        assert!(!game.confirm_dread(token, 8.0, &[1.0], &seen));
+        assert_eq!(game.enemies()[0].dread_readout(), 20.0);
+        let original = game.enemies()[0].brain.position();
+        for _ in 0..35 {
+            game.step(input(STEP, false, &seen, None), grid).unwrap();
+        }
+        let next = game.enemies()[0].brain.position();
+        assert!(next.x > original.x + 0.5);
+        let before = game.enemies()[0].dread_readout();
+        game.enemies[0].sync_campaign_state(next, 39, true).unwrap();
+        assert!((game.enemies()[0].dread_readout() - (before - 5.0)).abs() < 0.001);
+        let mut escaped = false;
+        for _ in 0..220 {
+            let frame = game.step(input(STEP, false, &seen, None), grid).unwrap();
+            assert!(frame.damage.is_empty(), "Dread escape became damage");
+            if !frame.enemies[0].alive {
+                escaped = true;
+                break;
+            }
+        }
+        assert!(escaped);
+        assert_eq!(game.enemies()[0].dread_readout(), -1024.0);
     }
 
     #[test]
@@ -7340,6 +8013,75 @@ mod tests {
         }
         armored.barkskin.advance(600.0);
         assert_eq!(armored.barkskin_level(), 0);
+    }
+
+    #[test]
+    fn challenge_confirmation_protects_native_hits_and_expires_outside() {
+        let map = open_collision();
+        let grid = dungeon_core::grid::Grid::new(20, 20).unwrap();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let passable: Vec<_> = map.iter().map(|&wall| !wall).collect();
+        let avoid = [false; 400];
+        let terrain = || ChallengeTerrain {
+            grid,
+            depth: 5,
+            blocking: &map,
+            passable: &passable,
+            avoid: &avoid,
+        };
+        let mut game = runtime(Vec2::new(10.5, 10.0));
+        let canceled = game
+            .start_exotic_scroll(ExoticScrollKind::Challenge, 14, 2, 10)
+            .unwrap();
+        assert!(!game.confirm_challenge(canceled, terrain()));
+        assert!(game.cancel_identify_scroll(canceled));
+        assert!(!game.confirm_challenge(canceled, terrain()));
+        let token = game
+            .start_exotic_scroll(ExoticScrollKind::Challenge, 14, 2, 10)
+            .unwrap();
+        for _ in 0..60 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+        }
+        assert!(game.exotic_scroll_receipt().is_some());
+        assert_eq!(game.challenge_remaining(), 0.0);
+        let mut control = game.clone();
+        assert!(game.confirm_challenge(token, terrain()));
+        let origin = collision.cell_at(game.player.position()).unwrap();
+        assert!(game.challenge_protects(origin));
+        assert_eq!(game.challenge_cells().len(), 9);
+        assert_eq!(
+            game.enemies[0].brain.last_known_target(),
+            Some(game.player.position())
+        );
+        assert!(!game.confirm_challenge(token, terrain()));
+        assert_eq!(game.challenge_remaining(), 100.0);
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            magic_bolt_path_clear: true,
+            noise: None,
+        }];
+        // Re-share an identical damage roll and attack pose between the
+        // protected and control fixtures; only the arena differs on contact.
+        control.enemies = game.enemies.clone();
+        for subject in [&mut game, &mut control] {
+            subject
+                .step(input(0.01, false, &senses, None), collision)
+                .unwrap();
+        }
+        let protected = game
+            .step(input(0.25, false, &senses, None), collision)
+            .unwrap();
+        let unprotected = control
+            .step(input(0.25, false, &senses, None), collision)
+            .unwrap();
+        assert!(protected.player_hp > unprotected.player_hp);
+        assert_eq!(protected.damage[0].event.kind, FpsDamageKind::EnemyMelee);
+        assert_eq!(unprotected.damage[0].event.kind, FpsDamageKind::EnemyMelee);
+        assert!(!game.challenge_protects(0));
+        game.reconcile_challenge_position(0);
+        assert_eq!(game.challenge_remaining(), 0.0);
+        assert!(game.challenge_cells().is_empty());
     }
 
     #[test]

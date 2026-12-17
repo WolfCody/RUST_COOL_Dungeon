@@ -600,6 +600,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private float[] lastFractureData;
     private Mesh fractureDebrisMesh;
     private final Mesh flashlightBeamMesh;
+    private Mesh challengeMesh;
+    private float[] uploadedChallenge;
     private final Mesh muzzleFlashMesh;
     private final PerspectiveCamera worldCamera = new PerspectiveCamera();
     private final PerspectiveCamera weaponCamera = new PerspectiveCamera();
@@ -972,6 +974,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
                 // Translucent volumetric slices are depth-tested against the opaque
                 // world, so masonry blocks the beam instead of letting it shine through.
+                drawChallengeBoundary(gl, bridge.challengeMesh());
                 if (flashlightIntensity > 0.01f) {
                     drawFlashlightBeam(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
                 }
@@ -1794,6 +1797,36 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 RustFpsBridge.VIEWMODEL_MATRIX_FLOATS);
         float[] values = modelMatrix.val;
         axisX.set(values[Matrix4.M00], values[Matrix4.M10], values[Matrix4.M20]);
+    }
+
+    private void drawChallengeBoundary(GL30 gl, float[] vertices) {
+        if (uploadedChallenge != vertices) {
+            if (challengeMesh != null) challengeMesh.dispose();
+            challengeMesh = null;
+            uploadedChallenge = vertices;
+            if (vertices.length >= 6 * BEAM_VERTEX_STRIDE) {
+                challengeMesh = new Mesh(true, vertices.length / BEAM_VERTEX_STRIDE, 0,
+                        new VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
+                        new VertexAttribute(VertexAttributes.Usage.ColorUnpacked, 4, "a_color"));
+                uploadVertices(challengeMesh, vertices, vertices.length);
+            }
+        }
+        if (challengeMesh == null) return;
+        boolean culling = gl.glIsEnabled(GL30.GL_CULL_FACE);
+        gl.glEnable(GL30.GL_BLEND);
+        gl.glBlendFunc(GL30.GL_SRC_ALPHA, GL30.GL_ONE);
+        gl.glDepthMask(false);
+        gl.glDisable(GL30.GL_CULL_FACE);
+        beamShader.bind();
+        try {
+            beamShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
+            beamShader.setUniformf("u_intensity", 1f);
+            challengeMesh.render(beamShader, GL20.GL_TRIANGLES, 0, vertices.length / BEAM_VERTEX_STRIDE);
+        } finally {
+            gl.glDepthMask(true);
+            gl.glDisable(GL30.GL_BLEND);
+            if (culling) gl.glEnable(GL30.GL_CULL_FACE);
+        }
     }
 
     private void drawFlashlightBeam(GL30 gl, Vector3 origin, Vector3 direction, float intensity) {
@@ -3659,6 +3692,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (fractureDebrisMesh != null) fractureDebrisMesh.dispose();
         clearFractureMeshes();
         flashlightBeamMesh.dispose();
+        if (challengeMesh != null) challengeMesh.dispose();
         muzzleFlashMesh.dispose();
         if (black_Wolf_Dzek != null) black_Wolf_Dzek.dispose();
         bladeAtlas.dispose();

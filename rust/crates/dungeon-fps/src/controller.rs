@@ -261,7 +261,7 @@ impl<'a> GridCollision<'a> {
             })
     }
 
-    fn cell_at(self, position: Vec2) -> Option<usize> {
+    pub(crate) fn cell_at(self, position: Vec2) -> Option<usize> {
         if !(0.0..self.width as f32).contains(&position.x)
             || !(0.0..self.height as f32).contains(&position.y)
         {

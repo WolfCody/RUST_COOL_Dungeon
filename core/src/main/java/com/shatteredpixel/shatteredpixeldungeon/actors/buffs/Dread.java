@@ -78,6 +78,14 @@ public class Dread extends Buff {
 		return true;
 	}
 
+	/** Native FPS owns sub-turn decay; only the original per-mob save needs whole turns. */
+	public int turnsForFps() { return left; }
+
+	public void syncTurnsFromFps(int turns, int caster) {
+		left = turns;
+		object = caster;
+	}
+
 	public void extend( float duration ) {
 		left += duration;
 	}
