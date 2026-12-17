@@ -35,7 +35,10 @@ import com.watabou.utils.RectF;
 import com.watabou.utils.PlatformSupport;
 
 public class TitleScene extends PixelScene {
+    private WolfTitleMenu terminal;
     static final String PROJECT_URL = "https://github.com/WolfCody/RUST_COOL_Dungeon";
+
+    static final String YOUTUBE_URL = "https://youtube.com/@dzekiwolf";
 
     @Override public void create() {
         super.create();
@@ -43,7 +46,8 @@ public class TitleScene extends PixelScene {
                 new float[]{1, 1}, false);
         uiCamera.visible = false;
         RectF safe = Game.platform.getSafeInsets(PlatformSupport.INSET_ALL).scale(1f / defaultZoom);
-        add(WolfTitleMenu.create(safe));
+        terminal = WolfTitleMenu.create(safe);
+        add(terminal);
         Dungeon.daily = Dungeon.dailyReplay = false;
         Badges.loadGlobal();
         if (Badges.isUnlocked(Badges.Badge.VICTORY) && !SPDSettings.victoryNagged()) {
@@ -65,7 +69,11 @@ public class TitleScene extends PixelScene {
         Game.platform.openURI(PROJECT_URL);
     }
 
+    static void openYouTube() {
+        Game.platform.openURI(YOUTUBE_URL);
+    }
+
     @Override protected void onBackPressed() {
-        Game.instance.finish();
+        if (terminal == null || !terminal.closePreview()) Game.instance.finish();
     }
 }
