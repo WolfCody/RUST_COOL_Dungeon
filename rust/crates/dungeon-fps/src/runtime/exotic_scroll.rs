@@ -50,6 +50,7 @@ pub(super) struct PsionicResistance {
     pub(super) enemy: [f32; 32],
     pub(super) immune_to_blindness: [bool; 32],
     pub(super) self_damage: f32,
+    pub(super) armor_seed: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -103,6 +104,7 @@ impl FpsRuntime {
                 enemy,
                 immune_to_blindness,
                 self_damage: resistances[0],
+                armor_seed: seed,
             }),
         )
     }
@@ -144,7 +146,10 @@ impl FpsRuntime {
         self.pending_exotic_scroll = Some(PendingExoticScroll {
             reservation,
             kind,
-            psionic,
+            psionic: psionic.map(|mut profile| {
+                profile.armor_seed ^= reservation.token.rotate_left(23);
+                profile
+            }),
         });
         // Keep the unrecognised scroll's tint; never reveal its direct kind in the animation.
         self.rune_fx = Some(RuneFx::new(seed, RuneTint::Ember).with_appearance(visual_label));

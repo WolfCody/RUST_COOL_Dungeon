@@ -149,7 +149,9 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int CLEANSING_SECONDS = PRISM_HEALTH + 1;
     public static final int MAGICAL_SIGHT_SECONDS = CLEANSING_SECONDS + 1;
     public static final int BARKSKIN_LEVEL = MAGICAL_SIGHT_SECONDS + 1;
-    public static final int STATE_FLOATS = BARKSKIN_LEVEL + 1;
+    public static final int ARCANE_ARMOR_LEVEL = BARKSKIN_LEVEL + 1;
+    public static final int ARCANE_ARMOR_DECAY = ARCANE_ARMOR_LEVEL + 1;
+    public static final int STATE_FLOATS = ARCANE_ARMOR_DECAY + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -598,7 +600,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int CLEANSING_SAVE_WORD = PRISM_RESERVE_WORD + 1;
     public static final int MAGICAL_SIGHT_SAVE_WORD = CLEANSING_SAVE_WORD + 1;
     public static final int BARKSKIN_SAVE_WORD = MAGICAL_SIGHT_SAVE_WORD + 1;
-    public static final int REALTIME_STATUS_WORDS = BARKSKIN_SAVE_WORD + 1;
+    public static final int ARCANE_ARMOR_SAVE_WORD = BARKSKIN_SAVE_WORD + 1;
+    public static final int REALTIME_STATUS_WORDS = ARCANE_ARMOR_SAVE_WORD + 1;
 
     public long[] realtimeStatus() {
         requireOpen();
@@ -606,11 +609,26 @@ public final class RustFpsBridge implements AutoCloseable {
         return nativeRealtimeStatus(handle, words, false) ? words : null;
     }
 
+    public boolean confirmArcaneArmor(long token, int level) {
+        if (handle == 0 || !nativeConfirmArcaneArmor(handle, token, level)) return false;
+        long[] words = realtimeStatus();
+        if (words != null) updateArcaneArmorReadout(words[ARCANE_ARMOR_SAVE_WORD]);
+        return true;
+    }
+
+    private static native boolean nativeConfirmArcaneArmor(long handle, long token, int level);
+
+    private void updateArcaneArmorReadout(long word) {
+        state[ARCANE_ARMOR_LEVEL] = word >>> 32;
+        state[ARCANE_ARMOR_DECAY] = Float.intBitsToFloat((int) word);
+    }
+
     public boolean restoreRealtimeStatus(long[] words) {
         requireOpen();
         if (words == null || !nativeRealtimeStatus(handle, words, true)) return false;
         state[CLEANSING_SECONDS] = words.length > CLEANSING_SAVE_WORD
                 ? (float)Double.longBitsToDouble(words[CLEANSING_SAVE_WORD]) : 0f;
+        updateArcaneArmorReadout(words.length > ARCANE_ARMOR_SAVE_WORD ? words[ARCANE_ARMOR_SAVE_WORD] : 0L);
         state[MAGICAL_SIGHT_SECONDS] = words.length > MAGICAL_SIGHT_SAVE_WORD
                 ? (float)Double.longBitsToDouble(words[MAGICAL_SIGHT_SAVE_WORD]) : 0f;
         state[BARKSKIN_LEVEL] = words.length > BARKSKIN_SAVE_WORD ? (int)(words[BARKSKIN_SAVE_WORD] >>> 32) : 0;

@@ -495,7 +495,7 @@ impl EnemyBrain {
 
     /// Shattered Pixel Dungeon's NormalIntRange is the average of two uniform
     /// floats, scaled into an inclusive integer interval.
-    fn normal_int_range(&mut self, minimum: u16, maximum: u16) -> u16 {
+    pub(crate) fn normal_int_range(&mut self, minimum: u16, maximum: u16) -> u16 {
         let span = u32::from(maximum - minimum) + 1;
         let average = (self.random_unit() + self.random_unit()) * 0.5;
         let offset = ((average * span as f32) as u32).min(span - 1);

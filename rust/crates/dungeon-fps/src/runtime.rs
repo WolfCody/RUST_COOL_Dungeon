@@ -593,6 +593,7 @@ pub struct FpsRuntime {
     magical_sight_remaining: f64,
     barkskin: crate::barkskin::Barkskin,
     barkskin_roll_state: u64,
+    arcane_armor: crate::arcane_armor::ArcaneArmor,
     potion_timers: [f64; PotionTimer::COUNT],
     wand_recharge: ChargePulseClock,
     artifact_recharge: ChargePulseClock,
@@ -649,6 +650,7 @@ impl FpsRuntime {
             magical_sight_remaining: self.magical_sight_remaining,
             barkskin: self.barkskin,
             barkskin_roll_state: self.barkskin_roll_state,
+            arcane_armor: self.arcane_armor,
             potion_timers: self.potion_timers,
             wand_recharge: self.wand_recharge,
             artifact_recharge: self.artifact_recharge,
@@ -718,6 +720,7 @@ impl FpsRuntime {
             barkskin: crate::barkskin::Barkskin::default(),
             barkskin_roll_state: (u64::from(player.position().x.to_bits()) << 32)
                 | u64::from(player.position().y.to_bits()),
+            arcane_armor: crate::arcane_armor::ArcaneArmor::default(),
             potion_timers: [0.0; PotionTimer::COUNT],
             wand_recharge: ChargePulseClock::default(),
             artifact_recharge: ChargePulseClock::default(),
@@ -792,6 +795,24 @@ impl FpsRuntime {
 
     pub const MAGICAL_SIGHT_RADIUS: usize = 12;
     const MAGICAL_SIGHT_DURATION: f64 = 50.0;
+
+    pub fn arcane_armor(&self) -> (u8, f32) {
+        (self.arcane_armor.level, self.arcane_armor.remaining())
+    }
+
+    // Apply campaign-level scaling only after Java validates the actual stack.
+    pub fn confirm_arcane_armor(&mut self, token: u64, level: u8) -> bool {
+        if !(1..=30).contains(&level)
+            || !self.player_health.vitals().is_alive()
+            || !self
+                .exotic_drink_receipt()
+                .is_some_and(|r| r.token == token && r.kind == ExoticDrinkKind::ArcaneArmor)
+        {
+            return false;
+        }
+        self.arcane_armor.refresh(level);
+        self.acknowledge_scroll_receipt(token)
+    }
 
     pub fn magical_sight_remaining(&self) -> f32 {
         self.magical_sight_remaining as f32
@@ -966,6 +987,7 @@ impl FpsRuntime {
             self.cleansing_remaining = 0.0;
             self.magical_sight_remaining = 0.0;
             self.barkskin = crate::barkskin::Barkskin::default();
+            self.arcane_armor = Default::default();
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
             self.aquatic_budget = 0;
@@ -1331,7 +1353,8 @@ impl FpsRuntime {
                         // The campaign owns saved equipment, buffs and progression.
                         ExoticDrinkKind::Mastery
                         | ExoticDrinkKind::FeatherFall
-                        | ExoticDrinkKind::Might => {}
+                        | ExoticDrinkKind::Might
+                        | ExoticDrinkKind::ArcaneArmor => {}
                         ExoticDrinkKind::Cleansing => self.cleanse_player(),
                         ExoticDrinkKind::EarthenArmor => self.barkskin.drink(pending.hero_level),
                         ExoticDrinkKind::MagicalSight => {
@@ -1980,9 +2003,16 @@ impl FpsRuntime {
                 damage: (base * profile.self_damage).round() as u16,
                 kind: FpsDamageKind::PlayerPulse,
             };
+            let reductions = [self.arcane_armor.backlash_reduction(profile.armor_seed)];
             let result = self
                 .player_health
-                .apply_damage_event(event, DamageModifiers::neutral())
+                .apply_damage_event(
+                    event,
+                    DamageModifiers {
+                        post_champion_reductions: &reductions,
+                        ..DamageModifiers::neutral()
+                    },
+                )
                 .map_err(FpsRuntimeError::Damage)?;
             damage.push(FpsDamageFeedback::from_resolution(event, result));
         }
@@ -2151,7 +2181,8 @@ impl FpsRuntime {
     const PRISM_EFFECT_SNAPSHOT_WORDS: usize = Self::ARTIFACT_EFFECT_SNAPSHOT_WORDS + 1;
     const CLEANSING_EFFECT_SNAPSHOT_WORDS: usize = Self::PRISM_EFFECT_SNAPSHOT_WORDS + 1;
     const MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS: usize = Self::CLEANSING_EFFECT_SNAPSHOT_WORDS + 1;
-    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS + 1;
+    const BARKSKIN_EFFECT_SNAPSHOT_WORDS: usize = Self::MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS + 1;
+    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::BARKSKIN_EFFECT_SNAPSHOT_WORDS + 1;
 
     pub fn player_effect_snapshot(&self) -> [u64; Self::PLAYER_EFFECT_SNAPSHOT_WORDS] {
         let mut words = [0; Self::PLAYER_EFFECT_SNAPSHOT_WORDS];
@@ -2173,6 +2204,7 @@ impl FpsRuntime {
         words[Self::PRISM_EFFECT_SNAPSHOT_WORDS] = self.cleansing_remaining.to_bits();
         words[Self::CLEANSING_EFFECT_SNAPSHOT_WORDS] = self.magical_sight_remaining.to_bits();
         words[Self::MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS] = self.barkskin.snapshot();
+        words[Self::BARKSKIN_EFFECT_SNAPSHOT_WORDS] = self.arcane_armor.snapshot();
         words
     }
 
@@ -2189,6 +2221,7 @@ impl FpsRuntime {
             || len == Self::PRISM_EFFECT_SNAPSHOT_WORDS
             || len == Self::CLEANSING_EFFECT_SNAPSHOT_WORDS
             || len == Self::MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS
+            || len == Self::BARKSKIN_EFFECT_SNAPSHOT_WORDS
             || len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS
     }
 
@@ -2283,11 +2316,17 @@ impl FpsRuntime {
         } else {
             0.0
         };
-        let barkskin = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+        let barkskin = if len >= Self::BARKSKIN_EFFECT_SNAPSHOT_WORDS {
             crate::barkskin::Barkskin::restore(words[Self::MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS])
                 .ok_or(StatusError::InvalidSnapshot)?
         } else {
             crate::barkskin::Barkskin::default()
+        };
+        let arcane_armor = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+            crate::arcane_armor::ArcaneArmor::restore(words[Self::BARKSKIN_EFFECT_SNAPSHOT_WORDS])
+                .ok_or(StatusError::InvalidSnapshot)?
+        } else {
+            Default::default()
         };
         let status = words[..status_len]
             .try_into()
@@ -2309,6 +2348,7 @@ impl FpsRuntime {
             self.cleansing_remaining = cleansing;
             self.magical_sight_remaining = magical_sight;
             self.barkskin = barkskin;
+            self.arcane_armor = arcane_armor;
         }
         Ok(())
     }
@@ -2583,6 +2623,7 @@ impl FpsRuntime {
         self.magical_sight_remaining =
             (self.magical_sight_remaining - f64::from(input.delta_seconds)).max(0.0);
         self.barkskin.advance(input.delta_seconds);
+        self.arcane_armor.advance(input.delta_seconds);
         self.wand_recharge.advance(input.delta_seconds);
         self.artifact_recharge.advance(input.delta_seconds);
         self.scanner_remaining = (self.scanner_remaining - f64::from(input.delta_seconds)).max(0.0);
@@ -2615,6 +2656,7 @@ impl FpsRuntime {
             self.cleansing_remaining = 0.0;
             self.magical_sight_remaining = 0.0;
             self.barkskin = crate::barkskin::Barkskin::default();
+            self.arcane_armor = Default::default();
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
             self.aquatic_budget = 0;
@@ -3330,15 +3372,30 @@ impl FpsRuntime {
                 self.apply_hostile_hit(event, damage)?;
                 continue;
             }
+            let arcane_reduction =
+                if attack.style == EnemyAttackStyle::MagicBolt && self.arcane_armor.level > 0 {
+                    self.enemies
+                        .iter_mut()
+                        .find(|enemy| enemy.brain.id() == attack.enemy_id)
+                        .map_or(0, |enemy| {
+                            i32::from(
+                                enemy
+                                    .brain
+                                    .normal_int_range(0, u16::from(self.arcane_armor.level)),
+                            )
+                        })
+                } else {
+                    0
+                };
             let vulnerable_multiplier = [1.33_f32];
             let post_armor_multipliers: &[f32] = if self.player_status_effects.is_vulnerable() {
                 &vulnerable_multiplier
             } else {
                 &[]
             };
-            let reduction = [self.physical_armor_reduction(event)];
+            let armor_reductions = [self.physical_armor_reduction(event), arcane_reduction];
             let modifiers = DamageModifiers {
-                post_champion_reductions: &reduction,
+                post_champion_reductions: &armor_reductions,
                 post_armor_multipliers,
                 ..DamageModifiers::neutral()
             };
@@ -3383,6 +3440,7 @@ impl FpsRuntime {
             self.cleansing_remaining = 0.0;
             self.magical_sight_remaining = 0.0;
             self.barkskin = crate::barkskin::Barkskin::default();
+            self.arcane_armor = Default::default();
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
             self.aquatic_budget = 0;
@@ -6048,6 +6106,95 @@ mod tests {
         assert!(frame.weapon.shot.is_some());
         assert_eq!(game.enemies()[0].brain.mode(), EnemyMode::Investigating);
         assert!(frame.damage.is_empty());
+    }
+
+    #[test]
+    fn arcane_armor_typed_receipt_mitigates_magic_not_physical_attacks() {
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let visible = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            magic_bolt_path_clear: true,
+            noise: None,
+        }];
+        let mut armored = runtime(Vec2::new(12.5, 14.5));
+        let token = armored
+            .start_exotic_drink(ExoticDrinkKind::ArcaneArmor, 6, 2)
+            .unwrap();
+        for _ in 0..59 {
+            armored
+                .step(input(STEP, false, &[], None), collision)
+                .unwrap();
+            assert!(!armored.confirm_arcane_armor(token, 30));
+        }
+        armored
+            .step(input(STEP, false, &[], None), collision)
+            .unwrap();
+        let mut baseline = armored.clone();
+        assert!(armored.confirm_arcane_armor(token, 30));
+        assert!(!armored.confirm_arcane_armor(token, 30));
+        assert_eq!(armored.arcane_armor(), (20, 79.0));
+
+        let damage = |mut game: FpsRuntime, style| {
+            game.enemies[0].brain = EnemyBrain::new(
+                7,
+                Vec2::new(
+                    10.0,
+                    if style == EnemyAttackStyle::Melee {
+                        9.5
+                    } else {
+                        6.0
+                    },
+                ),
+                EnemyConfig {
+                    sight_range: 8.0,
+                    attack_range: 7.0,
+                    attack_windup_seconds: 0.01,
+                    attack_style: style,
+                    attack_damage: 25,
+                    attack_skill: 11,
+                    ..EnemyConfig::default()
+                },
+            )
+            .unwrap();
+            game.player
+                .sync_campaign_position(Vec2::new(10., 10.))
+                .unwrap();
+            let _ = game.acknowledge_scroll_receipt(token);
+            let mut frame = input(0.01, false, &visible, None);
+            frame.player_defense_skill = 0;
+            let before = game.player_health.vitals().hp();
+            for _ in 0..5 {
+                game.step(frame, collision).unwrap();
+            }
+            before - game.player_health.vitals().hp()
+        };
+        assert!(
+            damage(armored.clone(), EnemyAttackStyle::MagicBolt)
+                < damage(baseline.clone(), EnemyAttackStyle::MagicBolt)
+        );
+        assert_eq!(
+            damage(armored.clone(), EnemyAttackStyle::Melee),
+            damage(baseline.clone(), EnemyAttackStyle::Melee)
+        );
+
+        assert!(baseline.acknowledge_scroll_receipt(token));
+        let cast_backlash = |mut game: FpsRuntime| {
+            for _ in 0..90 {
+                game.step(input(STEP, false, &[], None), collision).unwrap();
+            }
+            let required = game.enemies().len() * 2 + 1;
+            let mut resistance = vec![0.0; required];
+            resistance[0] = 0.5;
+            game.start_psionic_scroll(15, 1, 731, &resistance).unwrap();
+            let before = game.player_health.vitals().hp();
+            for _ in 0..60 {
+                game.step(input(STEP, false, &[], None), collision).unwrap();
+            }
+            before - game.player_health.vitals().hp()
+        };
+        assert!(cast_backlash(armored) < cast_backlash(baseline));
     }
 
     #[test]

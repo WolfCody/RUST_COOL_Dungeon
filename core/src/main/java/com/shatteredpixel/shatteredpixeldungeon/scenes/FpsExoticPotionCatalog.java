@@ -2,6 +2,7 @@ package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.Elixir;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfArcaneArmor;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfAquaticRejuvenation;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfFeatherFall;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfMight;
@@ -27,6 +28,7 @@ final class FpsExoticPotionCatalog {
     static final int CLEANSING = 7;
     static final int MAGICAL_SIGHT = 8;
     static final int EARTHEN_ARMOR = 9;
+    static final int ARCANE_ARMOR = 10;
 
     private FpsExoticPotionCatalog() {}
 
@@ -44,7 +46,9 @@ final class FpsExoticPotionCatalog {
         if (item.getClass() == ElixirOfHoneyedHealing.class) return HONEYED_HEALING;
         if (item.getClass() == PotionOfCleansing.class) return CLEANSING;
         if (item.getClass() == PotionOfMagicalSight.class) return MAGICAL_SIGHT;
-        return item.getClass() == PotionOfEarthenArmor.class ? EARTHEN_ARMOR : 0;
+        if (item.getClass() == PotionOfEarthenArmor.class) return EARTHEN_ARMOR;
+        if (item.getClass() == ElixirOfArcaneArmor.class) return ARCANE_ARMOR;
+        return 0;
     }
 
     static boolean acceptsMastery(Item target) {
@@ -61,6 +65,7 @@ final class FpsExoticPotionCatalog {
     }
 
     static int visualLabel(Item item) {
+        if (code(item) == ARCANE_ARMOR) return 6;
         if (code(item) == AQUATIC_REJUVENATION) return 4;
         if (code(item) == FEATHER_FALL) return 8;
         if (code(item) == MIGHT) return 0;

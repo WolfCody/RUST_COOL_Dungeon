@@ -84,6 +84,14 @@ These checks do not replace Android playtesting.
   for 30 pulses, not to wands or firearms. Pending pulses are saved; a mode
   switch carries the remaining whole pulses through the original buff.
 - **Crafted drink:** Aquatic Rejuvenation stores 150% of max HP as a finite reserve. The reserve heals only while injured and grounded on campaign water. NO_HEALING gives the same pharmacophobia response as ordinary Healing.
+- **Crafted drink:** Arcane Armor grants `5 + hero level / 2` (integer)
+  anti-magic armor with the original 79-second first decay and 80-second
+  subsequent intervals. Only actual native enemy magic bolts and Psionic
+  Blast backlash get this reduction; melee, physical projectiles, poison,
+  and burning do not. Campaign-owned damage uses the original source
+  whitelist through the mirrored buff, and the remaining phase survives
+  save/load and 2D handoff. Other glyph reductions and boss AI parity are
+  not supplied by this elixir.
 - **Crafted drink:** Might adds one permanent Strength and the original saved
   maximum-health boost, which decays over the next five level-ups. Current
   and maximum HP synchronize with Rust at the typed drink marker.
@@ -116,7 +124,7 @@ These checks do not replace Android playtesting.
 | 7 exotic potions | Corrosive Gas, Divine Inspiration, Dragon's Breath, Shielding, Shrouding Fog, Snap Freeze, Storm Clouds |
 | 6 exotic scrolls | Anti-Magic, Challenge, Dread, Enchantment, Metamorphosis, Siren's Song |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
-| 4 elixirs | Arcane Armor, Dragon's Blood, Icy Touch, Toxic Essence |
+| 3 elixirs | Dragon's Blood, Icy Touch, Toxic Essence |
 
 For each exotic effect, extend
 the disjoint direct catalog and check ordinary appearance, identification
