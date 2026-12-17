@@ -1,5 +1,7 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
+import com.badlogic.gdx.audio.Sound;
+import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.shatteredpixel.shatteredpixeldungeon.items.Dewdrop;
@@ -13,6 +15,12 @@ import com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfHealing;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
+
+import com.watabou.noosa.audio.Sample;
+
+import java.lang.reflect.Proxy;
+import java.util.HashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class FpsProximityTest {
     private static void check(boolean condition, String message) {
@@ -38,18 +46,42 @@ public final class FpsProximityTest {
         var sync = RustFpsScene.class.getDeclaredMethod("syncCampaignChangesToRust", float.class, float.class);
         sync.setAccessible(true);
 
+        var reveal = RustFpsScene.class.getDeclaredMethod("revealNearbySecretDoor", int.class);
+        reveal.setAccessible(true);
+        AtomicInteger discoverySounds = new AtomicInteger();
+        var samplesField = Sample.class.getDeclaredField("ids");
+        samplesField.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        var samples = (HashMap<Object, Sound>) samplesField.get(Sample.INSTANCE);
+        Sound mockSound = (Sound) Proxy.newProxyInstance(Sound.class.getClassLoader(),
+                new Class<?>[]{Sound.class}, (self, method, params) -> {
+                    if (method.getName().equals("play")) return (long) discoverySounds.incrementAndGet();
+                    return null;
+                });
+        Sound previous = samples.put(Assets.Sounds.SECRET, mockSound);
+        boolean wasEnabled = Sample.INSTANCE.isEnabled();
+        Sample.INSTANCE.enable(true);
+
         try (RustFpsBridge bridge = new RustFpsBridge(snapshot)) {
             bridgeField.set(scene, bridge);
             float x = own % width, y = own / width + 0.5f;
             sync.invoke(scene, x + 0.5f, y);
-            check(bridge.state()[RustFpsBridge.NEARBY_SECRET_DOOR] < 0, "revealed at a distance");
+            int farDoor = (int) bridge.state()[RustFpsBridge.NEARBY_SECRET_DOOR];
+            check(farDoor < 0 && !(boolean) reveal.invoke(scene, farDoor), "revealed at a distance");
+            check(discoverySounds.get() == 0, "played a discovery cue without a reveal");
             sync.invoke(scene, x + 0.7f, y);
             int door = (int) bridge.state()[RustFpsBridge.NEARBY_SECRET_DOOR];
-            check(door == own + 1 && snapshot.revealDoorForFps(door), "did not reveal adjacent secret door");
+            check(door == own + 1 && (boolean) reveal.invoke(scene, door), "did not reveal adjacent secret door");
             check(level.map[door] == Terrain.DOOR && !level.secret[door], "door must become ordinary and stay closed");
-            check(!snapshot.revealDoorForFps(door), "door revealed twice");
+            check(discoverySounds.get() == 1, "successful reveal must play the existing secret cue");
+            check(!(boolean) reveal.invoke(scene, door), "door revealed twice");
+            check(discoverySounds.get() == 1, "stale reveal replayed the secret cue");
             sync.invoke(scene, x + 0.7f, y);
-            check(bridge.state()[RustFpsBridge.NEARBY_SECRET_DOOR] < 0, "stale reveal after snapshot sync");
+            int syncedDoor = (int) bridge.state()[RustFpsBridge.NEARBY_SECRET_DOOR];
+            check(syncedDoor < 0 && !(boolean) reveal.invoke(scene, syncedDoor), "stale reveal after snapshot sync");
+            snapshotField.set(scene, FpsLevelSnapshot.captureCurrentFloor());
+            check(!(boolean) reveal.invoke(scene, door) && discoverySounds.get() == 1,
+                    "recreated campaign snapshot replayed a discovery cue");
 
             Heap heap = new Heap();
             heap.pos = own;
@@ -110,7 +142,11 @@ public final class FpsProximityTest {
             check(pickup.collectUnderfoot(hero, cell) == remaining && hero.HP > injured
                             && flask.isFull() && heap.peek() == potion && heap.size() == 1,
                     "available dew did not heal through the real campaign callback");
+        } finally {
+            if (previous == null) samples.remove(Assets.Sounds.SECRET);
+            else samples.put(Assets.Sounds.SECRET, previous);
+            Sample.INSTANCE.enable(wasEnabled);
         }
-        System.out.println("FPS: JNI door proximity/closed reveal and auto key journal, dew, and gold collection OK");
+        System.out.println("FPS: JNI door proximity/closed reveal, one-shot discovery audio and auto key journal, dew, and gold collection OK");
     }
 }
