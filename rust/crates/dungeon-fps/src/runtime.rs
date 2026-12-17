@@ -602,6 +602,13 @@ impl ChargePulseClock {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WaterskinUse {
+    Idle,
+    Waiting,
+    Contact,
+}
+
 #[derive(Debug, PartialEq)]
 pub struct FpsRuntime {
     player_corrosion: crate::corrosive::CorrosiveExposure,
@@ -621,6 +628,7 @@ pub struct FpsRuntime {
     challenge_receipt_used: bool,
     pending_drink: Option<PendingDrink>,
     drink_fx: Option<DrinkFx>,
+    waterskin: WaterskinUse,
     scroll_receipt: Option<ScrollReceipt>,
     exotic_drink_receipt: Option<ExoticDrinkReceipt>,
     exotic_stamina_remaining: f64,
@@ -686,6 +694,7 @@ impl FpsRuntime {
             challenge_receipt_used: self.challenge_receipt_used,
             pending_drink: self.pending_drink,
             drink_fx: self.drink_fx,
+            waterskin: self.waterskin,
             scroll_receipt: self.scroll_receipt,
             exotic_drink_receipt: self.exotic_drink_receipt,
             exotic_stamina_remaining: self.exotic_stamina_remaining,
@@ -762,6 +771,7 @@ impl FpsRuntime {
             challenge_receipt_used: false,
             pending_drink: None,
             drink_fx: None,
+            waterskin: WaterskinUse::Idle,
             scroll_receipt: None,
             exotic_drink_receipt: None,
             exotic_stamina_remaining: 0.0,
@@ -1530,6 +1540,38 @@ impl FpsRuntime {
         self.commit_drink(slot, reservation, no_healing, hero_level)
     }
 
+    /// The campaign owns the flask and the volume. Rust only signals the
+    /// one-shot point at which that exact flask may spend water.
+    pub fn start_waterskin(&mut self) -> bool {
+        if !self.player_health.vitals().is_alive()
+            || self.hands_busy()
+            || self.lullaby.drowsy_seconds() > 0.0
+            || self.has_consumable_receipt()
+            || self.weapon.is_reloading()
+            || self.blade_action_busy()
+        {
+            return false;
+        }
+        self.waterskin = WaterskinUse::Waiting;
+        self.drink_fx = Some(DrinkFx::new(crate::drink_fx::WATERSKIN_VISUAL));
+        true
+    }
+
+    pub const fn waterskin_status(&self) -> i32 {
+        match self.waterskin {
+            WaterskinUse::Idle => -1,
+            WaterskinUse::Waiting => 0,
+            WaterskinUse::Contact => 1,
+        }
+    }
+
+    pub fn finish_waterskin(&mut self) {
+        if self.waterskin == WaterskinUse::Waiting {
+            self.drink_fx = None;
+        }
+        self.waterskin = WaterskinUse::Idle;
+    }
+
     /// Reserve the potion without spending or revealing it until contact.
     pub fn start_drink(&mut self, no_healing: bool, hero_level: u16) -> Result<u64, UseError> {
         if !self.player_health.vitals().is_alive() {
@@ -1762,6 +1804,10 @@ impl FpsRuntime {
     }
 
     fn finish_drink(&mut self) {
+        if self.waterskin == WaterskinUse::Waiting {
+            self.waterskin = WaterskinUse::Contact;
+            return;
+        }
         let Some(pending) = self.pending_drink.take() else {
             return;
         };
@@ -2066,10 +2112,11 @@ impl FpsRuntime {
         self.scroll_receipt
     }
 
-    const fn has_consumable_receipt(&self) -> bool {
+    fn has_consumable_receipt(&self) -> bool {
         self.scroll_receipt.is_some()
             || self.exotic_drink_receipt.is_some()
             || self.exotic_scroll_receipt.is_some()
+            || self.waterskin == WaterskinUse::Contact
     }
 
     pub fn has_committed_consumable(&self, token: u64) -> bool {
@@ -2132,6 +2179,9 @@ impl FpsRuntime {
         self.pending_scroll = None;
         self.pending_exotic_scroll = None;
         self.pending_drink = None;
+        if self.waterskin == WaterskinUse::Waiting {
+            self.waterskin = WaterskinUse::Idle;
+        }
         self.drink_fx = None;
         self.rune_fx = None;
     }
@@ -3177,7 +3227,8 @@ impl FpsRuntime {
         if asleep
             && (self.pending_scroll.is_some()
                 || self.pending_exotic_scroll.is_some()
-                || self.pending_drink.is_some())
+                || self.pending_drink.is_some()
+                || self.waterskin == WaterskinUse::Waiting)
         {
             self.cancel_uncommitted_cast();
         }
@@ -5939,6 +5990,41 @@ mod tests {
         assert!(game.drink_fx().is_none());
         assert!(game.scroll_receipt().is_none());
         assert_eq!(game.tactical_slot().selected().unwrap().count, 1);
+    }
+
+    #[test]
+    fn waterskin_publishes_one_durable_contact_and_cancels_before_sip() {
+        let mut game = runtime(Vec2::new(18.0, 18.0));
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        assert!(game.start_waterskin());
+        assert!(!game.start_waterskin());
+        assert_eq!(game.waterskin_status(), 0);
+        for _ in 0..59 {
+            let frame = game.step(input(STEP, true, &[], None), collision).unwrap();
+            assert!(frame.weapon.shot.is_none());
+        }
+        assert_eq!(game.waterskin_status(), 0);
+        game.finish_waterskin();
+        assert_eq!(game.waterskin_status(), -1);
+        assert!(game.drink_fx().is_none());
+        assert!(game.start_waterskin());
+        for _ in 0..60 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+        }
+        assert_eq!(game.waterskin_status(), 1);
+        assert_eq!(game.drink_fx().unwrap().shatter_progress(), None);
+        for _ in 0..60 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+        }
+        assert!(game.drink_fx().is_none());
+        assert_eq!(game.waterskin_status(), 1);
+        assert!(!game.start_waterskin());
+        game.finish_waterskin();
+        assert_eq!(game.waterskin_status(), -1);
+        assert!(game.start_waterskin());
+        game.cancel_uncommitted_cast();
+        assert_eq!(game.waterskin_status(), -1);
     }
 
     #[test]

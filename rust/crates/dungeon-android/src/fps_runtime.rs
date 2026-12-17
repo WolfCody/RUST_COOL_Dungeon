@@ -6745,6 +6745,41 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         | jlong::from(receipt.identity.code + 1)
 }
 
+/// One command at start, then poll only while a campaign waterskin is reserved.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeWaterskin(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    command: jint,
+) -> jint {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return -1;
+    };
+    match command {
+        0 => session.runtime.waterskin_status(),
+        1 if session.live
+            && !session.throw_busy()
+            && session.ride.is_none()
+            && session.surface_vehicle.is_none()
+            && !session.runtime.player_controller().falling_into_chasm() =>
+        {
+            if session.runtime.start_waterskin() {
+                1
+            } else {
+                -1
+            }
+        }
+        2 => {
+            session.runtime.finish_waterskin();
+            0
+        }
+        _ => -1,
+    }
+}
+
 /// Cold-path bridge: import exact saved appearance data and reserve/use in Rust.
 #[allow(unsafe_code, clippy::too_many_arguments)]
 #[no_mangle]

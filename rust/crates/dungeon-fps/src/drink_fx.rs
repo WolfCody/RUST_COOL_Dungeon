@@ -4,6 +4,9 @@ const CONTACT: f64 = 0.50;
 const RETURN: f64 = 0.65;
 const END: f64 = 1.0;
 
+/// Dedicated visual selector after the ordinary potion palette.
+pub const WATERSKIN_VISUAL: u8 = 12;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrinkFx {
     appearance: u8,
