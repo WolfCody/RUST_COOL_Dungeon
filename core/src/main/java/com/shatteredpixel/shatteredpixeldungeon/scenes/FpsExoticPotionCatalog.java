@@ -12,6 +12,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.weapon.Weapon;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.SpiritBow;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.ExoticPotion;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfStamina;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfShielding;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfMastery;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfCleansing;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfMagicalSight;
@@ -31,6 +32,7 @@ final class FpsExoticPotionCatalog {
     static final int EARTHEN_ARMOR = 9;
     static final int ARCANE_ARMOR = 10;
     static final int DIVINE_INSPIRATION = 11;
+    static final int SHIELDING = 12;
 
     private FpsExoticPotionCatalog() {}
 
@@ -51,6 +53,7 @@ final class FpsExoticPotionCatalog {
         if (item.getClass() == PotionOfEarthenArmor.class) return EARTHEN_ARMOR;
         if (item.getClass() == ElixirOfArcaneArmor.class) return ARCANE_ARMOR;
         if (item.getClass() == PotionOfDivineInspiration.class) return DIVINE_INSPIRATION;
+        if (item.getClass() == PotionOfShielding.class) return SHIELDING;
         return 0;
     }
 

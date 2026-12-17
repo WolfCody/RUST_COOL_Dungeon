@@ -6,7 +6,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.Potion;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfHaste;
-import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfShielding;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfStormClouds;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfStamina;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
@@ -61,7 +61,7 @@ public final class FpsExoticStaminaTest {
             field(RustFpsScene.class, "bridge").set(fps, bridge);
             Potion exotic = new PotionOfStamina();
             Potion ordinary = new PotionOfHaste();
-            Potion unsupported = new PotionOfShielding();
+            Potion unsupported = new PotionOfStormClouds();
             check(exotic.collect(Dungeon.hero.belongings.backpack), "exotic collect");
             check(ordinary.collect(Dungeon.hero.belongings.backpack), "regular collect");
             check(unsupported.collect(Dungeon.hero.belongings.backpack), "unsupported collect");

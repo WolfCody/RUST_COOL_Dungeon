@@ -359,6 +359,7 @@ const CLEANSING_OUTPUT_FLOATS: usize = PRISM_OUTPUT_FLOATS + 1;
 const MAGICAL_SIGHT_OUTPUT_FLOATS: usize = CLEANSING_OUTPUT_FLOATS + 1;
 const BARKSKIN_OUTPUT_FLOATS: usize = MAGICAL_SIGHT_OUTPUT_FLOATS + 1;
 const ARCANE_ARMOR_OUTPUT_FLOATS: usize = BARKSKIN_OUTPUT_FLOATS + 2;
+const BARRIER_OUTPUT_FLOATS: usize = ARCANE_ARMOR_OUTPUT_FLOATS + 2;
 
 fn nearby_secret_door(tiles: &[i32], width: usize, height: usize, pos: Vec2) -> Option<usize> {
     const SECRET_DOOR: i32 = 16; // Legacy campaign Terrain.SECRET_DOOR.
@@ -422,13 +423,12 @@ fn valid_output_len(len: usize) -> bool {
         || len == MAGICAL_SIGHT_OUTPUT_FLOATS
         || len == BARKSKIN_OUTPUT_FLOATS
         || len == ARCANE_ARMOR_OUTPUT_FLOATS
+        || len == BARRIER_OUTPUT_FLOATS
 }
 
-fn effect_hud_tail(
-    session: &AndroidFpsSession,
-) -> [f32; ARCANE_ARMOR_OUTPUT_FLOATS - OUTPUT_FLOATS] {
+fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; BARRIER_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    let mut tail = [0.0; ARCANE_ARMOR_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    let mut tail = [0.0; BARRIER_OUTPUT_FLOATS - OUTPUT_FLOATS];
     tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
         session
             .runtime
@@ -538,6 +538,8 @@ fn effect_hud_tail(
     let (level, remaining) = session.runtime.arcane_armor();
     tail[BARKSKIN_OUTPUT_FLOATS - OUTPUT_FLOATS] = f32::from(level);
     tail[BARKSKIN_OUTPUT_FLOATS + 1 - OUTPUT_FLOATS] = remaining;
+    tail[ARCANE_ARMOR_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.barrier() as f32;
+    tail[ARCANE_ARMOR_OUTPUT_FLOATS + 1 - OUTPUT_FLOATS] = session.runtime.barrier_loss();
     tail
 }
 
@@ -6824,6 +6826,47 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     };
     u8::from(session.live && session.runtime.confirm_arcane_armor(token, level))
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeConfirmShielding(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    token: jlong,
+    no_healing: jboolean,
+    level: jint,
+) -> jboolean {
+    let (Ok(token), Ok(level)) = (u64::try_from(token), u16::try_from(level)) else {
+        return 0;
+    };
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    u8::from(
+        session.live
+            && session
+                .runtime
+                .confirm_shielding(token, no_healing != 0, level),
+    )
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeReconcileBarrier(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    points: jint,
+    partial_loss: jfloat,
+) -> jboolean {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    u8::from(session.live && session.runtime.reconcile_barrier(points, partial_loss))
 }
 
 #[allow(unsafe_code)]

@@ -48,6 +48,19 @@ public class Barrier extends ShieldBuff {
 		if (shielding() == shield) partialLostShield = 0;
 	}
 
+    public float fpsPartialLoss() {
+        return partialLostShield;
+    }
+
+    public void syncFromFps(int points, float loss) {
+        if (shielding() != points) applyRustShielding(points);
+        partialLostShield = loss;
+    }
+
+    public void resumeCampaignDecay(float remaining) {
+        setFpsCooldown(remaining);
+    }
+
 	@Override
 	public boolean act() {
 

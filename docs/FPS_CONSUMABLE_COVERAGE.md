@@ -114,6 +114,11 @@ These checks do not replace Android playtesting.
   magic, poison and burning are not reduced. Its strength and time to the next
   decay survive saves and a return to 2D. Other campaign Barkskin sources
   retain their existing slots.
+- **Drink:** Shielding creates a non-stacking Barrier worth 60% of maximum
+  HP plus 10 at the confirmed use marker; under NO_HEALING it uses the
+  original pharmacophobia outcome instead. Native hits and original trap
+  damage share the pool. It decays on the fixed-step clock and persists
+  across floor changes and saves. Throwing it is not supported.
 - **Read:** Psionic Blast damages visible hostiles using their native current
   and maximum HP, adjusted by the original campaign resistances. Its own
   backlash decreases as more targets are hit, and applies weakness and
@@ -126,7 +131,7 @@ These checks do not replace Android playtesting.
 
 | Family | Items |
 | --- | --- |
-| 6 exotic potions | Corrosive Gas, Dragon's Breath, Shielding, Shrouding Fog, Snap Freeze, Storm Clouds |
+| 5 exotic potions | Corrosive Gas, Dragon's Breath, Shrouding Fog, Snap Freeze, Storm Clouds |
 | 6 exotic scrolls | Anti-Magic, Challenge, Dread, Enchantment, Metamorphosis, Siren's Song |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
 | 3 elixirs | Dragon's Blood, Icy Touch, Toxic Essence |

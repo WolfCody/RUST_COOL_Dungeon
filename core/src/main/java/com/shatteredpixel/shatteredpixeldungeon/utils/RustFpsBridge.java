@@ -155,7 +155,9 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int BARKSKIN_LEVEL = MAGICAL_SIGHT_SECONDS + 1;
     public static final int ARCANE_ARMOR_LEVEL = BARKSKIN_LEVEL + 1;
     public static final int ARCANE_ARMOR_DECAY = ARCANE_ARMOR_LEVEL + 1;
-    public static final int STATE_FLOATS = ARCANE_ARMOR_DECAY + 1;
+    public static final int BARRIER_POINTS = ARCANE_ARMOR_DECAY + 1;
+    public static final int BARRIER_PARTIAL_LOSS = BARRIER_POINTS + 1;
+    public static final int STATE_FLOATS = BARRIER_PARTIAL_LOSS + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -610,7 +612,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int MAGICAL_SIGHT_SAVE_WORD = CLEANSING_SAVE_WORD + 1;
     public static final int BARKSKIN_SAVE_WORD = MAGICAL_SIGHT_SAVE_WORD + 1;
     public static final int ARCANE_ARMOR_SAVE_WORD = BARKSKIN_SAVE_WORD + 1;
-    public static final int REALTIME_STATUS_WORDS = ARCANE_ARMOR_SAVE_WORD + 1;
+    public static final int BARRIER_SAVE_WORD = ARCANE_ARMOR_SAVE_WORD + 1;
+    public static final int REALTIME_STATUS_WORDS = BARRIER_SAVE_WORD + 2;
 
     public long[] realtimeStatus() {
         requireOpen();
@@ -633,6 +636,30 @@ public final class RustFpsBridge implements AutoCloseable {
 
     private static native boolean nativeConfirmArcaneArmor(long handle, long token, int level);
 
+    public boolean confirmShielding(long token, boolean noHealing, int level) {
+        if (handle == 0 || !nativeConfirmShielding(handle, token, noHealing, level)) return false;
+        long[] words = realtimeStatus();
+        if (words != null) updateBarrierReadout(words);
+        return true;
+    }
+
+    private static native boolean nativeConfirmShielding(long handle, long token, boolean noHealing, int level);
+
+    public boolean reconcileBarrier(int points, float loss) {
+        if (handle == 0 || !nativeReconcileBarrier(handle, points, loss)) return false;
+        state[BARRIER_POINTS] = points;
+        state[BARRIER_PARTIAL_LOSS] = points > 0 ? loss : 0f;
+        return true;
+    }
+
+    private static native boolean nativeReconcileBarrier(long handle, int points, float loss);
+
+    private void updateBarrierReadout(long[] words) {
+        boolean present = words.length >= BARRIER_SAVE_WORD + 2;
+        state[BARRIER_POINTS] = present ? words[BARRIER_SAVE_WORD] : 0;
+        state[BARRIER_PARTIAL_LOSS] = present ? Float.intBitsToFloat((int)words[BARRIER_SAVE_WORD + 1]) : 0f;
+    }
+
     private void updateArcaneArmorReadout(long word) {
         state[ARCANE_ARMOR_LEVEL] = word >>> 32;
         state[ARCANE_ARMOR_DECAY] = Float.intBitsToFloat((int) word);
@@ -646,6 +673,7 @@ public final class RustFpsBridge implements AutoCloseable {
         updateArcaneArmorReadout(words.length > ARCANE_ARMOR_SAVE_WORD ? words[ARCANE_ARMOR_SAVE_WORD] : 0L);
         state[MAGICAL_SIGHT_SECONDS] = words.length > MAGICAL_SIGHT_SAVE_WORD
                 ? (float)Double.longBitsToDouble(words[MAGICAL_SIGHT_SAVE_WORD]) : 0f;
+        updateBarrierReadout(words);
         state[BARKSKIN_LEVEL] = words.length > BARKSKIN_SAVE_WORD ? (int)(words[BARKSKIN_SAVE_WORD] >>> 32) : 0;
         return true;
     }
