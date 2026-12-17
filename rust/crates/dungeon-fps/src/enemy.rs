@@ -937,6 +937,15 @@ impl EnemyBrain {
         Ok(self.frame(attack_windup_started, attack))
     }
 
+    pub(crate) fn cancel_target_for_faction_change(&mut self) {
+        if self.mode != EnemyMode::Dead {
+            self.last_known_target = None;
+            self.memory_remaining = 0.0;
+            self.velocity = Vec2::default();
+            self.cancel_windup(false);
+        }
+    }
+
     pub(crate) fn beckon(&mut self, position: Vec2) {
         if self.mode != EnemyMode::Dead {
             self.remember(position);
