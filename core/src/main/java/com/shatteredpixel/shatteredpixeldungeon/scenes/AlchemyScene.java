@@ -29,8 +29,6 @@ import com.shatteredpixel.shatteredpixeldungeon.SPDAction;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.Statistics;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Belongings;
-import com.shatteredpixel.shatteredpixeldungeon.effects.Speck;
-import com.shatteredpixel.shatteredpixeldungeon.effects.particles.SparkParticle;
 import com.shatteredpixel.shatteredpixeldungeon.items.EnergyCrystal;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.LiquidMetal;
@@ -64,7 +62,6 @@ import com.shatteredpixel.shatteredpixeldungeon.windows.WndInfoItem;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndJournal;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndKeyBindings;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndMessage;
-import com.watabou.gltextures.TextureCache;
 import com.watabou.input.ControllerHandler;
 import com.watabou.input.GameAction;
 import com.watabou.input.KeyBindings;
@@ -72,9 +69,8 @@ import com.watabou.noosa.Camera;
 import com.watabou.noosa.Game;
 import com.watabou.noosa.Image;
 import com.watabou.noosa.NinePatch;
-import com.watabou.noosa.SkinnedBlock;
+import com.watabou.noosa.ColorBlock;
 import com.watabou.noosa.audio.Sample;
-import com.watabou.noosa.particles.Emitter;
 import com.watabou.noosa.ui.Component;
 import com.watabou.utils.RectF;
 
@@ -90,8 +86,10 @@ public class AlchemyScene extends PixelScene {
 	}
 
 	private void leaveAlchemy() {
+		// A lost or outdated session needs a fresh snapshot after destroy()
+		// returns unspent ingredients to the pack or drops them on the floor.
 		Game.switchScene(fpsPause != null && fpsPause.isCurrentFloor()
-				? RustFpsScene.class : GameScene.class);
+				? RustFpsScene.class : FpsRecoveryScene.class);
 	}
 
 	// Transfer only to a real replacement scene; exiting the app or
@@ -120,13 +118,6 @@ public class AlchemyScene extends PixelScene {
 	private static ArrayList<Item> lastIngredients = new ArrayList<>();
 	private static Recipe lastRecipe = null;
 
-	private Emitter smokeEmitter;
-	private Emitter bubbleEmitter;
-	private Emitter sparkEmitter;
-	
-	private Emitter lowerBubbles;
-	private SkinnedBlock water;
-
 	private Image energyIcon;
 	private RenderedTextBlock energyLeft;
 	private IconButton energyAdd;
@@ -150,16 +141,9 @@ public class AlchemyScene extends PixelScene {
 		int h = Camera.main.height;
 		RectF insets = getCommonInsets();
 
-		water = new SkinnedBlock(w, h, Dungeon.level.waterTex() );
-		water.autoAdjust = true;
-		add(water);
-		
-		Image im = new Image(TextureCache.createGradient(0x66000000, 0x88000000, 0xAA000000, 0xCC000000, 0xFF000000));
-		im.angle = 90;
-		im.x = w;
-		im.scale.x = h/5f;
-		im.scale.y = w;
-		add(im);
+		// The crafting UI overlays the parked FPS campaign. It needs no
+		// animated region textures or continuously running particle layers.
+		add(new ColorBlock(w, h, 0xFF101719));
 
 		w -= insets.left + insets.right;
 		h -= insets.top + insets.bottom;
@@ -173,12 +157,6 @@ public class AlchemyScene extends PixelScene {
 		btnExit.setPos( insets.left + w - btnExit.width(), insets.top );
 		add( btnExit );
 
-		bubbleEmitter = new Emitter();
-		add(bubbleEmitter);
-
-		lowerBubbles = new Emitter();
-		add(lowerBubbles);
-		
 		IconTitle title = new IconTitle(Icons.ALCHEMY.get(), Messages.get(this, "title") );
 		title.setSize(200, 0);
 		title.setPos(
@@ -410,29 +388,12 @@ public class AlchemyScene extends PixelScene {
 			add(outputs[i]);
 		}
 
-		smokeEmitter = new Emitter();
-		smokeEmitter.pos(outputs[0].left() + (BTN_SIZE-16)/2f, outputs[0].top() + (BTN_SIZE-16)/2f, 16, 16);
-		smokeEmitter.autoKill = false;
-		add(smokeEmitter);
-		
 		pos += 10;
 
 		if (Camera.main.height >= 280){
 			//last elements get centered even with a split alch guide UI, as long as there's enough height
 			centerW = (int)(insets.left) + w/2;
 		}
-
-		bubbleEmitter.pos(0,
-				0,
-				2*centerW,
-				Camera.main.height);
-		bubbleEmitter.autoKill = false;
-
-		lowerBubbles.pos(0,
-				pos,
-				2*centerW,
-				Math.max(0, h-pos));
-		lowerBubbles.pour(Speck.factory( Speck.BUBBLE ), 0.1f );
 
 		String energyText = Messages.get(AlchemyScene.class, "energy") + " " + Dungeon.energy;
 		if (toolkit != null){
@@ -489,10 +450,6 @@ public class AlchemyScene extends PixelScene {
 		align(energyAdd);
 		add(energyAdd);
 
-		sparkEmitter = new Emitter();
-		sparkEmitter.pos(energyLeft.left(), energyLeft.top(), energyLeft.width(), energyLeft.height());
-		sparkEmitter.autoKill = false;
-		add(sparkEmitter);
 
 		StyledButton btnGuide = new StyledButton( Chrome.Type.TOAST_TR, Messages.get(AlchemyScene.class, "guide")){
 			@Override
@@ -556,12 +513,6 @@ public class AlchemyScene extends PixelScene {
 		} catch (IOException e) {
 			ShatteredPixelDungeon.reportException(e);
 		}
-	}
-	
-	@Override
-	public void update() {
-		super.update();
-		water.offset( 0, -5 * Game.elapsed );
 	}
 	
 	@Override
@@ -766,8 +717,6 @@ public class AlchemyScene extends PixelScene {
 	}
 
 	public void craftItem( ArrayList<Item> ingredients, Item result ){
-		bubbleEmitter.start(Speck.factory( Speck.BUBBLE ), 0.01f, 100 );
-		smokeEmitter.burst(Speck.factory( Speck.WOOL ), 10 );
 		Sample.INSTANCE.play( Assets.Sounds.PUFF );
 
 		int resultQuantity = result.quantity();
@@ -904,8 +853,6 @@ public class AlchemyScene extends PixelScene {
 		energyAdd.setPos(energyLeft.right(), energyAdd.top());
 		align(energyAdd);
 
-		bubbleEmitter.start(Speck.factory( Speck.BUBBLE ), 0.01f, 100 );
-		sparkEmitter.burst(SparkParticle.FACTORY, 20);
 		Sample.INSTANCE.play( Assets.Sounds.LIGHTNING );
 
 		//queue a save here, as items may be in the input windows and we don't want to clear them

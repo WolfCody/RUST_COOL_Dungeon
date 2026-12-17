@@ -4229,7 +4229,7 @@ public final class RustFpsScene extends PixelScene {
                         && hero.belongings.artifact == null);
             }
             if (wouldOpenSwapWindow) {
-                backpackStatus = "MISC SLOT FULL / REARRANGE IN 2D INVENTORY";
+                backpackStatus = "MISC SLOTS FULL / UNEQUIP ONE FIRST";
                 return false;
             }
             success = runCampaignGearMutationWithoutTurn(hero,

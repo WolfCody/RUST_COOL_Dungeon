@@ -142,7 +142,8 @@ public final class FpsAlchemyTest {
 
             AlchemyScene legacy = new AlchemyScene();
             legacy.onBackPressed();
-            check(field(Game.class,"sceneClass").get(null) == GameScene.class, "2D exit route changed");
+            check(field(Game.class,"sceneClass").get(null) == FpsRecoveryScene.class,
+                    "missing alchemy session opened a classic map");
         }
         System.out.println("PASS 3D alchemy action, original potion recipes, full-pack drop, resize and same-session 3D return");
     }

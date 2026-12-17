@@ -695,6 +695,41 @@ public final class FpsCampaignDialogueTest {
         }
     }
 
+    static void recoverAlchemyWithoutSession() throws Exception {
+        initFloor(2, 4242);
+        var hero = Dungeon.hero;
+        var level = Dungeon.level;
+        var alchemy = new AlchemyScene();
+        scene(alchemy);
+        field(Game.class, "requestedReset").setBoolean(game(), false);
+        com.watabou.gltextures.TextureCache.remove(level.waterTex());
+        alchemy.create();
+        try {
+            check(!com.watabou.gltextures.TextureCache.contains(level.waterTex())
+                    && members(alchemy).stream().noneMatch(com.watabou.noosa.particles.Emitter.class::isInstance),
+                    "alchemy loaded a water texture or decorative particle layer");
+            alchemy.onBackPressed();
+            check(field(Game.class, "sceneClass").get(game()) == FpsRecoveryScene.class,
+                    "unparked alchemy opened a classic world");
+        } finally {
+            alchemy.destroy();
+        }
+        field(Game.class, "requestedReset").setBoolean(game(), false);
+        FpsRecoveryScene resume = new FpsRecoveryScene();
+        scene(resume);
+        resume.create();
+        try {
+            check(Game.switchingScene() && field(Game.class, "sceneClass").get(game()) == RustFpsScene.class
+                    && Dungeon.level == level && Dungeon.hero == hero && !GameScene.isGameSceneActive(),
+                    "alchemy recovery did not resume the current 3D campaign");
+            System.out.println("PASS alchemy without a parked session resumes 3D without water or particles");
+        } finally {
+            field(Game.class, "requestedReset").setBoolean(game(), false);
+            field(RustFpsScene.class, "pendingLevelSnapshot").set(null, null);
+            resume.destroy();
+        }
+    }
+
     public static void main(String[] args)throws Exception {
         boot(args[0]);
         try {
@@ -715,6 +750,7 @@ public final class FpsCampaignDialogueTest {
             pitLanding(true, false);
             pitLanding(false, true);
             minimalLoadingScene();
+            recoverAlchemyWithoutSession();
         } finally {
             GameScene.endActorThread();
         }
