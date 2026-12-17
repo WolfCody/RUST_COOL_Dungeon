@@ -9,45 +9,15 @@ trap 'rm -rf "$work"' EXIT
 utils=core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/utils
 {
     echo 'package com.shatteredpixel.shatteredpixeldungeon.utils;'
+    echo 'import java.nio.FloatBuffer;'
     echo 'final class RustFpsBridge {'
-    sed -n '/public static final int ENEMY_COUNT =/,/public static final int STATE_FLOATS =/p
-            /public static final int PLAYER_X =/p
-            /public static final int PLAYER_Y =/p
-            /public static final int PLAYER_YAW =/p
-            /public static final int MAGAZINE =/p
-            /public static final int RESERVE_AMMO =/p
-            /public static final int RELOADING =/p
-            /public static final int RELOAD_PROGRESS =/,/public static final int BLADE_HEAVY =/p
-            /public static final int MUZZLE_FLASH =/p
-            /public static final int GPU_VERTEX_STRIDE =/p
-            /public static final int GPU_VIEWMODEL_METADATA_FLOATS =/p
-            /private static native long nativeCreateV2(/,/float\[\] profile);/p
-            /public static final int VEHICLE_CRATE_COUNT =/,/VEHICLE_TOP_SPEED =/p
-            /private static native boolean nativeBeginSurfaceVehicle(/,/private static native void nativeEndSurfaceVehicle(/p
-            /private static native int nativeCampaignLift(/p
-            /private static native int nativeThrowAllowance(/p
-            /private static native int nativeReserveThrow(/p
-            /private static native boolean nativeConfirmThrow(/p
-            /private static native int nativeThrowStatus(/p
-            /private static native boolean nativeClawLayout(/,/float\[\] output);/p
-            /private static native int nativeClawTouch(/p
-            /private static native long nativeClawStick(/p
-            /private static native int nativeWolfHealthMesh(/p
-            /private static native long nativeWolfHealthStyle(/p
-            /private static native int nativeTacticalWheelChoice(/p
-            /private static native long nativeTacticalUse(/,/int targetQuantity);/p
-            /public static native int nativeThrowModel(/p
-            /private static native boolean nativeShelfOverlay(/p
-            /private static native int nativeCopySceneFx(/p
-            /private static native int\[\] nativeCampaignLoadout(/p
-            /private static native boolean nativeRestoreCampaignLoadout(/p
-            /private static native boolean nativeSetBlackWolfDzek(/p
-            /private static native boolean nativeDzekInspect(/p
-            /private static native boolean nativeDzekFly(/,/float\[\] frame);/p
-            /private static native float\[\] nativeDzekBody(/p
-            /private static native boolean nativeResetClock(/p
-            /private static native void nativeDestroy(/p' "$utils/RustFpsBridge.java" |
-        sed 's/private static native/static native/'
+    # Extract complete declarations, including new/multiline signatures. A
+    # hand-maintained list silently omitted several production JNI entry points.
+    awk '
+        /public static final (int|long|float|boolean) / || /(public|private) static native / { emit=1 }
+        emit { sub(/private static native/, "static native"); print }
+        emit && /;/ { emit=0 }
+    ' "$utils/RustFpsBridge.java"
     echo '}'
 } > "$work/RustFpsBridge.java"
 javac --release 11 -d "$work" "$work/RustFpsBridge.java" "$utils/FpsRenderStats.java" \

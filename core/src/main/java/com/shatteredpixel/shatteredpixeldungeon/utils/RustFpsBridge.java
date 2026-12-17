@@ -5,6 +5,10 @@ import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.watabou.utils.RuntimeDiagnostics;
 
+import java.nio.Buffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
+
 /**
  * Narrow Android/JNI boundary for the Rust-owned FPS simulation and GPU data.
  *
@@ -234,9 +238,13 @@ public final class RustFpsBridge implements AutoCloseable {
     public String profileLine() { return profileLine; }
     public String nativeLine() { return nativeLine; }
     private final float[] state = new float[STATE_FLOATS];
+    // Compatibility accessor only: the GLES path does not materialize this array.
     private float[] worldMeshVertices;
+    private int worldMeshVertexCount;
+    private long worldUploadGeneration;
+    private boolean directWorldUpload = true;
     // Rust DRAW_BOUNDS_FLOATS, one end offset and six AABB components per record.
-    private float[] worldBounds;
+    private final float[] worldBounds = new float[64 * 7];
     private static final int[] NO_TILES = new int[0];
     private final FpsLevelSnapshot level;
     private final boolean blackWolfDzek;
@@ -343,7 +351,7 @@ public final class RustFpsBridge implements AutoCloseable {
         doorPanelVersion = initialDoorVersion;
         refreshFractureMeshData();
 
-        RuntimeDiagnostics.mark("RustFpsBridge: copy initial world mesh");
+        RuntimeDiagnostics.mark("RustFpsBridge: read initial world mesh layout");
         try {
             refreshWorldMesh(1L);
         } catch (RuntimeException error) {
@@ -763,7 +771,65 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native int nativeCopySceneFx(long handle, float[] out);
 
     public float[] worldMeshVertices() {
+        if (worldMeshVertices == null && worldMeshVertexCount > 0 && handle != 0L) {
+            worldMeshVertices = readLegacyWorld();
+        }
         return worldMeshVertices;
+    }
+
+    public int worldMeshVertexCount() { return worldMeshVertexCount; }
+    public long worldUploadGeneration() { return worldUploadGeneration; }
+
+    private int[] floorTiles() { return level == null ? NO_TILES : level.floorTileVisuals; }
+    private int[] wallTiles() { return level == null ? NO_TILES : level.wallTileVisuals; }
+
+    private float[] readLegacyWorld() {
+        float[] vertices = new float[worldMeshVertexCount * GPU_VERTEX_STRIDE];
+        int car = nativeCopyWorldUpload(handle, vertices, worldBounds, floorTiles(), wallTiles());
+        if (car != carVertices) throw new IllegalStateException("Rust world mesh transfer failed");
+        return vertices;
+    }
+
+    /** Synchronous render-thread transfer. Buffers belong to LibGDX; JNI never retains them. */
+    public void copyWorldUpload(FloatBuffer terrain, FloatBuffer car) {
+        int terrainFloats = (worldMeshVertexCount - carVertices) * GPU_VERTEX_STRIDE;
+        int carFloats = carVertices * GPU_VERTEX_STRIDE;
+        if (terrainFloats <= 0 || !writable(terrain, terrainFloats)
+                || (carFloats == 0 ? car != null : !writable(car, carFloats))) {
+            throw new IllegalArgumentException("Invalid world vertex buffers");
+        }
+        ((Buffer) terrain).clear();
+        if (car != null) ((Buffer) car).clear();
+        boolean copied = false;
+        if (directWorldUpload && nativeOrder(terrain) && (car == null || nativeOrder(car))) {
+            try {
+                copied = nativeCopyWorldUploadDirect(handle, terrain, car, floorTiles(), wallTiles())
+                        == carVertices;
+            } catch (UnsatisfiedLinkError ignored) {
+                directWorldUpload = false;
+            }
+        }
+        if (!copied) {
+            // Some VMs don't expose direct FloatBuffer views through JNI.
+            // The old array path remains usable; do not retain a new large array.
+            float[] vertices = worldMeshVertices == null ? readLegacyWorld() : worldMeshVertices;
+            terrain.put(vertices, 0, terrainFloats);
+            if (car != null) car.put(vertices, terrainFloats, carFloats);
+        }
+        ((Buffer) terrain).position(0);
+        ((Buffer) terrain).limit(terrainFloats);
+        if (car != null) {
+            ((Buffer) car).position(0);
+            ((Buffer) car).limit(carFloats);
+        }
+    }
+
+    private static boolean writable(FloatBuffer buffer, int count) {
+        return buffer != null && !buffer.isReadOnly() && buffer.capacity() >= count;
+    }
+
+    private static boolean nativeOrder(FloatBuffer buffer) {
+        return buffer.isDirect() && buffer.order() == ByteOrder.nativeOrder();
     }
 
     public float[] fractureDebris() { return fractureDebris; }
@@ -929,26 +995,41 @@ public final class RustFpsBridge implements AutoCloseable {
         long visuals = level == null ? 0 : level.tileVisualRevision();
         if (revision == 0L || (revision == worldMeshRevision && visuals == visualRevision)) return;
 
-        // Atlas-only changes retain the same raw geometry and vertex count.
-        int vertexCount = revision == worldMeshRevision
-                ? worldMeshVertices.length / GPU_VERTEX_STRIDE : nativeWorldMeshVertexCount(handle);
-        if (vertexCount <= 0 || vertexCount > 500_000) {
-            throw new IllegalStateException("Invalid world mesh size");
+        int vertexCount = worldMeshVertexCount;
+        int car = carVertices;
+        float[] legacy = null;
+        if (revision != worldMeshRevision) {
+            long layout = -1L;
+            if (directWorldUpload) {
+                try {
+                    layout = nativeWorldUploadLayout(handle, worldBounds);
+                } catch (UnsatisfiedLinkError ignored) {
+                    directWorldUpload = false;
+                }
+            }
+            if (layout >= 0L) {
+                vertexCount = (int) (layout >>> 32);
+                car = (int) layout;
+            } else {
+                vertexCount = nativeWorldMeshVertexCount(handle);
+                if (vertexCount <= 0 || vertexCount > 500_000) {
+                    throw new IllegalStateException("Invalid world mesh size");
+                }
+                legacy = new float[vertexCount * GPU_VERTEX_STRIDE];
+                car = nativeCopyWorldUpload(handle, legacy, worldBounds, floorTiles(), wallTiles());
+            }
         }
-        float[] updated = new float[vertexCount * GPU_VERTEX_STRIDE];
-        float[] bounds = new float[64 * 7];
-        int car = nativeCopyWorldUpload(handle, updated, bounds,
-                level == null ? NO_TILES : level.floorTileVisuals,
-                level == null ? NO_TILES : level.wallTileVisuals);
-        if (car < 0 || car >= vertexCount || car % 3 != 0) {
-            throw new IllegalStateException("Rust world mesh transfer failed");
+        if (vertexCount <= 0 || vertexCount > 500_000 || vertexCount % 3 != 0
+                || car < 0 || car >= vertexCount || car % 3 != 0) {
+            throw new IllegalStateException("Invalid Rust world mesh layout");
         }
-        // Publish only complete transfers. Array identity invalidates the GL cache.
-        worldMeshVertices = updated;
-        worldBounds = bounds;
+        worldMeshVertexCount = vertexCount;
         carVertices = car;
+        worldMeshVertices = legacy;
         visualRevision = visuals;
         worldMeshRevision = revision;
+        // Atlas-only changes must still invalidate the GLES geometry.
+        worldUploadGeneration++;
     }
 
     /**
@@ -1248,6 +1329,9 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native long nativeDoorPanelVersion(long handle);
     private static native boolean nativeCopyDoorPanelData(long handle, float[] output);
     private static native int nativeWorldMeshVertexCount(long handle);
+    private static native long nativeWorldUploadLayout(long handle, float[] bounds);
+    private static native int nativeCopyWorldUploadDirect(long handle, FloatBuffer terrain, FloatBuffer car,
+            int[] floorTiles, int[] wallTiles);
     private static native int nativeCopyWorldUpload(long handle, float[] output, float[] bounds,
             int[] floorTiles, int[] wallTiles);
     private static native long nativeStepV2(long handle, float frameSeconds,

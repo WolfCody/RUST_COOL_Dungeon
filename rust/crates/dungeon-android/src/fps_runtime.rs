@@ -45,7 +45,9 @@ use dungeon_render::viewmodel::{
     MAX_VIEWMODEL_TRIANGLES,
 };
 use dungeon_render::world_mesh::{build_campaign_grid_mesh_with_roof, DoorPanel, WorldMesh};
-use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JLongArray, JString};
+use jni::objects::{
+    JBooleanArray, JByteBuffer, JClass, JFloatArray, JIntArray, JLongArray, JString,
+};
 use jni::sys::{jboolean, jfloat, jfloatArray, jint, jintArray, jlong};
 use jni::JNIEnv;
 use std::collections::HashMap;
@@ -5955,6 +5957,138 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             -1
         }
     }
+}
+
+/// Packed vertex counts and conservative draw bounds, no geometry transfer.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeWorldUploadLayout(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    bounds: JFloatArray<'_>,
+) -> jlong {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return -1;
+    };
+    let mesh = &session.world_mesh;
+    let Some(car) = mesh.upload_car_vertices() else {
+        return -1;
+    };
+    if env.get_array_length(&bounds).ok()
+        != Some(dungeon_render::world_mesh::DRAW_BOUNDS_FLOATS as i32)
+        || env
+            .set_float_array_region(&bounds, 0, &mesh.draw_bounds())
+            .is_err()
+    {
+        return -1;
+    }
+    ((mesh.vertex_count() as jlong) << 32) | car as jlong
+}
+
+// JNI GetDirectBufferCapacity counts elements of the declared FloatBuffer.
+// Refuse unsupported (including heap), read-only and unaligned views.
+fn direct_float_address(
+    env: &mut JNIEnv<'_>,
+    buffer: &JByteBuffer<'_>,
+    floats: usize,
+) -> Option<*mut f32> {
+    if env.get_direct_buffer_capacity(buffer).ok()? < floats
+        || env
+            .call_method(buffer, "isReadOnly", "()Z", &[])
+            .ok()?
+            .z()
+            .ok()?
+    {
+        return None;
+    }
+    let address = env.get_direct_buffer_address(buffer).ok()?.cast::<f32>();
+    (address as usize % mem::align_of::<f32>() == 0).then_some(address)
+}
+
+/// Render-thread-only borrowed FloatBuffers, in native byte order. Rust writes
+/// straight to LibGDX's existing VBO staging allocations and retains no pointers.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCopyWorldUploadDirect(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    terrain: JByteBuffer<'_>,
+    car: JByteBuffer<'_>,
+    floors: JIntArray<'_>,
+    walls: JIntArray<'_>,
+) -> jint {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return -1;
+    };
+    let mesh = &session.world_mesh;
+    let Some(car_vertices) = mesh.upload_car_vertices() else {
+        return -1;
+    };
+    let car_len = car_vertices * dungeon_render::world_mesh::WORLD_VERTEX_STRIDE;
+    let terrain_len = mesh.vertices.len() - car_len;
+    let Some(terrain_ptr) = direct_float_address(&mut env, &terrain, terrain_len) else {
+        return -1;
+    };
+    let car_ptr = if car_len == 0 {
+        if !car.is_null() {
+            return -1;
+        }
+        std::ptr::NonNull::<f32>::dangling().as_ptr()
+    } else {
+        let Some(ptr) = direct_float_address(&mut env, &car, car_len) else {
+            return -1;
+        };
+        // Distinct slices may be rival views of one Java buffer. Reject overlap.
+        let t = terrain_ptr as usize;
+        let c = ptr as usize;
+        let (Some(t_end), Some(c_end)) = (
+            t.checked_add(terrain_len * mem::size_of::<f32>()),
+            c.checked_add(car_len * mem::size_of::<f32>()),
+        ) else {
+            return -1;
+        };
+        if t < c_end && c < t_end {
+            return -1;
+        }
+        ptr
+    };
+    let Ok(cells) = env.get_array_length(&floors) else {
+        return -1;
+    };
+    if env.get_array_length(&walls).ok() != Some(cells)
+        || (cells != 0 && cells as usize != session.width * session.height)
+    {
+        return -1;
+    }
+    let mut tiles = vec![0; cells as usize * 2];
+    let (floor, wall) = tiles.split_at_mut(cells as usize);
+    if cells > 0
+        && (env.get_int_array_region(&floors, 0, floor).is_err()
+            || env.get_int_array_region(&walls, 0, wall).is_err())
+    {
+        return -1;
+    }
+    // SAFETY: the Java bridge passes native-order, writable direct views owned
+    // exclusively by the GL thread for this synchronous call. JNI verified
+    // capacities, alignment, non-overlap and live object references above.
+    // The zero-length car uses an aligned dangling pointer, never dereferenced.
+    let (terrain_out, car_out) = unsafe {
+        (
+            std::slice::from_raw_parts_mut(terrain_ptr, terrain_len),
+            std::slice::from_raw_parts_mut(car_ptr, car_len),
+        )
+    };
+    if mesh
+        .write_upload_into(session.width, floor, wall, terrain_out, car_out)
+        .is_none()
+    {
+        return -1;
+    }
+    car_vertices as jint
 }
 
 /// Return the number of trailing car vertices, or -1 on a rejected transfer.

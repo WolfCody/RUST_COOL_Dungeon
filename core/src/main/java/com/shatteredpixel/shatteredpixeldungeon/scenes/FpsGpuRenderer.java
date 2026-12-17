@@ -25,6 +25,7 @@ import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 import com.shatteredpixel.shatteredpixeldungeon.utils.FpsRenderStats;
 
+import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
@@ -681,7 +682,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private Mesh dzekBodyMesh;
     private final Matrix4 dzekBodyMatrix = new Matrix4();
     private FrameBuffer sceneBuffer;
-    private float[] uploadedWorldData;
+    private RustFpsBridge uploadedWorldBridge;
+    private long uploadedWorldGeneration = -1;
     private int worldVertexCount;
     private int enemyVertexCount;
     private int itemVertexCount;
@@ -823,10 +825,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: constructor complete");
     }
 
-    public void render(RustFpsBridge bridge, boolean inCabin, float[] state, float[] worldVertices, float[] worldBounds,
+    public void render(RustFpsBridge bridge, boolean inCabin, float[] state,
                        float[] weaponVertices,
                        float[] doorPanelData, float[] fractureData, float[] fractureDebris,
-                       int fractureDebrisFloats, int carVertices, int[] itemSpriteIds,
+                       int fractureDebrisFloats, int[] itemSpriteIds,
                        int currentTerrainMapWidth, String currentTerrainAtlasPath,
                        String currentWaterTexturePath, FpsRenderStats frameStats) {
         stats = frameStats;
@@ -845,7 +847,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         updateTerrainAtlas(currentTerrainMapWidth, currentTerrainAtlasPath);
         updateWaterTexture(currentWaterTexturePath);
         if (state == null || state.length < RustFpsBridge.STATE_FLOATS
-                || worldVertices == null || weaponVertices == null || doorPanelData == null
+                || weaponVertices == null || doorPanelData == null
                 || doorPanelData.length % RustFpsBridge.DOOR_PANEL_FLOAT_STRIDE != 0) {
             throw new IllegalArgumentException("FPS GPU frame data is incomplete");
         }
@@ -858,7 +860,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         liftHeight = state[RustFpsBridge.LIFT_HEIGHT];
         gateClosed = state[RustFpsBridge.LIFT_GATE];
         groceryMask = (int) state[RustFpsBridge.GROCERY_MASK];
-        uploadWorldIfChanged(worldVertices, worldBounds, carVertices);
+        uploadWorldIfChanged(bridge);
         if (weaponMesh == null) {
             weaponMesh = createDynamicWorldMesh(weaponVertexCount);
             uploadedWeaponVertices = null;
@@ -1053,10 +1055,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 cabinCamera.position, cabinCamera.direction, 0.75f, 0.015f);
     }
 
-    private void uploadWorldIfChanged(float[] data, float[] bounds, int carVertices) {
-        if (uploadedWorldData == data && worldMesh != null) return;
-        int total = data.length / STRIDE;
-        if (data.length % (STRIDE * 3) != 0 || total > 500_000 || carVertices < 0
+    private void uploadWorldIfChanged(RustFpsBridge bridge) {
+        long generation = bridge.worldUploadGeneration();
+        if (uploadedWorldBridge == bridge && uploadedWorldGeneration == generation && worldMesh != null) return;
+        int total = bridge.worldMeshVertexCount();
+        int carVertices = bridge.carVertices();
+        if (total <= 0 || total % 3 != 0 || total > 500_000 || carVertices < 0
                 || carVertices >= total || carVertices % 3 != 0) {
             throw new IllegalArgumentException("Invalid packed world geometry");
         }
@@ -1065,19 +1069,22 @@ public final class FpsGpuRenderer implements AutoCloseable {
             surfaceCarMesh.dispose();
             surfaceCarMesh = null;
         }
-        if (carVertices > 0) {
-            if (surfaceCarMesh == null) surfaceCarMesh = createWorldMesh(carVertices);
-            uploadVertices(surfaceCarMesh, data, terrain * STRIDE, carVertices * STRIDE);
-        }
+        if (carVertices > 0 && surfaceCarMesh == null) surfaceCarMesh = createWorldMesh(carVertices);
         if (worldMesh == null || terrain != worldVertexCount) {
             if (worldMesh != null) worldMesh.dispose();
             worldMesh = createWorldMesh(terrain);
         }
-        uploadVertices(worldMesh, data, terrain * STRIDE);
+        // getVerticesBuffer(true) marks the VBO dirty. Data is uploaded by
+        // LibGDX on bind using the FloatBuffer limit set by the bridge.
+        FloatBuffer terrainBuffer = worldMesh.getVerticesBuffer(true);
+        FloatBuffer carBuffer = surfaceCarMesh == null ? null : surfaceCarMesh.getVerticesBuffer(true);
+        bridge.copyWorldUpload(terrainBuffer, carBuffer);
+        if (stats != null) stats.meshWrite(total * STRIDE);
         surfaceCarVertexCount = carVertices;
         worldVertexCount = terrain;
-        uploadedWorldData = data;
-        updateStaticRanges(bounds);
+        uploadedWorldBridge = bridge;
+        uploadedWorldGeneration = generation;
+        updateStaticRanges(bridge.worldBounds());
     }
 
     // Called only on upload. A missing or incomplete table falls back to a full draw.
@@ -1192,11 +1199,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
             tileAtlas = replacement;
             terrainAtlasPath = path;
             if (previous != null) previous.dispose();
-            uploadedWorldData = null;
+            uploadedWorldGeneration = -1;
         }
         if (mapWidth > 0 && terrainMapWidth != mapWidth) {
             terrainMapWidth = mapWidth;
-            uploadedWorldData = null;
+            uploadedWorldGeneration = -1;
         }
     }
 

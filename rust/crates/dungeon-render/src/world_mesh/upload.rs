@@ -84,7 +84,88 @@ fn atlas(v: &mut [f32], id: i32, u: f32, t: f32) {
     v[11] = 0.5;
 }
 
+// Both the legacy page writer and the direct renderer use the same triangle
+// conversion. A car must be a contiguous suffix of whole triangles.
+fn paint_upload(tiles: &Tiles<'_>, data: &mut [f32], car: &mut usize) -> Option<()> {
+    for tri in data.chunks_exact_mut(TRI) {
+        let moving = tri[11] == CAR;
+        if (tri[S + 11] == CAR) != moving || (tri[2 * S + 11] == CAR) != moving {
+            return None;
+        }
+        if moving {
+            *car += 3;
+            for v in tri.chunks_exact_mut(S) {
+                v[11] = 1.;
+            }
+        } else if *car != 0 {
+            return None;
+        } else {
+            tiles.paint(tri);
+        }
+    }
+    Some(())
+}
+
 impl WorldMesh {
+    /// Vertex count of the trailing moving car, independent of atlas changes.
+    pub fn upload_car_vertices(&self) -> Option<usize> {
+        let total = self.vertex_count();
+        if total == 0 || total > MAX_WORLD_VERTICES || self.vertices.len() % TRI != 0 {
+            return None;
+        }
+        let car = self
+            .vertices
+            .rchunks_exact(S)
+            .take_while(|v| v[11] == CAR)
+            .count();
+        (car < total && car % 3 == 0).then_some(car)
+    }
+
+    fn upload_tiles<'a>(
+        &self,
+        width: usize,
+        floors: &'a [i32],
+        walls: &'a [i32],
+    ) -> Option<Tiles<'a>> {
+        if width == 0 || floors.len() != walls.len() || floors.len() % width != 0 {
+            return None;
+        }
+        self.upload_car_vertices()?;
+        Some(Tiles {
+            width,
+            floors,
+            walls,
+        })
+    }
+
+    /// Write directly to the renderer's two existing CPU-side mesh buffers.
+    /// No intermediate geometry allocation. Discard output on rejection.
+    pub fn write_upload_into(
+        &self,
+        width: usize,
+        floors: &[i32],
+        walls: &[i32],
+        terrain: &mut [f32],
+        car: &mut [f32],
+    ) -> Option<()> {
+        let tiles = self.upload_tiles(width, floors, walls)?;
+        let car_floats = self.upload_car_vertices()? * S;
+        let terrain_floats = self.vertices.len() - car_floats;
+        if terrain.len() != terrain_floats || car.len() != car_floats {
+            return None;
+        }
+        let (terrain_src, car_src) = self.vertices.split_at(terrain_floats);
+        terrain.copy_from_slice(terrain_src);
+        car.copy_from_slice(car_src);
+        let mut painted_car = 0;
+        paint_upload(&tiles, terrain, &mut painted_car)?;
+        if painted_car != 0 {
+            return None;
+        }
+        paint_upload(&tiles, car, &mut painted_car)?;
+        (painted_car * S == car_floats).then_some(())
+    }
+
     /// Write whole triangles in source order. Offsets are floats, the result
     /// is the number of trailing car vertices. Discard partial output on error.
     pub fn write_upload(
@@ -94,41 +175,13 @@ impl WorldMesh {
         walls: &[i32],
         mut write: impl FnMut(usize, &[f32]) -> bool,
     ) -> Option<usize> {
-        if width == 0
-            || floors.len() != walls.len()
-            || floors.len() % width != 0
-            || self.vertices.is_empty()
-            || self.vertices.len() % TRI != 0
-            || self.vertex_count() > MAX_WORLD_VERTICES
-        {
-            return None;
-        }
-        let tiles = Tiles {
-            width,
-            floors,
-            walls,
-        };
+        let tiles = self.upload_tiles(width, floors, walls)?;
         let mut car = 0;
         let mut scratch = Vec::with_capacity(PAGE.min(self.vertices.len()));
         for (i, src) in self.vertices.chunks(PAGE).enumerate() {
             scratch.clear();
             scratch.extend_from_slice(src);
-            for tri in scratch.chunks_exact_mut(TRI) {
-                let moving = tri[11] == CAR;
-                if (tri[S + 11] == CAR) != moving || (tri[2 * S + 11] == CAR) != moving {
-                    return None;
-                }
-                if moving {
-                    car += 3;
-                    for v in tri.chunks_exact_mut(S) {
-                        v[11] = 1.;
-                    }
-                } else if car != 0 {
-                    return None;
-                } else {
-                    tiles.paint(tri);
-                }
-            }
+            paint_upload(&tiles, &mut scratch, &mut car)?;
             if !write(i * PAGE, &scratch) {
                 return None;
             }
@@ -146,6 +199,49 @@ mod tests {
             vertices,
             door_panels: Vec::new(),
         }
+    }
+
+    #[test]
+    fn direct_upload_matches_pages_and_rejects_invalid_layouts() {
+        let mut data = vec![0.0; PAGE + TRI * 2];
+        for v in data[PAGE + TRI..].chunks_exact_mut(S) {
+            v[11] = CAR;
+        }
+        let mut world = mesh(data);
+        let mut pages = vec![0.; world.vertices.len()];
+        let mut terrain = vec![0.; PAGE + TRI];
+        let mut car = vec![0.; TRI];
+        assert_eq!(world.upload_car_vertices(), Some(3));
+        assert_eq!(
+            world.write_upload(1, &[17], &[21], |offset, page| {
+                pages[offset..offset + page.len()].copy_from_slice(page);
+                true
+            }),
+            Some(3)
+        );
+        assert_eq!(
+            world.write_upload_into(1, &[17], &[21], &mut terrain, &mut car),
+            Some(())
+        );
+        assert_eq!(&pages[..terrain.len()], terrain);
+        assert_eq!(&pages[terrain.len()..], car);
+        assert_eq!(
+            world.write_upload_into(1, &[], &[], &mut terrain[1..], &mut car),
+            None
+        );
+        // An earlier car triangle, or a split/mixed triangle, must be rejected.
+        for v in world.vertices[..TRI].chunks_exact_mut(S) {
+            v[11] = CAR;
+        }
+        assert_eq!(
+            world.write_upload_into(1, &[], &[], &mut terrain, &mut car),
+            None
+        );
+        world.vertices[11] = 0.;
+        assert_eq!(
+            world.write_upload_into(1, &[], &[], &mut terrain, &mut car),
+            None
+        );
     }
 
     #[test]

@@ -1,6 +1,9 @@
 package com.shatteredpixel.shatteredpixeldungeon.utils;
 
 import java.util.Arrays;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
 import static com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.*;
 
 /** Exercise the real JNI exports, including a complete 240-interval report. */
@@ -170,6 +173,38 @@ public final class WolfJniTest {
         }
     }
 
+    private static FloatBuffer directFloats(int count) {
+        return ByteBuffer.allocateDirect(count * Float.BYTES).order(ByteOrder.nativeOrder()).asFloatBuffer();
+    }
+
+    private static void compareDirect(long session, float[] packed, float[] bounds, int[] tiles, int car) {
+        float[] layoutBounds = new float[bounds.length];
+        long layout = nativeWorldUploadLayout(session, layoutBounds);
+        check((int)(layout >>> 32) == packed.length / GPU_VERTEX_STRIDE && (int)layout == car);
+        check(Arrays.equals(layoutBounds, bounds));
+        check(nativeWorldUploadLayout(session, new float[1]) == -1);
+        int carFloats = car * GPU_VERTEX_STRIDE;
+        int terrainFloats = packed.length - carFloats;
+        FloatBuffer terrain = directFloats(terrainFloats);
+        FloatBuffer moving = car == 0 ? null : directFloats(carFloats);
+        check(nativeCopyWorldUploadDirect(session, terrain, moving, tiles, tiles) == car);
+        for (int i = 0; i < terrainFloats; i++) {
+            check(Float.floatToRawIntBits(terrain.get(i)) == Float.floatToRawIntBits(packed[i]));
+        }
+        for (int i = 0; i < carFloats; i++) {
+            check(Float.floatToRawIntBits(moving.get(i)) == Float.floatToRawIntBits(packed[terrainFloats + i]));
+        }
+        check(nativeCopyWorldUploadDirect(session, FloatBuffer.allocate(terrainFloats), moving, tiles, tiles) == -1);
+        check(nativeCopyWorldUploadDirect(session, terrain.asReadOnlyBuffer(), moving, tiles, tiles) == -1);
+        check(nativeCopyWorldUploadDirect(session, directFloats(terrainFloats - 1), moving, tiles, tiles) == -1);
+        if (car > 0) {
+            check(nativeCopyWorldUploadDirect(session, terrain, terrain.duplicate(), tiles, tiles) == -1);
+            check(nativeCopyWorldUploadDirect(session, terrain, null, tiles, tiles) == -1);
+        }
+        System.out.println("Direct JNI matches all " + packed.length + " floats; no staging array required (" +
+                packed.length * Float.BYTES + " bytes); car vertices: " + car);
+    }
+
     private static void world(long session) {
         int count = nativeWorldMeshVertexCount(session);
         check(count > 0 && count % 3 == 0);
@@ -182,6 +217,7 @@ public final class WolfJniTest {
         Arrays.fill(tiles, 17);
         check(nativeCopyWorldUpload(session, out, bounds, tiles, tiles) == 0);
         check(!Arrays.equals(out, original));
+        compareDirect(session, out, bounds, tiles, 0);
         check(nativeCopyWorldUpload(session, out, bounds, empty, empty) == 0);
         check(Arrays.equals(out, original));
         try {
@@ -272,6 +308,7 @@ public final class WolfJniTest {
             float[] bounds = new float[64 * 7];
             int car = nativeCopyWorldUpload(session, packed, bounds, tiles, tiles);
             check(car > 500 && car < 2500 && car % 3 == 0);
+            compareDirect(session, packed, bounds, tiles, car);
             for (int i = (count - car) * GPU_VERTEX_STRIDE; i < packed.length; i += GPU_VERTEX_STRIDE) {
                 check(packed[i] >= 10 && packed[i] <= 14 && packed[i + 11] == 1f);
             }

@@ -17,6 +17,7 @@ tests=(
     FpsRechargingTest FpsMirrorImageTest FpsPrismaticImageTest FpsExoticStaminaTest FpsMasteryPotionTest
     FpsAquaticElixirTest FpsMysticalEnergyTest FpsPassageTest FpsCampaignDialogueTest FpsProximityTest
     FpsSpectatorFlightTest
+    FpsWorldUploadTest
     FpsDoorFractureCampaignTest
 )
 find core/src/main/java SPD-classes/src/main/java services \
