@@ -158,7 +158,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int BARRIER_POINTS = ARCANE_ARMOR_DECAY + 1;
     public static final int BARRIER_PARTIAL_LOSS = BARRIER_POINTS + 1;
     public static final int ANTI_MAGIC_SECONDS = BARRIER_PARTIAL_LOSS + 1;
-    public static final int STATE_FLOATS = ANTI_MAGIC_SECONDS + 1;
+    public static final int DREAD_START = ANTI_MAGIC_SECONDS + 1;
+    public static final int STATE_FLOATS = DREAD_START + MAX_ENEMIES;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -547,6 +548,17 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     private static native boolean nativeRenewPrism(long handle, long token, int level);
+
+    public boolean confirmDread(long token, int sight, float[] policies) {
+        return handle != 0 && nativeConfirmDread(handle, token, sight, policies, state);
+    }
+
+    public boolean restoreDread(int sight, float[] remaining) {
+        return handle != 0 && nativeRestoreDread(handle, sight, remaining, state);
+    }
+
+    private static native boolean nativeConfirmDread(long handle, long token, float sight, float[] policies, float[] state);
+    private static native boolean nativeRestoreDread(long handle, float sight, float[] remaining, float[] state);
 
     private static native long nativeReserveExoticScroll(long handle, int directCode,
                                                         int visualLabel, int quantity, float[] psionicResistance);

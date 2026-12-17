@@ -11,8 +11,9 @@ pub enum ExoticScrollKind {
     MysticalEnergy = 4,
     PrismaticImage = 5,
     PsionicBlast = 6,
-    Enchantment = 9,
     AntiMagic = 7,
+    Dread = 8,
+    Enchantment = 9,
     Metamorphosis = 10,
 }
 
@@ -27,8 +28,9 @@ impl TryFrom<u8> for ExoticScrollKind {
             4 => Ok(Self::MysticalEnergy),
             5 => Ok(Self::PrismaticImage),
             6 => Ok(Self::PsionicBlast),
-            9 => Ok(Self::Enchantment),
             7 => Ok(Self::AntiMagic),
+            8 => Ok(Self::Dread),
+            9 => Ok(Self::Enchantment),
             10 => Ok(Self::Metamorphosis),
             _ => Err(UseError::Unsupported),
         }

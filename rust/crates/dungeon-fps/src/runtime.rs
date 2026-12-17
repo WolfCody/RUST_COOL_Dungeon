@@ -177,6 +177,10 @@ pub struct FpsEnemyUnit {
     blindness_remaining: f32,
     amok: crate::amok::Amok,
     last_rival_damage_source: Option<u64>,
+    // Positive is departing flight, negative is the immune target's Terror fallback.
+    dread_remaining: f32,
+    dread_sight: f32,
+    dread_escaped: bool,
 }
 
 impl FpsEnemyUnit {
@@ -219,11 +223,29 @@ impl FpsEnemyUnit {
             blindness_remaining: 0.0,
             amok: crate::amok::Amok::default(),
             last_rival_damage_source: None,
+            dread_remaining: 0.0,
+            dread_sight: 8.0,
+            dread_escaped: false,
         })
     }
 
     pub const fn id(&self) -> u64 {
         self.brain.id()
+    }
+
+    pub fn dread_readout(&self) -> f32 {
+        if self.dread_escaped {
+            -1024.0
+        } else if self.health.vitals().is_alive() {
+            self.dread_remaining
+        } else {
+            0.0
+        }
+    }
+
+    fn recover_from_dread(&mut self) {
+        self.dread_remaining =
+            self.dread_remaining.signum() * (self.dread_remaining.abs() - 5.0).max(0.0);
     }
 
     pub const fn last_rival_damage_source(&self) -> Option<u64> {
@@ -253,9 +275,11 @@ impl FpsEnemyUnit {
         // A cell-entry callback can change HP while echoing the live position.
         // Resetting the brain on that echo interrupts pursuit and attack timers.
         if alive && hp < self.health.vitals().hp() {
+            self.recover_from_dread();
             self.brain.wake_from_lullaby();
         }
         if !alive {
+            self.dread_remaining = 0.0;
             self.amok = crate::amok::Amok::default();
             self.brain.mark_dead();
         } else if !self.health.vitals().is_alive()
@@ -271,6 +295,8 @@ impl FpsEnemyUnit {
             // Also allow a legacy callback to heal an actor above its loaded HP.
             if !self.health.vitals().is_alive() {
                 self.last_rival_damage_source = None;
+                self.dread_remaining = 0.0;
+                self.dread_escaped = false;
                 self.amok = crate::amok::Amok::default();
                 self.health = FpsTargetState::new(
                     self.id(),
@@ -1045,6 +1071,76 @@ impl FpsRuntime {
     }
 
     /// The campaign adapter marks boss and mechanical proxies immune.
+    /// Consume only the verified, dedicated exotic receipt. Class and immunity
+    /// checks belong to the actual campaign roster, not a visual ID.
+    pub fn confirm_dread(
+        &mut self,
+        token: u64,
+        radius: f32,
+        policy: &[f32],
+        senses: &[FpsEnemySense],
+    ) -> bool {
+        if !self.player_health.vitals().is_alive()
+            || !(1.0..=32.0).contains(&radius)
+            || policy.len() != self.enemies.len()
+            || policy
+                .iter()
+                .any(|&rule| rule != 1.0 && !(-20.0..=0.0).contains(&rule))
+            || !self
+                .exotic_scroll_receipt()
+                .is_some_and(|r| r.token == token && r.kind == ExoticScrollKind::Dread)
+        {
+            return false;
+        }
+        let owner = self.player.position();
+        let mindsight = self.potion_timers[PotionTimer::MindVision as usize] > 0.0;
+        let radius = if self.magical_sight_remaining > 0.0 {
+            radius.max(12.0)
+        } else {
+            radius
+        };
+        for (index, (enemy, &policy)) in self.enemies.iter_mut().zip(policy).enumerate() {
+            let pos = enemy.brain.position();
+            let distance = (pos.x.floor() - owner.x.floor())
+                .abs()
+                .max((pos.y.floor() - owner.y.floor()).abs());
+            if !enemy.health.vitals().is_alive()
+                || !mindsight
+                    && !(sense_for_enemy(senses, index, enemy.id()).player_visible
+                        && distance <= radius)
+            {
+                continue;
+            }
+            if policy == 1.0 && enemy.dread_remaining <= 0.0 {
+                enemy.dread_remaining = 20.0;
+                enemy.dread_sight = radius;
+                enemy.brain.wake_from_lullaby();
+            } else if policy < 0.0 && enemy.dread_remaining <= 0.0 {
+                enemy.dread_remaining = (enemy.dread_remaining + policy).max(-120.0);
+                enemy.brain.wake_from_lullaby();
+            }
+        }
+        self.acknowledge_scroll_receipt(token)
+    }
+
+    pub fn restore_dread(&mut self, radius: f32, remaining: &[f32]) -> bool {
+        if !(1.0..=32.0).contains(&radius)
+            || remaining.len() != self.enemies.len()
+            || remaining
+                .iter()
+                .any(|&value| !(-120.0..=20.0).contains(&value))
+        {
+            return false;
+        }
+        for (enemy, &time) in self.enemies.iter_mut().zip(remaining) {
+            if time != 0.0 && enemy.health.vitals().is_alive() {
+                enemy.dread_remaining = time;
+                enemy.dread_sight = radius;
+            }
+        }
+        true
+    }
+
     pub fn set_enemy_terror_vulnerable(&mut self, index: usize, vulnerable: bool) {
         if let Some(enemy) = self.enemies.get_mut(index) {
             enemy.terror_vulnerable = vulnerable;
@@ -3282,6 +3378,7 @@ impl FpsRuntime {
         for (index, enemy) in self.enemies.iter().enumerate() {
             if player_invisible
                 || enemy.brain.asleep()
+                || enemy.dread_remaining != 0.0
                 || enemy.brain.potion_disoriented()
                 || !enemy.health.vitals().is_alive()
                 || !sense_for_enemy(input.enemy_senses, index, enemy.id()).player_visible
@@ -3353,6 +3450,18 @@ impl FpsRuntime {
             &mut buffers.amok_candidates,
             damage,
         )?;
+        for hit in damage.iter() {
+            if hit.hp_after < hit.hp_before {
+                if let Some(enemy) = self
+                    .enemies
+                    .iter_mut()
+                    .find(|enemy| enemy.id() == hit.event.target_id)
+                {
+                    enemy.recover_from_dread();
+                }
+            }
+        }
+        let before_hostile_attacks = damage.len();
         let mirror_candidates = std::array::from_fn::<_, { crate::mirror::SLOTS }, _>(|index| {
             let image = self.mirrors[index].filter(|image| image.revealed);
             crate::amok::Candidate {
@@ -3466,15 +3575,47 @@ impl FpsRuntime {
                 perception.player_defense_roll_multiplier = 1.0;
                 perception.noise = None;
             }
-            let brain_frame = enemy
-                .brain
-                .advance_with_speed_multiplier(
+            let panic = enemy.dread_remaining;
+            if panic > 0.0 && enemy.health.vitals().is_alive() && player_alive {
+                let pos = enemy.brain.position();
+                let tile_distance = (pos.x.floor() - player_position.x.floor())
+                    .abs()
+                    .max((pos.y.floor() - player_position.y.floor()).abs());
+                let dread_visible = self.potion_timers[PotionTimer::MindVision as usize] > 0.0
+                    || within_blind_sight(player_position, pos, self.player_blindness_remaining)
+                        && (sense.player_visible && tile_distance <= enemy.dread_sight
+                            || self.magical_sight_remaining > 0.0 && tile_distance <= 12.0);
+                if tile_distance >= 6.0 && !dread_visible {
+                    enemy.dread_remaining = 0.0;
+                    enemy.dread_escaped = true;
+                    enemy.health.sync_campaign_health(0, false);
+                    enemy.brain.mark_dead();
+                }
+            }
+            let speed = enemy.health.status_effects().movement_multiplier();
+            let brain_frame = if panic != 0.0 && enemy.health.vitals().is_alive() && player_alive {
+                enemy.dread_remaining =
+                    panic.signum() * (panic.abs() - input.delta_seconds).max(0.0);
+                enemy.brain.advance_scroll_panic(
                     input.delta_seconds,
                     perception,
                     collision,
-                    enemy.health.status_effects().movement_multiplier(),
+                    speed,
+                    panic > 0.0,
+                    player_position,
                 )
-                .map_err(FpsRuntimeError::Enemy)?;
+            } else {
+                if !player_alive {
+                    enemy.dread_remaining = 0.0;
+                }
+                enemy.brain.advance_with_speed_multiplier(
+                    input.delta_seconds,
+                    perception,
+                    collision,
+                    speed,
+                )
+            }
+            .map_err(FpsRuntimeError::Enemy)?;
 
             if let Some(event) = brain_frame.attack {
                 enemy_attacks.push(event);
@@ -3609,6 +3750,18 @@ impl FpsRuntime {
                     {
                         self.player_status_effects.apply(effect);
                     }
+                }
+            }
+        }
+
+        for hit in &damage[before_hostile_attacks..] {
+            if hit.hp_after < hit.hp_before {
+                if let Some(enemy) = self
+                    .enemies
+                    .iter_mut()
+                    .find(|enemy| enemy.id() == hit.event.target_id)
+                {
+                    enemy.recover_from_dread();
                 }
             }
         }
@@ -6579,6 +6732,49 @@ mod tests {
             before - game.player_health.vitals().hp()
         };
         assert!(cast_backlash(armored) < cast_backlash(baseline));
+    }
+
+    #[test]
+    fn dread_has_its_own_receipt_flight_recovery_and_non_damage_escape() {
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        let seen = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            ..Default::default()
+        }];
+        let mut game = runtime(Vec2::new(14.5, 10.0));
+        let token = game
+            .start_exotic_scroll(ExoticScrollKind::Dread, 14, 2, 1)
+            .unwrap();
+        for _ in 0..53 {
+            game.step(input(STEP, false, &[], None), grid).unwrap();
+            assert!(!game.confirm_dread(token, 8.0, &[1.0], &seen));
+        }
+        game.step(input(STEP, false, &[], None), grid).unwrap();
+        assert!(game.confirm_dread(token, 8.0, &[1.0], &seen));
+        assert!(!game.confirm_dread(token, 8.0, &[1.0], &seen));
+        assert_eq!(game.enemies()[0].dread_readout(), 20.0);
+        let original = game.enemies()[0].brain.position();
+        for _ in 0..35 {
+            game.step(input(STEP, false, &seen, None), grid).unwrap();
+        }
+        let next = game.enemies()[0].brain.position();
+        assert!(next.x > original.x + 0.5);
+        let before = game.enemies()[0].dread_readout();
+        game.enemies[0].sync_campaign_state(next, 39, true).unwrap();
+        assert!((game.enemies()[0].dread_readout() - (before - 5.0)).abs() < 0.001);
+        let mut escaped = false;
+        for _ in 0..220 {
+            let frame = game.step(input(STEP, false, &seen, None), grid).unwrap();
+            assert!(frame.damage.is_empty(), "Dread escape became damage");
+            if !frame.enemies[0].alive {
+                escaped = true;
+                break;
+            }
+        }
+        assert!(escaped);
+        assert_eq!(game.enemies()[0].dread_readout(), -1024.0);
     }
 
     #[test]
