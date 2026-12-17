@@ -68,6 +68,13 @@ public class ArcaneArmor extends Buff {
 		}
 	}
 
+	/** Mirror the native elixir effect for campaign-owned damage and 2D handoff. */
+	public void syncFromFps(int value, float remaining) {
+		level = value;
+		interval = 80;
+		spendConstant(remaining - cooldown());
+	}
+
 	public void delay( float value ){
 		spend(value);
 	}

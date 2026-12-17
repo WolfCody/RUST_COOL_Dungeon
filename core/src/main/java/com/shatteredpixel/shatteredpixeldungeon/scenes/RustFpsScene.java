@@ -117,6 +117,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.hero.spells.Stasis;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.PrismaticImage;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfPrismaticImage;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.ArcaneArmor;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.AK102;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
@@ -943,6 +944,7 @@ public final class RustFpsScene extends PixelScene {
             take2DCleansing();
             take2DMagicalSight();
             take2DBarkskin();
+            take2DArcaneArmor();
             wandRechargeActive = live && activeLevelSnapshot != null;
             artifactRechargeActive = live && activeLevelSnapshot != null;
             if (artifactRechargeActive && activeLevelSnapshot.isCurrentFloor()) take2DArtifactRecharge();
@@ -1770,6 +1772,48 @@ public final class RustFpsScene extends PixelScene {
         if (bridge.restoreRealtimeStatus(words)) Buff.prolong(Dungeon.hero, PotionOfCleansing.Cleanse.class, remaining);
     }
 
+    private boolean canTransferArcaneArmor() {
+        return live && bridge != null && activeLevelSnapshot != null
+                && activeLevelSnapshot.isCurrentFloor() && Dungeon.hero != null && Dungeon.hero.isAlive();
+    }
+
+    private void take2DArcaneArmor() {
+        if (!canTransferArcaneArmor()) return;
+        ArcaneArmor existing = Dungeon.hero.buff(ArcaneArmor.class);
+        if (existing == null) return;
+        long[] words = bridge.realtimeStatus();
+        int at = RustFpsBridge.ARCANE_ARMOR_SAVE_WORD;
+        if (words == null || words[at] != 0) return;
+        words[at] = ((long) existing.level() << 32) | Integer.toUnsignedLong(
+                Float.floatToRawIntBits(Math.min(80f, Math.max(0.001f, existing.cooldown()))));
+        bridge.restoreRealtimeStatus(words);
+    }
+
+    // Char.damage only reads the original buff for exact AntiMagic.RESISTS sources.
+    // The ordinary actor scheduler is paused, and native damage never calls Char.damage
+    // on the hero, so an incoming attack is not reduced twice.
+    private void mirrorArcaneArmorToCampaign() {
+        if (!canTransferArcaneArmor()) return;
+        ArcaneArmor existing = Dungeon.hero.buff(ArcaneArmor.class);
+        float[] state = bridge.state();
+        int level = (int) state[RustFpsBridge.ARCANE_ARMOR_LEVEL];
+        if (level > 0) {
+            if (existing == null) existing = Buff.affect(Dungeon.hero, ArcaneArmor.class);
+            existing.syncFromFps(level, state[RustFpsBridge.ARCANE_ARMOR_DECAY]);
+        } else if (existing != null) {
+            existing.detach();
+        }
+    }
+
+    private void returnArcaneArmorTo2D() {
+        if (!canTransferArcaneArmor()) return;
+        mirrorArcaneArmorToCampaign();
+        long[] words = bridge.realtimeStatus();
+        if (words == null || words[RustFpsBridge.ARCANE_ARMOR_SAVE_WORD] == 0) return;
+        words[RustFpsBridge.ARCANE_ARMOR_SAVE_WORD] = 0;
+        bridge.restoreRealtimeStatus(words);
+    }
+
     public static boolean campaignHeroHasMagicalSight(Char target) {
         if (target != Dungeon.hero || Game.instance == null || !(Game.scene() instanceof RustFpsScene)) return false;
         RustFpsScene fps = (RustFpsScene)Game.scene();
@@ -1884,6 +1928,11 @@ public final class RustFpsScene extends PixelScene {
                             && tacticalScrollSource.quantity() == tacticalScrollQuantity
                             && validTacticalTarget(tacticalScrollSource, tacticalScrollTarget)
                             && FpsExoticPotionCatalog.applyMastery(tacticalScrollTarget);
+                }
+                if (valid && exoticCode == FpsExoticPotionCatalog.ARCANE_ARMOR) {
+                    valid = ownsReservedConsumable() && canTransferArcaneArmor()
+                            && bridge.confirmArcaneArmor(tacticalScrollToken, Dungeon.hero.lvl);
+                    if (valid) mirrorArcaneArmorToCampaign();
                 }
                 if (valid && exoticCode == FpsExoticPotionCatalog.FEATHER_FALL) {
                     valid = Dungeon.hero != null && Dungeon.hero.isAlive() && ownsReservedConsumable();
@@ -3821,6 +3870,7 @@ public final class RustFpsScene extends PixelScene {
         returnCleansingTo2D();
         returnMagicalSightTo2D();
         returnBarkskinTo2D();
+        returnArcaneArmorTo2D();
         syncCampaignStateBack();
         RustGameModeBridge.leaveFpsMode();
         if (activeLevelSnapshot != null) {
@@ -4015,6 +4065,7 @@ public final class RustFpsScene extends PixelScene {
             advanceFeatherFall(fixedSteps);
             finishTacticalScroll();
             revealMagicalSightTerrain();
+            mirrorArcaneArmorToCampaign();
             pumpWandRecharge();
             pumpArtifactRecharge();
             if (pendingPassageDepth != -1 && handoffPendingPassage()) return;

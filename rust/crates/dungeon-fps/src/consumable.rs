@@ -116,6 +116,7 @@ pub enum ExoticDrinkKind {
     Cleansing = 7,
     MagicalSight = 8,
     EarthenArmor = 9,
+    ArcaneArmor = 10,
 }
 
 impl TryFrom<u8> for ExoticDrinkKind {
@@ -132,6 +133,7 @@ impl TryFrom<u8> for ExoticDrinkKind {
             7 => Ok(Self::Cleansing),
             8 => Ok(Self::MagicalSight),
             9 => Ok(Self::EarthenArmor),
+            10 => Ok(Self::ArcaneArmor),
             _ => Err(UseError::Unsupported),
         }
     }
