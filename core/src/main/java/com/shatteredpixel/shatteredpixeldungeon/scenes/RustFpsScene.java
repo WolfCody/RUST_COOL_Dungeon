@@ -29,6 +29,8 @@ import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfCle
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.Potion;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfMagicMapping;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.AllyBuff;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfSirensSong;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ExoticScroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfDivination;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfPassage;
@@ -368,6 +370,8 @@ public final class RustFpsScene extends PixelScene {
     private boolean artifactRechargeActive;
     private Item tacticalScrollSource;
     private Item tacticalScrollTarget;
+    private Mob tacticalSirenTarget;
+    private int tacticalSirenSlot = -1;
     private TormentedSpirit tacticalSpiritTarget;
     private boolean refreshTacticalCampaignWorld;
     private int lastForesightCell = -1;
@@ -1217,6 +1221,7 @@ public final class RustFpsScene extends PixelScene {
             return EXOTIC_PRISM;
         }
         if (item instanceof ScrollOfDivination) return 1;
+        if (item instanceof ScrollOfSirensSong) return 12;
         if (item instanceof ScrollOfForesight) return 2;
         if (item instanceof ScrollOfPsionicBlast) return 6;
         if (item instanceof ScrollOfAntiMagic) return EXOTIC_ANTI_MAGIC;
@@ -1531,12 +1536,20 @@ public final class RustFpsScene extends PixelScene {
                 return openMetamorphosis((ScrollOfMetamorphosis)source, appearance);
             }
             if (exoticScrollCode != 0) {
+                int sirenSlot = exoticScrollCode == 12 ? bridge.sirenTarget() : -1;
+                Mob sirenTarget = sirenMobAt(sirenSlot);
+                if (exoticScrollCode == 12 && sirenTarget == null) {
+                    showFpsHudFeedback("AIM AT AN ENEMY / SCROLL RETAINED");
+                    return true;
+                }
                 float[] psionicResistance = source instanceof ScrollOfPsionicBlast
                         && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
                         ? activeLevelSnapshot.capturePsionicResistance() : null;
                 long token = bridge.reserveExoticScroll(
                         exoticScrollCode, appearance, source.quantity(), psionicResistance);
                 if (token > 0) {
+                    tacticalSirenSlot = sirenSlot;
+                    tacticalSirenTarget = sirenTarget;
                     tacticalScrollSource = source;
                     tacticalScrollToken = token;
                     tacticalScrollQuantity = source.quantity();
@@ -1614,6 +1627,8 @@ public final class RustFpsScene extends PixelScene {
         tacticalScrollToken = 0;
         tacticalScrollSource = null;
         tacticalScrollTarget = null;
+        tacticalSirenTarget = null;
+        tacticalSirenSlot = -1;
         tacticalSpiritTarget = null;
         tacticalScrollQuantity = 0;
         tacticalDivineTier = 0;
@@ -1909,6 +1924,31 @@ public final class RustFpsScene extends PixelScene {
                 && tacticalScrollSource.quantity() == tacticalScrollQuantity;
     }
 
+    private Mob sirenMobAt(int slot) {
+        if (activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()
+                || slot < 0 || slot >= activeLevelSnapshot.enemyRefs.length) return null;
+        Mob target = activeLevelSnapshot.enemyRefs[slot];
+        return target != null && target.isAlive() && target.alignment == Char.Alignment.ENEMY
+                && Dungeon.level.mobs.contains(target) ? target : null;
+    }
+
+    private boolean finishSiren() {
+        Mob mob = sirenMobAt(tacticalSirenSlot);
+        if (mob == null || mob != tacticalSirenTarget || Dungeon.hero == null
+                || !Dungeon.hero.isAlive()) return false;
+        int[] effects = activeLevelSnapshot.captureSirenEffects();
+        if (!bridge.commitSiren(tacticalScrollToken, tacticalSirenSlot, effects)) return false;
+        if ((effects[tacticalSirenSlot] & 1) != 0) {
+            int preRewardMaxHp = Dungeon.hero.HT;
+            Dungeon.hero.HP = Math.max(1, Math.round(bridge.state()[RustFpsBridge.PLAYER_HP]));
+            AllyBuff.affectAndLoot(mob, Dungeon.hero, ScrollOfSirensSong.Enthralled.class);
+            if (Dungeon.hero.HT != preRewardMaxHp) {
+                bridge.syncPotionVitals(Dungeon.hero.HP, Dungeon.hero.HT);
+            }
+        }
+        return true;
+    }
+
     private void validateTacticalScroll() {
         if (tacticalScrollToken != 0 && (!ownsReservedConsumable()
                 || (tacticalScrollSource instanceof Scroll
@@ -1917,6 +1957,7 @@ public final class RustFpsScene extends PixelScene {
                 || (tacticalSpiritTarget != null
                         && ScrollOfRemoveCurse
                                 .adjacentSpirit(Dungeon.hero) != tacticalSpiritTarget)
+                || (tacticalSirenTarget != null && sirenMobAt(tacticalSirenSlot) != tacticalSirenTarget)
                 || (tacticalScrollTarget != null
                         && !validTacticalTarget(tacticalScrollSource, tacticalScrollTarget)))) {
             bridge.tacticalScroll(tacticalScrollToken, 2);
@@ -2496,6 +2537,7 @@ public final class RustFpsScene extends PixelScene {
                 if (valid && exoticScrollCode == EXOTIC_DREAD) {
                     valid = confirmCampaignDread(tacticalScrollToken);
                 }
+                if (valid && exoticScrollCode == 12) valid = finishSiren();
                 if (valid && exoticScrollCode == EXOTIC_PRISM) {
                     valid = prismCampaignCompatible()
                             && Dungeon.hero != null && Dungeon.hero.isAlive()
@@ -2544,6 +2586,12 @@ public final class RustFpsScene extends PixelScene {
                         pendingEnchantment.apply.run();
                         Item.updateQuickslot();
                         showFpsHudFeedback(pendingEnchantment.name);
+                    } else if (source instanceof ScrollOfSirensSong) {
+                        revealTacticalItem(source);
+                        refreshTacticalCampaignWorld = true;
+                        com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.CHARMS);
+                        com.watabou.noosa.audio.Sample.INSTANCE.playDelayed(Assets.Sounds.LULLABY, 0.1f);
+                        showFpsHudFeedback("SIREN'S SONG");
                     } else if (source instanceof ScrollOfForesight) {
                         ((ScrollOfForesight)source).applyForFps(Dungeon.hero);
                         lastForesightCell = Dungeon.hero.pos;
@@ -6603,6 +6651,9 @@ public final class RustFpsScene extends PixelScene {
             for (int i = 0; i < count; i++) {
                 int base = RustFpsBridge.ENEMY_DATA_START + i * RustFpsBridge.ENEMY_DATA_STRIDE;
                 if (state[base + 3] < 0.5f) continue;
+                if (activeLevelSnapshot != null && i < activeLevelSnapshot.enemyRefs.length
+                        && activeLevelSnapshot.enemyRefs[i] != null
+                        && activeLevelSnapshot.enemyRefs[i].alignment == Char.Alignment.ALLY) continue;
                 alive++;
                 float dx = state[base] - playerX;
                 float dy = state[base + 1] - playerY;

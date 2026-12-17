@@ -175,6 +175,7 @@ pub struct FpsEnemyUnit {
     swept: bool,
     terror_vulnerable: bool,
     campaign_ally: bool,
+    siren_charm_remaining: f32,
     blindness_remaining: f32,
     amok: crate::amok::Amok,
     last_rival_damage_source: Option<u64>,
@@ -222,6 +223,7 @@ impl FpsEnemyUnit {
             swept: false,
             terror_vulnerable: true,
             campaign_ally: false,
+            siren_charm_remaining: 0.0,
             blindness_remaining: 0.0,
             amok: crate::amok::Amok::default(),
             last_rival_damage_source: None,
@@ -291,6 +293,7 @@ impl FpsEnemyUnit {
         if !alive {
             self.dread_remaining = 0.0;
             self.amok = crate::amok::Amok::default();
+            self.siren_charm_remaining = 0.0;
             self.brain.mark_dead();
         } else if !self.health.vitals().is_alive()
             || self.brain.mode() == crate::enemy::EnemyMode::Dead
@@ -1172,11 +1175,79 @@ impl FpsRuntime {
             if allied {
                 enemy.dread_remaining = 0.0;
             }
+            enemy.siren_charm_remaining = 0.0;
             enemy.amok = crate::amok::Amok::default();
             enemy.last_rival_damage_source = None;
             enemy.brain.cancel_target_for_faction_change();
         }
         true
+    }
+
+    /// The campaign validates its original Mob reference and immunity flags
+    /// before handing off the typed receipt. Apply once, only to the pinned slot.
+    pub fn commit_sirens_song(
+        &mut self,
+        token: u64,
+        selected: usize,
+        effect_flags: &[i32],
+        visible: &[bool],
+    ) -> bool {
+        let valid_receipt = self.exotic_scroll_receipt.is_some_and(|receipt| {
+            receipt.token == token && receipt.kind == ExoticScrollKind::SirensSong
+        });
+        if !valid_receipt
+            || !self.player_health.vitals().is_alive()
+            || effect_flags.len() != self.enemies.len()
+            || visible.len() != self.enemies.len()
+            || selected >= self.enemies.len()
+            || !visible[selected]
+            || !self.enemies[selected].is_living_hostile()
+            || effect_flags.iter().any(|&flags| !(0..=3).contains(&flags))
+        {
+            return false;
+        }
+        // Bit 0: permitted to become ally. Bit 1: susceptible to charm.
+        if effect_flags[selected] & 1 != 0 && !self.set_campaign_enemy_ally(selected, true) {
+            return false;
+        }
+        for (index, enemy) in self.enemies.iter_mut().enumerate() {
+            if enemy.is_living_hostile() && visible[index] && effect_flags[index] & 2 != 0 {
+                enemy.siren_charm_remaining = enemy.siren_charm_remaining.max(10.0);
+                enemy.brain.cancel_target_for_faction_change();
+            }
+        }
+        self.player_health
+            .status_effects_mut()
+            .clear(StatusKind::Invisibility);
+        self.exotic_scroll_receipt = None;
+        true
+    }
+
+    pub fn siren_aim_target(
+        &self,
+        ray: AimRay,
+        wall_distance: Option<f32>,
+        collision: GridCollision<'_>,
+    ) -> Option<usize> {
+        use crate::hitscan::resolve_hitscan;
+        let mut best = None;
+        let mut nearest = 12.0;
+        for (index, enemy) in self.enemies.iter().enumerate() {
+            if !enemy.is_living_hostile() {
+                continue;
+            }
+            let mut hitbox = enemy.hitbox();
+            hitbox.center.z += collision
+                .floor_height_at(enemy.brain.position())
+                .unwrap_or(0.0);
+            if let Ok(Some(hit)) =
+                resolve_hitscan(ray, std::slice::from_ref(&hitbox), nearest, wall_distance)
+            {
+                nearest = hit.distance;
+                best = Some(index);
+            }
+        }
+        best
     }
 
     pub fn set_enemy_terror_vulnerable(&mut self, index: usize, vulnerable: bool) {
@@ -3555,6 +3626,9 @@ impl FpsRuntime {
             }));
         }
         for (enemy_index, enemy) in self.enemies.iter_mut().enumerate() {
+            let charmed = enemy.siren_charm_remaining > 0.0;
+            enemy.siren_charm_remaining =
+                (enemy.siren_charm_remaining - input.delta_seconds).max(0.0);
             let sense = sense_for_enemy(input.enemy_senses, enemy_index, enemy.id());
             let rival = if enemy.campaign_ally {
                 let source = crate::amok::Candidate {
@@ -3588,6 +3662,7 @@ impl FpsRuntime {
                 player_position,
                 player_alive,
                 player_visible: sense.player_visible
+                    && !charmed
                     && !player_invisible
                     && within_blind_sight(
                         enemy.brain.position(),
@@ -3889,6 +3964,7 @@ impl FpsRuntime {
                 .iter_mut()
                 .find(|e| e.id() == hit.event.target_id)
             {
+                target.siren_charm_remaining = (target.siren_charm_remaining - 5.0).max(0.0);
                 target.last_rival_damage_source = (hit.event.source_id != player_id
                     && hit.event.source_id != 0)
                     .then_some(hit.event.source_id);
@@ -5302,6 +5378,31 @@ mod tests {
                 .player_status_effects
                 .is_active(EnemyStatusEffect::Cripple));
         }
+    }
+
+    #[test]
+    fn siren_receipt_rejects_stale_targets_and_charms_conversion_immune_enemy() {
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let mut game = runtime(Vec2::new(12.5, 14.5));
+        let token = game
+            .start_exotic_scroll(ExoticScrollKind::SirensSong, 13, 1, 44)
+            .unwrap();
+        for _ in 0..53 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+        }
+        assert!(!game.commit_sirens_song(token, 0, &[2], &[true]));
+        game.step(input(STEP, false, &[], None), collision).unwrap();
+        assert!(!game.commit_sirens_song(token, 0, &[2], &[false]));
+        assert!(!game.commit_sirens_song(token, 1, &[2], &[true]));
+        assert!(game.commit_sirens_song(token, 0, &[2], &[true]));
+        assert!(!game.commit_sirens_song(token, 0, &[1], &[true]));
+        assert!(!game.enemies[0].campaign_ally());
+        assert_eq!(game.enemies[0].siren_charm_remaining, 10.0);
+        for _ in 0..120 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+        }
+        assert!((game.enemies[0].siren_charm_remaining - 9.0).abs() < 0.001);
     }
 
     #[test]

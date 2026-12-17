@@ -16,7 +16,7 @@ tests=(
     FpsEarthenArmorPotionTest FpsShieldingPotionTest FpsArcaneArmorElixirTest FpsArmorInteropTest
     FpsArmorEquipmentTest
     FpsMightElixirTest FpsHoneyedElixirTest
-    FpsRechargingTest FpsMirrorImageTest FpsPrismaticImageTest FpsExoticStaminaTest FpsMasteryPotionTest
+    FpsRechargingTest FpsMirrorImageTest FpsPrismaticImageTest FpsSirensSongTest FpsExoticStaminaTest FpsMasteryPotionTest
     FpsAquaticElixirTest FpsMysticalEnergyTest FpsPassageTest FpsCampaignDialogueTest FpsProximityTest
     FpsMenuSettingsTest
     FpsTitleNavigationTest
