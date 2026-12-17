@@ -71,6 +71,15 @@ public class SPDSettings extends GameSettings {
 		put("wolf_dev_console", enabled);
 	}
 
+	/** Experimental touch buttons; changed from the title-screen LAB only. */
+	public static boolean wolfTouchLean() {
+		return getBoolean("wolf_touch_lean", false);
+	}
+
+	public static void wolfTouchLean(boolean enabled) {
+		put("wolf_touch_lean", enabled);
+	}
+
 	public static int wolfHudScale() { return getInt("wolf_hud_scale", 100, 75, 100); }
 	public static void wolfHudScale(int value) { put("wolf_hud_scale", value); }
 	public static int wolfHudAlpha() { return getInt("wolf_hud_alpha", 80, 35, 100); }

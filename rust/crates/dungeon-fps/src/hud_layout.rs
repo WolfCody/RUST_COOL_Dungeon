@@ -5,6 +5,7 @@
 pub const RECT_COUNT: usize = 16;
 pub const FIELD_HUD_FLOATS: usize = RECT_COUNT * 4 + 16;
 pub const EXTENDED_HUD_FLOATS: usize = FIELD_HUD_FLOATS + 4;
+pub const BLADE_STYLE_HUD_FLOATS: usize = EXTENDED_HUD_FLOATS + 4;
 
 // ABI order: status, pack, exit, lean L/R, swap, light, jump, grenade,
 // reset, interact, parry, primary, secondary, feedback, tactical.
@@ -64,6 +65,16 @@ pub fn extended_hud_layout(blade: bool) -> [f32; EXTENDED_HUD_FLOATS] {
     let mut out = [0.0; EXTENDED_HUD_FLOATS];
     out[..FIELD_HUD_FLOATS].copy_from_slice(&field_hud_layout(blade));
     out[FIELD_HUD_FLOATS..].copy_from_slice(if blade { &BLADE_SLOTS } else { &CLAW_SLOTS });
+    out
+}
+
+/// Reuse the modern support palette without changing any combat/input bounds.
+/// The last rectangle only places the resting movement indicator.
+pub fn styled_blade_hud() -> [f32; BLADE_STYLE_HUD_FLOATS] {
+    let mut out = [0.0; BLADE_STYLE_HUD_FLOATS];
+    out[..EXTENDED_HUD_FLOATS].copy_from_slice(&extended_hud_layout(true));
+    out[RECT_COUNT * 4..FIELD_HUD_FLOATS].copy_from_slice(&CLAW_THEME);
+    out[EXTENDED_HUD_FLOATS..].copy_from_slice(&[0.066, 0.707, 0.078, 0.156]);
     out
 }
 
@@ -327,6 +338,30 @@ mod tests {
     }
 
     #[test]
+    fn modern_blade_style_does_not_change_any_touch_rectangle() {
+        let packet = styled_blade_hud();
+        let legacy = extended_hud_layout(true);
+        assert_eq!(&packet[..RECT_COUNT * 4], &legacy[..RECT_COUNT * 4]);
+        assert_eq!(&packet[FIELD_HUD_FLOATS..EXTENDED_HUD_FLOATS], &BLADE_SLOTS);
+        assert_eq!(&packet[RECT_COUNT * 4..FIELD_HUD_FLOATS], &CLAW_THEME);
+        let stick: [f32; 4] = packet[EXTENDED_HUD_FLOATS..].try_into().unwrap();
+        for aspect in [4.0 / 3.0, 16.0 / 9.0, 20.0 / 9.0] {
+            let width = stick[3] / aspect;
+            let painted = [
+                stick[0] + (stick[2] - width) * 0.5,
+                stick[1],
+                width,
+                stick[3],
+            ];
+            assert!(painted[0] >= 0.0 && painted[0] + width < 0.38 && painted[1] >= 0.38);
+            assert!(!overlaps(painted, BLADE_SLOTS));
+            for rect in BLADE {
+                assert!(!overlaps(painted, rect));
+            }
+        }
+    }
+
+    #[test]
     fn claw_keeps_index_pads_high_and_thumb_lanes_clear() {
         assert_eq!(&extended_hud_layout(false)[FIELD_HUD_FLOATS..], &CLAW_SLOTS);
         assert_eq!(&extended_hud_layout(true)[FIELD_HUD_FLOATS..], &BLADE_SLOTS);
@@ -338,6 +373,18 @@ mod tests {
         for rect in STANDARD {
             assert!(!overlaps(rect, [0.05, 0.65, 0.25, 0.18]));
             assert!(!overlaps(rect, [0.51, 0.49, 0.32, 0.35]));
+        }
+    }
+
+    #[test]
+    fn disabled_lean_does_not_consume_a_touch() {
+        let packet = claw_layout([1536.0, 691.0], [0.0; 4], 1.0, 0.8).unwrap();
+        for index in [3, 4] {
+            let p = &packet[index * 4..index * 4 + 4];
+            let (x, y) = (p[0] + p[2] * 0.5, p[1] + p[3] * 0.5);
+            assert_eq!(claw_touch(&packet, x, y, 1 << index, 0), index as i32);
+            let normal_route = if x >= 0.38 { LOOK_TOUCH } else { -1 };
+            assert_eq!(claw_touch(&packet, x, y, 0, 0), normal_route);
         }
     }
 
