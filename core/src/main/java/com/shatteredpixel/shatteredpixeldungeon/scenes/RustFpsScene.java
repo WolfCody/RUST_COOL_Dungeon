@@ -34,6 +34,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfDiv
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfPassage;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfForesight;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfPsionicBlast;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfAntiMagic;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Foresight;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfMysticalEnergy;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
@@ -955,6 +956,7 @@ public final class RustFpsScene extends PixelScene {
             take2DMagicalSight();
             take2DBarkskin();
             take2DArcaneArmor();
+            take2DAntiMagic();
             importCampaignBarrier();
             wandRechargeActive = live && activeLevelSnapshot != null;
             artifactRechargeActive = live && activeLevelSnapshot != null;
@@ -1187,6 +1189,7 @@ public final class RustFpsScene extends PixelScene {
     private final Item[] tacticalScratch = new Item[8];
 
     private static final int EXOTIC_PRISM = 5;
+    private static final int EXOTIC_ANTI_MAGIC = 7;
 
     private static int directExoticScrollCode(Item item) {
         if (item instanceof ScrollOfPrismaticImage) {
@@ -1195,6 +1198,7 @@ public final class RustFpsScene extends PixelScene {
         if (item instanceof ScrollOfDivination) return 1;
         if (item instanceof ScrollOfForesight) return 2;
         if (item instanceof ScrollOfPsionicBlast) return 6;
+        if (item instanceof ScrollOfAntiMagic) return EXOTIC_ANTI_MAGIC;
         if (item instanceof ScrollOfPassage) return EXOTIC_PASSAGE;
         if (item instanceof ScrollOfMysticalEnergy) return 4;
         return 0;
@@ -1851,6 +1855,60 @@ public final class RustFpsScene extends PixelScene {
                 && activeLevelSnapshot.isCurrentFloor() && Dungeon.hero != null && Dungeon.hero.isAlive();
     }
 
+    private void take2DAntiMagic() {
+        if (!canTransferCampaignDefense()) return;
+        MagicImmune existing = Dungeon.hero.buff(MagicImmune.class);
+        if (existing != null && bridge.state()[RustFpsBridge.ANTI_MAGIC_SECONDS] <= 0f) {
+            float remaining = Math.min(MagicImmune.DURATION, existing.cooldown());
+            long[] words = remaining > 0f ? bridge.realtimeStatus() : null;
+            if (words != null) {
+                words[RustFpsBridge.ANTI_MAGIC_SAVE_WORD] = Double.doubleToLongBits(remaining);
+                bridge.restoreRealtimeStatus(words);
+            }
+        }
+        mirrorAntiMagicToCampaign();
+    }
+
+    // Reuse the campaign's original immunity/resist list, artifact and spell
+    // gates, and Ring of Might HP behavior. Rust advances the only live clock.
+    private void mirrorAntiMagicToCampaign() {
+        if (!canTransferCampaignDefense()) return;
+        Hero hero = Dungeon.hero;
+        MagicImmune existing = hero.buff(MagicImmune.class);
+        float[] state = bridge.state();
+        float remaining = state[RustFpsBridge.ANTI_MAGIC_SECONDS];
+        if (state[RustFpsBridge.PLAYER_ALIVE] <= 0.5f) return;
+        if ((remaining > 0f) != (existing != null)) {
+            hero.HP = Math.min(hero.HT, Math.max(1, (int)state[RustFpsBridge.PLAYER_HP]));
+            if (remaining > 0f) existing = Buff.affect(hero, MagicImmune.class);
+            else { existing.detach(); existing = null; }
+            bridge.syncPotionVitals(hero.HP, hero.HT);
+        }
+        if (existing != null) existing.syncFromFps(remaining);
+    }
+
+    /** Hand ownership to real 2D turns even after loading a 3D save in classic mode. */
+    static void adoptAntiMagicIn2D(Hero hero) {
+        long[] words = hero.fpsRealtimeStatus();
+        int index = RustFpsBridge.ANTI_MAGIC_SAVE_WORD;
+        if (words == null || words.length <= index || words[index] == 0) return;
+        double remaining = Double.longBitsToDouble(words[index]);
+        if (hero.isAlive() && remaining > 0 && remaining <= MagicImmune.DURATION) {
+            Buff.affect(hero, MagicImmune.class).syncFromFps((float)remaining);
+        }
+        words[index] = 0;
+    }
+
+    private void returnAntiMagicTo2D() {
+        if (!canTransferCampaignDefense()) return;
+        mirrorAntiMagicToCampaign();
+        long[] words = bridge.realtimeStatus();
+        if (words != null && words[RustFpsBridge.ANTI_MAGIC_SAVE_WORD] != 0) {
+            words[RustFpsBridge.ANTI_MAGIC_SAVE_WORD] = 0;
+            bridge.restoreRealtimeStatus(words);
+        }
+    }
+
     private void take2DArcaneArmor() {
         if (!canTransferCampaignDefense()) return;
         ArcaneArmor existing = Dungeon.hero.buff(ArcaneArmor.class);
@@ -2161,6 +2219,10 @@ public final class RustFpsScene extends PixelScene {
                     } else if (exoticScrollCode == EXOTIC_PRISM) {
                         revealTacticalItem(source);
                         showFpsHudFeedback("PRISMATIC GUARD / READY");
+                    } else if (exoticScrollCode == EXOTIC_ANTI_MAGIC) {
+                        revealTacticalItem(source);
+                        mirrorAntiMagicToCampaign();
+                        showFpsHudFeedback("ANTI-MAGIC / ACTIVE");
                     } else if (source instanceof ScrollOfPsionicBlast) {
                         revealTacticalItem(source);
                         com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.BLAST);
@@ -4036,6 +4098,7 @@ public final class RustFpsScene extends PixelScene {
             returnMagicalSightTo2D();
             returnBarkskinTo2D();
             returnArcaneArmorTo2D();
+            returnAntiMagicTo2D();
             returnBarrierTo2D();
             captureRealtimeStatus(Dungeon.hero);
             RustGameModeBridge.leaveFpsMode();
@@ -4251,6 +4314,7 @@ public final class RustFpsScene extends PixelScene {
             finishTacticalScroll();
             revealMagicalSightTerrain();
             mirrorArcaneArmorToCampaign();
+            mirrorAntiMagicToCampaign();
             mirrorBarrierToCampaign();
             pumpWandRecharge();
             pumpArtifactRecharge();
@@ -6040,6 +6104,7 @@ public final class RustFpsScene extends PixelScene {
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.POTION_CONFUSION_SECONDS], "CONFUSED");
             boolean harmful = realtimeEffects.length() != 0;
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.MAGICAL_SIGHT_SECONDS], "MAGICAL SIGHT");
+            appendDebuffLabel(realtimeEffects, state[RustFpsBridge.ANTI_MAGIC_SECONDS], "ANTI-MAGIC");
             int barkskin = (int)state[RustFpsBridge.BARKSKIN_LEVEL];
             if (barkskin > 0) {
                 if (realtimeEffects.length() > 0) realtimeEffects.append("  ");

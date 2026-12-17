@@ -157,7 +157,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int ARCANE_ARMOR_DECAY = ARCANE_ARMOR_LEVEL + 1;
     public static final int BARRIER_POINTS = ARCANE_ARMOR_DECAY + 1;
     public static final int BARRIER_PARTIAL_LOSS = BARRIER_POINTS + 1;
-    public static final int STATE_FLOATS = BARRIER_PARTIAL_LOSS + 1;
+    public static final int ANTI_MAGIC_SECONDS = BARRIER_PARTIAL_LOSS + 1;
+    public static final int STATE_FLOATS = ANTI_MAGIC_SECONDS + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -613,7 +614,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int BARKSKIN_SAVE_WORD = MAGICAL_SIGHT_SAVE_WORD + 1;
     public static final int ARCANE_ARMOR_SAVE_WORD = BARKSKIN_SAVE_WORD + 1;
     public static final int BARRIER_SAVE_WORD = ARCANE_ARMOR_SAVE_WORD + 1;
-    public static final int REALTIME_STATUS_WORDS = BARRIER_SAVE_WORD + 2;
+    public static final int ANTI_MAGIC_SAVE_WORD = BARRIER_SAVE_WORD + 2;
+    public static final int REALTIME_STATUS_WORDS = ANTI_MAGIC_SAVE_WORD + 1;
 
     public long[] realtimeStatus() {
         requireOpen();
@@ -658,6 +660,8 @@ public final class RustFpsBridge implements AutoCloseable {
         boolean present = words.length >= BARRIER_SAVE_WORD + 2;
         state[BARRIER_POINTS] = present ? words[BARRIER_SAVE_WORD] : 0;
         state[BARRIER_PARTIAL_LOSS] = present ? Float.intBitsToFloat((int)words[BARRIER_SAVE_WORD + 1]) : 0f;
+        state[ANTI_MAGIC_SECONDS] = words.length > ANTI_MAGIC_SAVE_WORD
+                ? (float)Double.longBitsToDouble(words[ANTI_MAGIC_SAVE_WORD]) : 0f;
     }
 
     private void updateArcaneArmorReadout(long word) {

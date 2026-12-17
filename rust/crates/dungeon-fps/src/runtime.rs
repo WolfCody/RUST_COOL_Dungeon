@@ -591,6 +591,7 @@ pub struct FpsRuntime {
     player_blindness_remaining: f32,
     cleansing_remaining: f64,
     magical_sight_remaining: f64,
+    anti_magic_remaining: f64,
     barkskin: crate::barkskin::Barkskin,
     barkskin_roll_state: u64,
     arcane_armor: crate::arcane_armor::ArcaneArmor,
@@ -650,6 +651,7 @@ impl FpsRuntime {
             player_blindness_remaining: self.player_blindness_remaining,
             cleansing_remaining: self.cleansing_remaining,
             magical_sight_remaining: self.magical_sight_remaining,
+            anti_magic_remaining: self.anti_magic_remaining,
             barkskin: self.barkskin,
             barkskin_roll_state: self.barkskin_roll_state,
             arcane_armor: self.arcane_armor,
@@ -721,6 +723,7 @@ impl FpsRuntime {
             player_blindness_remaining: 0.0,
             cleansing_remaining: 0.0,
             magical_sight_remaining: 0.0,
+            anti_magic_remaining: 0.0,
             barkskin: crate::barkskin::Barkskin::default(),
             barkskin_roll_state: (u64::from(player.position().x.to_bits()) << 32)
                 | u64::from(player.position().y.to_bits()),
@@ -901,6 +904,39 @@ impl FpsRuntime {
             && self.acknowledge_scroll_receipt(token)
     }
 
+    const ANTI_MAGIC_DURATION: f64 = 20.0;
+
+    pub fn anti_magic_remaining(&self) -> f32 {
+        self.anti_magic_remaining as f32
+    }
+
+    fn anti_magic_resists_status(effect: EnemyStatusEffect) -> bool {
+        matches!(
+            effect,
+            EnemyStatusEffect::Weakness
+                | EnemyStatusEffect::Vulnerable
+                | EnemyStatusEffect::Hex
+                | EnemyStatusEffect::Degrade
+        )
+    }
+
+    fn clear_magic_afflictions(&mut self) {
+        for effect in [
+            EnemyStatusEffect::Weakness,
+            EnemyStatusEffect::Vulnerable,
+            EnemyStatusEffect::Hex,
+            EnemyStatusEffect::Degrade,
+        ] {
+            self.player_status_effects.remaining_seconds[effect.snapshot_slot()] = 0.0;
+        }
+        self.lullaby.wake();
+    }
+
+    fn start_anti_magic(&mut self) {
+        self.anti_magic_remaining = Self::ANTI_MAGIC_DURATION;
+        self.clear_magic_afflictions();
+    }
+
     pub fn magical_sight_remaining(&self) -> f32 {
         self.magical_sight_remaining as f32
     }
@@ -1073,6 +1109,7 @@ impl FpsRuntime {
             self.player_blindness_remaining = 0.0;
             self.cleansing_remaining = 0.0;
             self.magical_sight_remaining = 0.0;
+            self.anti_magic_remaining = 0.0;
             self.barkskin = crate::barkskin::Barkskin::default();
             self.arcane_armor = Default::default();
             self.reconcile_barrier(0, 0.0);
@@ -1647,7 +1684,7 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
-        if self.player_blindness_remaining > 0.0 {
+        if self.player_blindness_remaining > 0.0 || self.anti_magic_remaining > 0.0 {
             return Err(UseError::Unsupported);
         }
         if self.hands_busy()
@@ -2089,7 +2126,7 @@ impl FpsRuntime {
                 }
             }
         }
-        if let Some(profile) = psionic {
+        if let Some(profile) = psionic.filter(|_| self.anti_magic_remaining <= 0.0) {
             let base = (hero_max_hp as f32 * 0.5 * 0.9f32.powi(affected)).round();
             let event = FpsDamageEvent {
                 source_id,
@@ -2115,8 +2152,10 @@ impl FpsRuntime {
                 self.player_blindness_remaining = RETRIBUTION_BLIND_SECONDS;
             }
             let weakness = EnemyStatusEffect::Weakness;
-            self.player_status_effects.apply(weakness);
-            if psionic.is_some() {
+            if self.anti_magic_remaining <= 0.0 {
+                self.player_status_effects.apply(weakness);
+            }
+            if psionic.is_some() && self.anti_magic_remaining <= 0.0 {
                 let remaining =
                     &mut self.player_status_effects.remaining_seconds[weakness.snapshot_slot()];
                 *remaining = remaining.max(weakness.duration_seconds() * 5.0);
@@ -2200,7 +2239,7 @@ impl FpsRuntime {
         } else if pending.identity.code == 4 {
             self.wand_recharge.refresh();
         } else if pending.identity.code == 6 {
-            if self.cleansing_remaining <= 0.0 {
+            if self.cleansing_remaining <= 0.0 && self.anti_magic_remaining <= 0.0 {
                 self.lullaby.apply();
             }
             for (index, enemy) in self.enemies.iter_mut().enumerate() {
@@ -2277,7 +2316,8 @@ impl FpsRuntime {
     const MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS: usize = Self::CLEANSING_EFFECT_SNAPSHOT_WORDS + 1;
     const BARKSKIN_EFFECT_SNAPSHOT_WORDS: usize = Self::MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS + 1;
     const ARCANE_EFFECT_SNAPSHOT_WORDS: usize = Self::BARKSKIN_EFFECT_SNAPSHOT_WORDS + 1;
-    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::ARCANE_EFFECT_SNAPSHOT_WORDS + 2;
+    const BARRIER_EFFECT_SNAPSHOT_WORDS: usize = Self::ARCANE_EFFECT_SNAPSHOT_WORDS + 2;
+    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::BARRIER_EFFECT_SNAPSHOT_WORDS + 1;
 
     pub fn player_effect_snapshot(&self) -> [u64; Self::PLAYER_EFFECT_SNAPSHOT_WORDS] {
         let mut words = [0; Self::PLAYER_EFFECT_SNAPSHOT_WORDS];
@@ -2306,6 +2346,7 @@ impl FpsRuntime {
                 (u64::from(self.barrier_tick.to_bits()) << 32)
                     | u64::from(self.barrier_loss.to_bits());
         }
+        words[Self::BARRIER_EFFECT_SNAPSHOT_WORDS] = self.anti_magic_remaining.to_bits();
         words
     }
 
@@ -2324,6 +2365,7 @@ impl FpsRuntime {
             || len == Self::MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS
             || len == Self::BARKSKIN_EFFECT_SNAPSHOT_WORDS
             || len == Self::ARCANE_EFFECT_SNAPSHOT_WORDS
+            || len == Self::BARRIER_EFFECT_SNAPSHOT_WORDS
             || len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS
     }
 
@@ -2430,7 +2472,7 @@ impl FpsRuntime {
         } else {
             Default::default()
         };
-        let (barrier, barrier_tick, barrier_loss) = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+        let (barrier, barrier_tick, barrier_loss) = if len >= Self::BARRIER_EFFECT_SNAPSHOT_WORDS {
             let amount = i32::try_from(words[Self::ARCANE_EFFECT_SNAPSHOT_WORDS])
                 .map_err(|_| StatusError::InvalidSnapshot)?;
             let phases = words[Self::ARCANE_EFFECT_SNAPSHOT_WORDS + 1];
@@ -2445,6 +2487,15 @@ impl FpsRuntime {
             (amount, tick, loss)
         } else {
             (0, 0.0, 0.0)
+        };
+        let anti_magic = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+            let seconds = f64::from_bits(words[Self::BARRIER_EFFECT_SNAPSHOT_WORDS]);
+            if !(0.0..=Self::ANTI_MAGIC_DURATION).contains(&seconds) {
+                return Err(StatusError::InvalidSnapshot);
+            }
+            seconds
+        } else {
+            0.0
         };
         let status = words[..status_len]
             .try_into()
@@ -2470,6 +2521,10 @@ impl FpsRuntime {
             self.player_health.set_barrier(barrier);
             self.barrier_tick = barrier_tick;
             self.barrier_loss = barrier_loss;
+            self.anti_magic_remaining = anti_magic;
+            if anti_magic > 0.0 {
+                self.clear_magic_afflictions();
+            }
         }
         Ok(())
     }
@@ -2738,7 +2793,7 @@ impl FpsRuntime {
         let mut rune_cast_marker = false;
         // Status can change after reservation (for example on a campaign
         // callback). Losing the ability to read must not commit the scroll.
-        if self.player_blindness_remaining > 0.0
+        if (self.player_blindness_remaining > 0.0 || self.anti_magic_remaining > 0.0)
             && (self.pending_scroll.is_some() || self.pending_exotic_scroll.is_some())
         {
             self.cancel_uncommitted_cast();
@@ -2753,6 +2808,8 @@ impl FpsRuntime {
             (self.cleansing_remaining - f64::from(input.delta_seconds)).max(0.0);
         self.magical_sight_remaining =
             (self.magical_sight_remaining - f64::from(input.delta_seconds)).max(0.0);
+        self.anti_magic_remaining =
+            (self.anti_magic_remaining - f64::from(input.delta_seconds)).max(0.0);
         self.barkskin.advance(input.delta_seconds);
         self.arcane_armor.advance(input.delta_seconds);
         self.advance_barrier(input.delta_seconds);
@@ -2787,6 +2844,7 @@ impl FpsRuntime {
             self.player_blindness_remaining = 0.0;
             self.cleansing_remaining = 0.0;
             self.magical_sight_remaining = 0.0;
+            self.anti_magic_remaining = 0.0;
             self.barkskin = crate::barkskin::Barkskin::default();
             self.arcane_armor = Default::default();
             self.reconcile_barrier(0, 0.0);
@@ -3193,7 +3251,10 @@ impl FpsRuntime {
             damage.push(FpsDamageFeedback::from_resolution(event, resolution));
             if !impact.can_hit_hostile && self.cleansing_remaining <= 0.0 {
                 if let Some(effect) = impact.on_hit_status_effect {
-                    self.player_status_effects.apply(effect);
+                    if self.anti_magic_remaining <= 0.0 || !Self::anti_magic_resists_status(effect)
+                    {
+                        self.player_status_effects.apply(effect);
+                    }
                 }
             }
         }
@@ -3505,21 +3566,25 @@ impl FpsRuntime {
                 self.apply_hostile_hit(event, damage)?;
                 continue;
             }
-            let arcane_reduction =
-                if attack.style == EnemyAttackStyle::MagicBolt && self.arcane_armor.level > 0 {
-                    self.enemies
-                        .iter_mut()
-                        .find(|enemy| enemy.brain.id() == attack.enemy_id)
-                        .map_or(0, |enemy| {
-                            i32::from(
-                                enemy
-                                    .brain
-                                    .normal_int_range(0, u16::from(self.arcane_armor.level)),
-                            )
-                        })
-                } else {
-                    0
-                };
+            let immune =
+                attack.style == EnemyAttackStyle::MagicBolt && self.anti_magic_remaining > 0.0;
+            let arcane_reduction = if !immune
+                && attack.style == EnemyAttackStyle::MagicBolt
+                && self.arcane_armor.level > 0
+            {
+                self.enemies
+                    .iter_mut()
+                    .find(|enemy| enemy.brain.id() == attack.enemy_id)
+                    .map_or(0, |enemy| {
+                        i32::from(
+                            enemy
+                                .brain
+                                .normal_int_range(0, u16::from(self.arcane_armor.level)),
+                        )
+                    })
+            } else {
+                0
+            };
             let vulnerable_multiplier = [1.33_f32];
             let post_armor_multipliers: &[f32] = if self.player_status_effects.is_vulnerable() {
                 &vulnerable_multiplier
@@ -3528,6 +3593,7 @@ impl FpsRuntime {
             };
             let armor_reductions = [self.physical_armor_reduction(event), arcane_reduction];
             let modifiers = DamageModifiers {
+                immune,
                 post_champion_reductions: &armor_reductions,
                 post_armor_multipliers,
                 ..DamageModifiers::neutral()
@@ -3539,7 +3605,10 @@ impl FpsRuntime {
             damage.push(FpsDamageFeedback::from_resolution(event, resolution));
             if self.cleansing_remaining <= 0.0 {
                 if let Some(effect) = attack.status_effect {
-                    self.player_status_effects.apply(effect);
+                    if self.anti_magic_remaining <= 0.0 || !Self::anti_magic_resists_status(effect)
+                    {
+                        self.player_status_effects.apply(effect);
+                    }
                 }
             }
         }
@@ -3572,6 +3641,7 @@ impl FpsRuntime {
             self.player_blindness_remaining = 0.0;
             self.cleansing_remaining = 0.0;
             self.magical_sight_remaining = 0.0;
+            self.anti_magic_remaining = 0.0;
             self.barkskin = crate::barkskin::Barkskin::default();
             self.arcane_armor = Default::default();
             self.reconcile_barrier(0, 0.0);
@@ -6320,6 +6390,106 @@ mod tests {
         let mut bad = saved;
         bad[FpsRuntime::ARCANE_EFFECT_SNAPSHOT_WORDS + 1] = u64::from(f32::NAN.to_bits());
         assert!(restored.restore_player_effect_snapshot(&bad).is_err());
+    }
+
+    #[test]
+    fn anti_magic_exotic_rune_blocks_magic_but_not_physical_after_its_marker() {
+        let mut game = runtime(Vec2::new(10.0, 6.0));
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        game.player_status_effects.apply(EnemyStatusEffect::Degrade);
+        game.player_status_effects.apply(EnemyStatusEffect::Cripple);
+        let canceled = game
+            .start_exotic_scroll(ExoticScrollKind::AntiMagic, 18, 2, 7)
+            .unwrap();
+        assert!(game.cancel_identify_scroll(canceled));
+        assert_eq!(game.anti_magic_remaining(), 0.0);
+        let token = game
+            .start_exotic_scroll(ExoticScrollKind::AntiMagic, 18, 2, 7)
+            .unwrap();
+        for _ in 0..53 {
+            game.step(input(STEP, false, &[], None), grid).unwrap();
+            assert_eq!(game.anti_magic_remaining(), 0.0);
+        }
+        game.step(input(STEP, false, &[], None), grid).unwrap();
+        assert_eq!(game.anti_magic_remaining(), 20.0);
+        assert_eq!(game.exotic_scroll_receipt().unwrap().remaining_count, 1);
+        assert!(game.acknowledge_scroll_receipt(token));
+        assert!(!game
+            .player_status_effects
+            .is_active(EnemyStatusEffect::Degrade));
+        assert!(game
+            .player_status_effects
+            .is_active(EnemyStatusEffect::Cripple));
+        assert_eq!(
+            game.start_exotic_scroll(ExoticScrollKind::Divination, 18, 1, 7),
+            Err(UseError::Unsupported)
+        );
+        assert_eq!(game.start_scroll(None, 7), Err(UseError::Unsupported));
+        let saved = game.player_effect_snapshot();
+
+        let hit = |mut target: FpsRuntime, style| {
+            target.enemies[0].brain = EnemyBrain::new(
+                7,
+                Vec2::new(
+                    10.0,
+                    if style == EnemyAttackStyle::Melee {
+                        9.5
+                    } else {
+                        6.0
+                    },
+                ),
+                EnemyConfig {
+                    sight_range: 8.0,
+                    attack_range: 7.0,
+                    attack_windup_seconds: 0.01,
+                    attack_style: style,
+                    attack_damage: 26,
+                    attack_skill: 11,
+                    on_hit_status_effect: Some(EnemyStatusEffect::Hex),
+                    on_hit_status_chance_percent: 100,
+                    ..EnemyConfig::default()
+                },
+            )
+            .unwrap();
+            let visible = [FpsEnemySense {
+                enemy_id: 7,
+                player_visible: true,
+                magic_bolt_path_clear: true,
+                noise: None,
+            }];
+            let mut frame = input(0.01, false, &visible, None);
+            frame.player_defense_skill = 0;
+            let hp = target.player_health.vitals().hp();
+            for _ in 0..5 {
+                target.step(frame, grid).unwrap();
+            }
+            (
+                hp - target.player_health.vitals().hp(),
+                target
+                    .player_status_effects
+                    .is_active(EnemyStatusEffect::Hex),
+            )
+        };
+        assert_eq!(hit(game.clone(), EnemyAttackStyle::MagicBolt), (0, false));
+        assert!(hit(game.clone(), EnemyAttackStyle::Melee).0 > 0);
+        game.restore_player_effect_snapshot(&saved[..FpsRuntime::BARRIER_EFFECT_SNAPSHOT_WORDS])
+            .unwrap();
+        assert_eq!(game.anti_magic_remaining(), 0.0);
+        assert!(hit(game.clone(), EnemyAttackStyle::MagicBolt).0 > 0);
+
+        game.restore_player_effect_snapshot(&saved).unwrap();
+        game.player_health.sync_campaign_health(50, true);
+        assert_eq!(
+            game.heal_player(7),
+            7,
+            "ordinary healing is not AntiMagic damage"
+        );
+        for _ in 0..2410 {
+            game.step(input(STEP, false, &[], None), grid).unwrap();
+        }
+        assert_eq!(game.anti_magic_remaining(), 0.0);
+        assert!(hit(game, EnemyAttackStyle::MagicBolt).0 > 0);
     }
 
     #[test]
