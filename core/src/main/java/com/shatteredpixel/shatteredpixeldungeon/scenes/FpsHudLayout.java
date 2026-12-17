@@ -80,6 +80,11 @@ final class FpsHudLayout {
     static final Rect DEV_DZEK = new Rect(.10f, .79f, .30f, .105f);
     static final Rect DZEK_BACK = new Rect(.78f, .06f, .18f, .11f);
     static final Rect DZEK_STUDIO = new Rect(.04f, .06f, .20f, .11f);
+    static final Rect DZEK_MODE = new Rect(.27f, .06f, .20f, .11f);
+    static final Rect DZEK_FOCUS = new Rect(.51f, .06f, .20f, .11f);
+    static final Rect DZEK_STICK = new Rect(.04f, .67f, .22f, .27f);
+    static final Rect DZEK_UP = new Rect(.82f, .65f, .14f, .13f);
+    static final Rect DZEK_DOWN = new Rect(.82f, .81f, .14f, .13f);
     static final Rect DZEK_ZOOM_OUT = new Rect(.04f, .82f, .11f, .12f);
     static final Rect DZEK_ZOOM_IN = new Rect(.16f, .82f, .11f, .12f);
 

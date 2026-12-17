@@ -43,6 +43,7 @@ utils=core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/utils
             /private static native boolean nativeRestoreCampaignLoadout(/p
             /private static native boolean nativeSetBlackWolfDzek(/p
             /private static native boolean nativeDzekInspect(/p
+            /private static native boolean nativeDzekFly(/,/float\[\] frame);/p
             /private static native float\[\] nativeDzekBody(/p
             /private static native boolean nativeResetClock(/p
             /private static native void nativeDestroy(/p' "$utils/RustFpsBridge.java" |

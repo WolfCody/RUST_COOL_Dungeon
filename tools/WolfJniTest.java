@@ -552,7 +552,7 @@ public final class WolfJniTest {
                 }
                 check(vertices == 880 * 3);
             }
-            float[] spectator = new float[22];
+            float[] spectator = new float[23];
             check(!nativeDzekInspect(standard, 0, 0f, 0f, spectator));
             check(nativeDzekBody(standard) == null);
             check(nativeDzekInspect(wolf, 0, 0f, 0f, spectator));
@@ -568,6 +568,21 @@ public final class WolfJniTest {
             check(nativeDzekInspect(wolf, 3, 0f, 0f, spectator));
             check(spectator[21] == 1f);
             check(!nativeDzekInspect(wolf, 1, Float.NaN, 0f, spectator));
+            check(!nativeDzekFly(wolf, .04f, 1f, 1f, 1f, 0f, 0f, spectator));
+            check(nativeDzekInspect(wolf, 3, 0f, 0f, spectator)); // back to the level
+            check(nativeDzekInspect(wolf, 4, 0f, 0f, spectator));
+            float[] flyStart = spectator.clone();
+            check(flyStart[22] == 1f);
+            check(!nativeDzekFly(standard, .04f, 1f, 1f, 1f, .1f, .1f, spectator));
+            check(!nativeDzekFly(wolf, .04f, 1f, Float.NaN, 1f, .1f, .1f, spectator));
+            check(Arrays.equals(spectator, flyStart));
+            check(nativeDzekFly(wolf, .04f, 1f, 1f, 1f, .1f, .1f, spectator));
+            check(spectator[2] > flyStart[2] && spectator[3] != flyStart[3]
+                    && spectator[4] != flyStart[4]);
+            check(!Arrays.equals(Arrays.copyOf(flyStart, 2), Arrays.copyOf(spectator, 2)));
+            check(Arrays.equals(Arrays.copyOfRange(first, 5, 21), Arrays.copyOfRange(spectator, 5, 21)));
+            check(nativeDzekFly(wolf, .04f, 0f, 0f, 0f, 0f, 0f, new float[22]));
+            check(nativeDzekInspect(wolf, 5, 0f, 0f, spectator) && spectator[22] == 1f);
             // A stray step with movement/fire/switch input cannot mutate gameplay.
             float[] before = state.clone();
             check(nativeStepV2(wolf, .08f, 1f, 1f, .5f, .4f, 0f,
@@ -578,7 +593,8 @@ public final class WolfJniTest {
             check(nativeDzekInspect(wolf, -1, 0f, 0f, spectator));
             check(nativeDzekBody(wolf) == null);
             check(!nativeDzekInspect(wolf, 1, 0f, 0f, spectator));
-            System.out.println("Full Dzek avatar and isolated paused spectator JNI OK");
+            check(!nativeDzekFly(wolf, .04f, 1f, 0f, 0f, 0f, 0f, spectator));
+            System.out.println("Full Dzek avatar, orbit and isolated paused free flight JNI OK");
             // Explicit opt-out invalidates the cache, even with the same weapon.
             check(nativeSetBlackWolfDzek(wolf, false));
             check(nativeStepV2(wolf, 0f, 0f, 0f, 0f, 0f, 0f,

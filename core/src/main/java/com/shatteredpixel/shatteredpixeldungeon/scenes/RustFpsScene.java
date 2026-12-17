@@ -1290,6 +1290,11 @@ public final class RustFpsScene extends PixelScene {
         return bridge != null && bridge.dzekInspectorFrame() != null;
     }
 
+    private boolean dzekFlying() {
+        float[] frame = bridge == null ? null : bridge.dzekInspectorFrame();
+        return frame != null && frame[RustFpsBridge.DZEK_INSPECTOR_FLIGHT] > .5f;
+    }
+
     private boolean dzekInspectionAvailable() {
         return devAvailable() && bridge != null && bridge.usesBlackWolfDzek()
                 && hasValidFpsFrame && !campaignDialogue && !inCabin && !drivingSurfaceCar
@@ -1298,6 +1303,7 @@ public final class RustFpsScene extends PixelScene {
 
     private void openDzekInspection() {
         if (dzekInspectionAvailable() && bridge.dzekInspect(0, 0f, 0f)) {
+            bridge.dzekInspect(4, 0f, 0f);
             devConsoleOpen = false;
             clearInputState();
         } else {
@@ -3605,7 +3611,11 @@ public final class RustFpsScene extends PixelScene {
         // Rust camera responds to touch, never gameplay movement or attacks.
         if (dzekInspectionOpen()) {
             if (!dzekInspectionAvailable() || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)
-                    || Gdx.input.isKeyJustPressed(Input.Keys.F8)) closeDzekInspection();
+                    || Gdx.input.isKeyJustPressed(Input.Keys.F8)) {
+                closeDzekInspection();
+            } else if (dzekFlying() && touchInput != null) {
+                touchInput.flyInspector(Game.elapsed);
+            }
             return;
         }
 
@@ -4274,6 +4284,29 @@ public final class RustFpsScene extends PixelScene {
         private float lookLastX, lookLastY;
         private int inspectorPointer = -1;
         private int inspectorLastX, inspectorLastY;
+        private int inspectorMovePointer = -1, inspectorUpPointer = -1, inspectorDownPointer = -1;
+        private int inspectorMoveStartX, inspectorMoveStartY;
+        private float inspectorForward, inspectorRight, inspectorLookX, inspectorLookY;
+
+        private void clearInspectorPointers() {
+            inspectorPointer = inspectorMovePointer = inspectorUpPointer = inspectorDownPointer = -1;
+            inspectorForward = inspectorRight = inspectorLookX = inspectorLookY = 0f;
+        }
+
+        private float flightKey(int key) {
+            return Gdx.input.isKeyPressed(key) ? 1f : 0f;
+        }
+
+        private void flyInspector(float elapsed) {
+            float forward = inspectorForward + flightKey(Input.Keys.W) - flightKey(Input.Keys.S);
+            float right = inspectorRight + flightKey(Input.Keys.D) - flightKey(Input.Keys.A);
+            float up = (inspectorUpPointer >= 0 ? 1f : 0f) - (inspectorDownPointer >= 0 ? 1f : 0f)
+                    + flightKey(Input.Keys.E) - flightKey(Input.Keys.Q);
+            if (forward != 0f || right != 0f || up != 0f || inspectorLookX != 0f || inspectorLookY != 0f) {
+                bridge.dzekFly(elapsed, forward, right, up, inspectorLookX, inspectorLookY);
+                inspectorLookX = inspectorLookY = 0f;
+            }
+        }
         private float fireLastX, fireLastY;
         private int leanLeftPointer = -1;
         private int leanRightPointer = -1;
@@ -4331,9 +4364,23 @@ public final class RustFpsScene extends PixelScene {
                     closeDzekInspection();
                 } else if (FpsHudLayout.DZEK_STUDIO.contains(screenX, screenY, w, h)) {
                     bridge.dzekInspect(3, 0f, 0f);
-                } else if (FpsHudLayout.DZEK_ZOOM_OUT.contains(screenX, screenY, w, h)) {
+                } else if (FpsHudLayout.DZEK_MODE.contains(screenX, screenY, w, h)) {
+                    if (bridge.dzekInspect(4, 0f, 0f)) clearInspectorPointers();
+                } else if (FpsHudLayout.DZEK_FOCUS.contains(screenX, screenY, w, h)) {
+                    if (bridge.dzekInspect(5, 0f, 0f)) clearInspectorPointers();
+                } else if (dzekFlying() && FpsHudLayout.DZEK_STICK.contains(screenX, screenY, w, h)) {
+                    if (inspectorMovePointer == -1) {
+                        inspectorMovePointer = pointer;
+                        inspectorMoveStartX = screenX;
+                        inspectorMoveStartY = screenY;
+                    }
+                } else if (dzekFlying() && FpsHudLayout.DZEK_UP.contains(screenX, screenY, w, h)) {
+                    if (inspectorUpPointer == -1) inspectorUpPointer = pointer;
+                } else if (dzekFlying() && FpsHudLayout.DZEK_DOWN.contains(screenX, screenY, w, h)) {
+                    if (inspectorDownPointer == -1) inspectorDownPointer = pointer;
+                } else if (!dzekFlying() && FpsHudLayout.DZEK_ZOOM_OUT.contains(screenX, screenY, w, h)) {
                     bridge.dzekInspect(2, 1f, 0f);
-                } else if (FpsHudLayout.DZEK_ZOOM_IN.contains(screenX, screenY, w, h)) {
+                } else if (!dzekFlying() && FpsHudLayout.DZEK_ZOOM_IN.contains(screenX, screenY, w, h)) {
                     bridge.dzekInspect(2, -1f, 0f);
                 } else if (inspectorPointer == -1) {
                     inspectorPointer = pointer;
@@ -4648,10 +4695,21 @@ public final class RustFpsScene extends PixelScene {
         @Override
         public boolean touchDragged(int screenX, int screenY, int pointer) {
             if (dzekInspectionOpen()) {
-                if (pointer == inspectorPointer) {
-                    float w = Math.max(1, Gdx.graphics.getWidth());
-                    float h = Math.max(1, Gdx.graphics.getHeight());
-                    bridge.dzekInspect(1, (screenX-inspectorLastX)/w, (screenY-inspectorLastY)/h);
+                float w = Math.max(1, Gdx.graphics.getWidth());
+                float h = Math.max(1, Gdx.graphics.getHeight());
+                if (pointer == inspectorMovePointer && dzekFlying()) {
+                    float radius = Math.max(1f, h * .12f);
+                    inspectorRight = (screenX - inspectorMoveStartX) / radius;
+                    inspectorForward = (inspectorMoveStartY - screenY) / radius;
+                } else if (pointer == inspectorPointer) {
+                    float dx = (screenX - inspectorLastX) / w;
+                    float dy = (screenY - inspectorLastY) / h;
+                    if (dzekFlying()) {
+                        inspectorLookX += dx;
+                        inspectorLookY += dy;
+                    } else {
+                        bridge.dzekInspect(1, dx, dy);
+                    }
                     inspectorLastX = screenX;
                     inspectorLastY = screenY;
                 }
@@ -4773,6 +4831,12 @@ public final class RustFpsScene extends PixelScene {
         private boolean releasePointer(int pointer, boolean cancelled) {
             if (pointer < 0 || pointer >= MAX_POINTERS) return true;
             if (pointer == inspectorPointer) inspectorPointer = -1;
+            if (pointer == inspectorMovePointer) {
+                inspectorMovePointer = -1;
+                inspectorForward = inspectorRight = 0f;
+            }
+            if (pointer == inspectorUpPointer) inspectorUpPointer = -1;
+            if (pointer == inspectorDownPointer) inspectorDownPointer = -1;
             if (dzekInspectionOpen()) {
                 consumedPointers[pointer] = false;
                 return true;
@@ -4826,7 +4890,7 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private void clearPointers() {
-            inspectorPointer = -1;
+            clearInspectorPointers();
             closeTacticalWheel();
             carPedalPointer = carSteerPointer = -1;
             movementPointer = -1;
@@ -5898,22 +5962,49 @@ public final class RustFpsScene extends PixelScene {
             weaponReadout.visible = false;
             float[] frame = bridge.dzekInspectorFrame();
             if (frame == null) return;
+            boolean flying = dzekFlying();
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             drawActionButton(shapes, FpsHudLayout.DZEK_BACK, width, height, false, false);
             drawActionButton(shapes, FpsHudLayout.DZEK_STUDIO, width, height, frame[21] > .5f, false);
-            drawActionButton(shapes, FpsHudLayout.DZEK_ZOOM_OUT, width, height, false, false);
-            drawActionButton(shapes, FpsHudLayout.DZEK_ZOOM_IN, width, height, false, false);
+            drawActionButton(shapes, FpsHudLayout.DZEK_MODE, width, height, flying, false);
+            drawActionButton(shapes, FpsHudLayout.DZEK_FOCUS, width, height, false, false);
+            if (flying) {
+                drawActionButton(shapes, FpsHudLayout.DZEK_STICK, width, height,
+                        touchInput != null && touchInput.inspectorMovePointer >= 0, false);
+                if (touchInput != null && touchInput.inspectorMovePointer >= 0) {
+                    FpsHudLayout.Rect stick = FpsHudLayout.DZEK_STICK;
+                    float x = width * (stick.left + .5f * stick.width);
+                    float y = height * (1f - stick.top - .5f * stick.height);
+                    shapes.setColor(.66f, .85f, .84f, .92f);
+                    shapes.circle(x + Math.max(-1f, Math.min(1f, touchInput.inspectorRight)) * height * .055f,
+                            y + Math.max(-1f, Math.min(1f, touchInput.inspectorForward)) * height * .055f,
+                            .009f * height, 16);
+                }
+                drawActionButton(shapes, FpsHudLayout.DZEK_UP, width, height,
+                        touchInput != null && touchInput.inspectorUpPointer >= 0, false);
+                drawActionButton(shapes, FpsHudLayout.DZEK_DOWN, width, height,
+                        touchInput != null && touchInput.inspectorDownPointer >= 0, false);
+            } else {
+                drawActionButton(shapes, FpsHudLayout.DZEK_ZOOM_OUT, width, height, false, false);
+                drawActionButton(shapes, FpsHudLayout.DZEK_ZOOM_IN, width, height, false, false);
+            }
             shapes.end();
             batch.begin();
             font.setColor(.90f, .84f, .70f, 1f);
             drawLabel(batch, font, "BACK", FpsHudLayout.DZEK_BACK, width, height);
             drawLabel(batch, font, "STUDIO", FpsHudLayout.DZEK_STUDIO, width, height);
-            drawLabel(batch, font, "-", FpsHudLayout.DZEK_ZOOM_OUT, width, height);
-            drawLabel(batch, font, "+", FpsHudLayout.DZEK_ZOOM_IN, width, height);
-            drawLabel(batch, font, "black_Wolf_Dzek / " + (frame[21] > .5f ? "STUDIO" : "SPECTATOR"),
-                    .25f * width, .96f * height, .50f * width, Align.center);
-            drawLabel(batch, font, "DRAG TO ORBIT / GAME PAUSED", .28f * width, .12f * height,
-                    .70f * width, Align.center);
+            drawLabel(batch, font, flying ? "ORBIT" : "FREE FLY", FpsHudLayout.DZEK_MODE, width, height);
+            drawLabel(batch, font, "RECENTER", FpsHudLayout.DZEK_FOCUS, width, height);
+            if (flying) {
+                drawLabel(batch, font, "MOVE", FpsHudLayout.DZEK_STICK, width, height);
+                drawLabel(batch, font, "UP", FpsHudLayout.DZEK_UP, width, height);
+                drawLabel(batch, font, "DOWN", FpsHudLayout.DZEK_DOWN, width, height);
+            } else {
+                drawLabel(batch, font, "-", FpsHudLayout.DZEK_ZOOM_OUT, width, height);
+                drawLabel(batch, font, "+", FpsHudLayout.DZEK_ZOOM_IN, width, height);
+            }
+            drawLabel(batch, font, flying ? "DRAG TO LOOK / GAME PAUSED" : "DRAG TO ORBIT / GAME PAUSED",
+                    .25f * width, .105f * height, .55f * width, Align.center);
             batch.end();
         }
 
