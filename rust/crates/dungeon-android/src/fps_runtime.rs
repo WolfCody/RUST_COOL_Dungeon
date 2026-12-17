@@ -351,6 +351,7 @@ const RAGE_OUTPUT_FLOATS: usize = POTION_OUTPUT_FLOATS + MAX_RENDERED_ENEMIES;
 const EXOTIC_OUTPUT_FLOATS: usize = RAGE_OUTPUT_FLOATS + 1;
 const MIRROR_OUTPUT_FLOATS: usize = EXOTIC_OUTPUT_FLOATS + 2 * 4;
 const AQUATIC_OUTPUT_FLOATS: usize = MIRROR_OUTPUT_FLOATS + 1;
+const MIRROR_POSE_OUTPUT_FLOATS: usize = AQUATIC_OUTPUT_FLOATS + 2 * 2;
 
 fn nearby_secret_door(tiles: &[i32], width: usize, height: usize, pos: Vec2) -> Option<usize> {
     const SECRET_DOOR: i32 = 16; // Legacy campaign Terrain.SECRET_DOOR.
@@ -408,11 +409,14 @@ fn valid_output_len(len: usize) -> bool {
         || len == EXOTIC_OUTPUT_FLOATS
         || len == MIRROR_OUTPUT_FLOATS
         || len == AQUATIC_OUTPUT_FLOATS
+        || len == MIRROR_POSE_OUTPUT_FLOATS
 }
 
-fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; AQUATIC_OUTPUT_FLOATS - OUTPUT_FLOATS] {
+fn effect_hud_tail(
+    session: &AndroidFpsSession,
+) -> [f32; MIRROR_POSE_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    let mut tail = [0.0; AQUATIC_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    let mut tail = [0.0; MIRROR_POSE_OUTPUT_FLOATS - OUTPUT_FLOATS];
     tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
         session
             .runtime
@@ -498,6 +502,14 @@ fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; AQUATIC_OUTPUT_FLOATS -
         }
     }
     tail[MIRROR_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.aquatic_healing_budget() as f32;
+    for (words, pose) in tail[AQUATIC_OUTPUT_FLOATS - OUTPUT_FLOATS..]
+        .chunks_exact_mut(2)
+        .zip(session.runtime.mirror_render_poses())
+    {
+        if let Some((yaw, animation)) = pose {
+            words.copy_from_slice(&[yaw, animation]);
+        }
+    }
     tail
 }
 

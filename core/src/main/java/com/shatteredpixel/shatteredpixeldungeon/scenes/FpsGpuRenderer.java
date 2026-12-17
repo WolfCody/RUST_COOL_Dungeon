@@ -2440,10 +2440,22 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     com.shatteredpixel.shatteredpixeldungeon.Dungeon.hero.tier()));
             float mx = state[offset], my = state[offset + 1];
             float yaw = (float) Math.atan2(playerX - mx, playerY - my);
-            int frame = columns * tier + sheet.idleFrames[(int) (Math.max(0f, postTime)
-                    * sheet.idleFps) % sheet.idleFrames.length];
-            appendEnemySpriteBillboard(batch, sheet, frame, false, mx, my, state[offset + 2],
-                    (float) Math.cos(yaw), -(float) Math.sin(yaw));
+            int pose = RustFpsBridge.MIRROR_POSE_START + i * RustFpsBridge.MIRROR_POSE_STRIDE;
+            float animation = pose + 1 < state.length ? state[pose + 1] : 0f;
+            int localFrame;
+            if (animation > 0f) {
+                int phase = Math.min(3, (int) (animation * 15f));
+                localFrame = phase == 3 ? 0 : 13 + phase;
+            } else if (animation < 0f) {
+                localFrame = 2 + (int) (-animation * 20f) % 6;
+            } else {
+                localFrame = sheet.idleFrames[(int) (Math.max(0f, postTime)
+                        * sheet.idleFps) % sheet.idleFrames.length];
+            }
+            float heading = pose < state.length ? state[pose] : yaw;
+            boolean flip = Math.sin(heading - yaw) < 0f;
+            appendEnemySpriteBillboard(batch, sheet, columns * tier + localFrame, flip,
+                    mx, my, state[offset + 2], (float) Math.cos(yaw), -(float) Math.sin(yaw));
         }
 
         updateOpaqueBatch(builder, state);

@@ -142,7 +142,9 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int MIRROR_STRIDE = 4;
     public static final int MIRROR_COUNT = 2;
     public static final int AQUATIC_HEALING_BUDGET = MIRROR_START + MIRROR_COUNT * MIRROR_STRIDE;
-    public static final int STATE_FLOATS = AQUATIC_HEALING_BUDGET + 1;
+    public static final int MIRROR_POSE_START = AQUATIC_HEALING_BUDGET + 1;
+    public static final int MIRROR_POSE_STRIDE = 2;
+    public static final int STATE_FLOATS = MIRROR_POSE_START + MIRROR_COUNT * MIRROR_POSE_STRIDE;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
