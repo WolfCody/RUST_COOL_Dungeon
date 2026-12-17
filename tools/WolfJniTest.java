@@ -349,13 +349,16 @@ public final class WolfJniTest {
                 stats.worldDone(2_000_000, 120);
                 stats.finish(2_500_000);
             }
-            check(nativeStepV2(session, 0f, 0f, 0f, 0f, 0f, 0f,
+            check(nativeStepV2(session, i == 240 ? .2f : 0f, 0f, 0f, 0f, 0f, 0f,
                     false, false, false, false, false, 0, 5, 1f,
                     modifiers, state, model, out) >= 0);
             if (i < 240) check(out[0] == 0f);
         }
         check(out[0] > 0 && out[9] == 2f && out[10] == 0.5f);
         check(out[11] == 50 && out[12] == 1 && out[13] == 256 && out[14] == 256 && out[15] == 240);
+        int stall = FpsRenderStats.STALL_REPORT;
+        check(out[stall] == 1f && Math.abs(out[stall + 1] - 133.333f) < .01f);
+        check(out[stall + 2] > 0f && out[stall + 3] == 200f && out[stall + 4] > 0f);
         for (int i = RAT_BILLBOARD_DATA_START; i < VIEWMODEL_MATRIX_START; i++) {
             check(state[i] == -77f);
         }

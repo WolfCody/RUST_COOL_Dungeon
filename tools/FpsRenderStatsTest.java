@@ -8,7 +8,7 @@ public final class FpsRenderStatsTest {
     public static void main(String[] args) {
         FpsRenderStats stats = new FpsRenderStats();
         float[] data = stats.buffer;
-        check(data.length == 1456);
+        check(FpsRenderStats.STALL_REPORT == 1456 && data.length == 1461);
         for (int i = 0; i < 241; i++) {
             long start = 8_000_000_000_000L + 10_000_000L * i;
             stats.begin(start);
@@ -20,7 +20,7 @@ public final class FpsRenderStatsTest {
             stats.finish(start + 3_000_000, start + 3_000_000 + i * 10_000L);
         }
         check(stats.buffer == data && data[15] == 240);
-        for (int i = 16; i < data.length; i += 6) {
+        for (int i = 16; i < FpsRenderStats.STALL_REPORT; i += 6) {
             check(data[i] == 2.5f && data[i + 1] == 0.5f);
             check(data[i + 2] == 900 && data[i + 3] == 1200);
             check(data[i + 4] == 2 && data[i + 5] == 144);

@@ -1089,11 +1089,16 @@ public final class RustFpsBridge implements AutoCloseable {
         if (profile != null && profile[0] > 0f) {
             float devP95 = renderStats.devP95();
             hudLine = renderStats.hudBreakdown();
+            int stall = FpsRenderStats.STALL_REPORT;
+            int droppedFrames = (int)profile[stall];
             if (showProfile) {
                 profileLine = String.format(java.util.Locale.ROOT, "P50/95/99  %.1f / %.1f / %.1f ms",
                         profile[0], profile[1], profile[2]);
-                nativeLine = String.format(java.util.Locale.ROOT, "Rust P95 %.2f ms   drop %.1f ms",
-                        profile[4], profile[7]);
+                nativeLine = droppedFrames == 0
+                        ? String.format(java.util.Locale.ROOT, "Rust P95 %.2f ms   drop %.1f ms",
+                                profile[4], profile[7])
+                        : String.format(java.util.Locale.ROOT, "Rust %.2f  drop %.1f (%dx)  gap %.0f ms",
+                                profile[4], profile[7], droppedFrames, profile[stall + 2]);
                 renderLine = profile[15] > 0 ? String.format(java.util.Locale.ROOT,
                         "CPU P95 (ms)  3D %.2f  HUD %.2f  DEV %.2f", profile[9], profile[10], devP95) : null;
                 meshLine = profile[15] > 0 ? String.format(java.util.Locale.ROOT,
@@ -1108,6 +1113,9 @@ public final class RustFpsBridge implements AutoCloseable {
                     + profile[0] + "/" + profile[1] + "/" + profile[2]
                     + " native ms " + profile[3] + "/" + profile[4] + "/" + profile[5]
                     + " ticks " + (int)profile[6] + " dropped ms " + profile[7]
+                    + " drop frames " + droppedFrames
+                    + " worst drop/gap/input/previous JNI ms " + profile[stall + 1]
+                    + "/" + profile[stall + 2] + "/" + profile[stall + 3] + "/" + profile[stall + 4]
                     + " step payload bytes " + (long)profile[8]
                     + " render frames " + (int)profile[15]
                     + " CPU 3D/HUD/DEV p95 ms " + profile[9] + "/" + profile[10] + "/" + devP95

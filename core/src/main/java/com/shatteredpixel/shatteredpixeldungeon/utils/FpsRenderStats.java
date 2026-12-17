@@ -9,8 +9,9 @@ import java.util.Arrays;
 public final class FpsRenderStats {
     // frame_profile.rs: 9 legacy values, 6 render metrics, count, then rows.
     static final int WINDOW = 240, HEADER = 16, STRIDE = 6;
-    final float[] buffer = new float[HEADER + STRIDE * WINDOW];
-    // Java-only samples; the existing 1456-float JNI packet is unchanged.
+    static final int STALL_REPORT = HEADER + STRIDE * WINDOW;
+    final float[] buffer = new float[STALL_REPORT + 5];
+    // Java-only samples; the native stall report follows all render rows.
     private final float[] devMillis = new float[WINDOW];
     // Separate window: modal HUDs must not dilute the on-foot HUD percentiles.
     private final float[] controlsMillis = new float[WINDOW], readoutsMillis = new float[WINDOW],
