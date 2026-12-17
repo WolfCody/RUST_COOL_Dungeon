@@ -520,6 +520,17 @@ public final class RustFpsBridge implements AutoCloseable {
         return nativeClawTouch(packet, x, y, enabled, occupied);
     }
 
+    /** No session access; called only when quick-slot visibility or texture kinds change. */
+    public static int hotbarPlan(int visible, int sources) {
+        try {
+            return nativeHotbarPlan(visible, sources);
+        } catch (UnsatisfiedLinkError ignored) {
+            return -1;
+        }
+    }
+
+    private static native int nativeHotbarPlan(int visible, int sources);
+
     public static long clawStick(float right, float forward, boolean sprint) {
         return nativeClawStick(right, forward, sprint);
     }

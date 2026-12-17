@@ -21,6 +21,7 @@ pub mod drink_fx;
 pub mod enemy;
 pub mod enemy_alert;
 pub mod hitscan;
+pub mod hotbar;
 pub mod hud_layout;
 pub mod identification;
 mod mirror;

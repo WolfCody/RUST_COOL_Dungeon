@@ -7500,6 +7500,18 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         .unwrap_or(0)
 }
 
+/// Quick-slot texture groups are recomputed only when the presentation key changes.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeHotbarPlan(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    visible: jint,
+    sources: jint,
+) -> jint {
+    dungeon_fps::hotbar::draw_plan(visible as u32, sources as u32) as jint
+}
+
 /// One immutable field HUD packet per mode. No session lock or frame JNI.
 #[allow(unsafe_code)]
 #[no_mangle]

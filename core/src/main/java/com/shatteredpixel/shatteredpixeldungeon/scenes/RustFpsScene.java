@@ -15,6 +15,7 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
+import com.badlogic.gdx.graphics.g2d.BitmapFontCache;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.utils.Align;
@@ -1329,7 +1330,10 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private Item selectedTacticalQuickItem() {
-        int mask = tacticalQuickMask();
+        return selectedTacticalQuickItem(tacticalQuickMask());
+    }
+
+    private Item selectedTacticalQuickItem(int mask) {
         if (mask == 0) return null;
         int selected = tacticalQuickSelection;
         if (selected < 0 || selected >= 8 || (mask & (1 << selected)) == 0) {
@@ -6043,6 +6047,13 @@ public final class RustFpsScene extends PixelScene {
         private FpsHudLayout.Rect cachedQuickStrip;
         private final String[] slotNumbers = new String[QuickSlot.SIZE];
         private final boolean[] slotEquipped = new boolean[QuickSlot.SIZE];
+        private final int[] slotSprite = new int[QuickSlot.SIZE];
+        private final int[] slotLabelCounts = new int[QuickSlot.SIZE];
+        private final BitmapFontCache slotNumberCache = radioUiFont.newFontCache();
+        private final BitmapFontCache slotBadgeCache = radioUiFont.newFontCache();
+        private int hotbarInput = -1, hotbarPlan = -1, slotLabelFlags = -1;
+        private float slotLabelWidth = -1, slotLabelHeight = -1;
+        private boolean nativeHotbarAvailable = true;
         private final FpsGpuRenderer gpuRenderer;
 
         FpsFrameLayer() {
@@ -6196,8 +6207,10 @@ public final class RustFpsScene extends PixelScene {
                             || (interactionLabel != null && interactionLabel.visible);
                     drawHud(width, height, state, transitionCell, interaction,
                             tacticalWheelOpen ? null : stats);
-                    drawQuickSlots(width, height);
-                    drawTacticalQuick(width, height);
+                    int tacticalMask = tacticalQuickMask();
+                    Item tacticalSelected = selectedTacticalQuickItem(tacticalMask);
+                    drawQuickSlots(width, height, tacticalSelected);
+                    drawTacticalQuick(width, height, tacticalMask, tacticalSelected);
                     if (devAvailable() && !tacticalWheelOpen) drawDevButton(width, height);
                     showDevProfile = !tacticalWheelOpen && bridge.profileLine() != null;
                 }
@@ -7021,10 +7034,14 @@ public final class RustFpsScene extends PixelScene {
         // High-resolution custom icons share a single texture; ordinary campaign
         // icons use the already-loaded world atlas. No textures are loaded per frame.
         private int customIconIndex(Item item) {
+            return customIconIndex(item, item.image());
+        }
+
+        private int customIconIndex(Item item, int image) {
             if (item instanceof OperatorRadio) return 0;
             if (item instanceof RadioMedkit) return 1;
             if (item instanceof TavernBottle) return ((TavernBottle)item).strength == 1 ? 3 : 4;
-            if (item.image() == ItemSpriteSheet.WATERSKIN) return 5;
+            if (image == ItemSpriteSheet.WATERSKIN) return 5;
             if (item instanceof Bag) return 6;
             return -1;
         }
@@ -7044,10 +7061,8 @@ public final class RustFpsScene extends PixelScene {
             }
         }
 
-        private void drawTacticalQuick(float width, float height) {
-            Item selected = selectedTacticalQuickItem();
+        private void drawTacticalQuick(float width, float height, int mask, Item selected) {
             if (selected == null) return;
-            int mask = tacticalQuickMask();
             int count = Integer.bitCount(mask);
             FpsHudLayout.Rect box = controls().tactical;
             FpsHudLayout.Wheel wheel = itemWheel();
@@ -7206,7 +7221,14 @@ public final class RustFpsScene extends PixelScene {
             batch.end();
         }
 
+        private static final int NATIVE_HOTBAR_SLOTS = 6;
+
         private void drawQuickSlots(float width, float height) {
+            if (redMoon) return;
+            drawQuickSlots(width, height, inventoryOpen ? null : selectedTacticalQuickItem());
+        }
+
+        private void drawQuickSlots(float width, float height, Item tacticalSelected) {
             if (redMoon) return;
             FpsHudLayout.Controls pads = controls();
             FpsHudLayout.Rect strip = pads.quickStrip;
@@ -7216,10 +7238,117 @@ public final class RustFpsScene extends PixelScene {
                             ? pads.clawSlots[slot] : FpsHudLayout.quickSlot(slot, QuickSlot.SIZE, strip);
                 }
                 cachedQuickStrip = strip;
+                slotLabelFlags = -1;
             }
             radioUiFont.getData().setScale(Math.max(0.85f, height / 360.0f * 0.76f));
-            Item tacticalSelected = inventoryOpen ? null : selectedTacticalQuickItem();
             boolean compact = pads.readouts != null && !inventoryOpen && !radioShopOpen;
+            if (!nativeHotbarAvailable || QuickSlot.SIZE != NATIVE_HOTBAR_SLOTS) {
+                drawQuickSlotsLegacy(width, height, tacticalSelected, compact);
+                return;
+            }
+
+            int visible = 0, sources = 0, equipped = 0, emphasis = 0, pressed = 0;
+            boolean labelsDirty = slotLabelWidth != width || slotLabelHeight != height;
+            for (int slot = 0; slot < NATIVE_HOTBAR_SLOTS; slot++) {
+                int bit = 1 << slot;
+                Item item = Dungeon.quickslot.getItem(slot);
+                int quantity = item == null ? 0 : item.quantity();
+                if (compact && quantity <= 0) continue;
+                visible |= bit;
+                if (item != null) {
+                    int image = item.image();
+                    int custom = inventoryIcons == null ? -1 : customIconIndex(item, image);
+                    int source = custom >= 0 ? 2 : item instanceof AK102 && akInventoryIcon != null ? 3 : 1;
+                    slotSprite[slot] = custom >= 0 ? custom : image;
+                    sources |= source << (slot * 2);
+                }
+                boolean isEquipped = item instanceof EquipableItem && isCampaignGearEquipped(item);
+                if (isEquipped) equipped |= bit;
+                boolean radioSelected = radioShopOpen && item instanceof OperatorRadio;
+                if (radioSelected) pressed |= bit;
+                if (assigningQuickSlotItem != null || isEquipped || radioSelected
+                        || (tacticalSelected != null && item == tacticalSelected)) emphasis |= bit;
+                int badge = quantity > 1 ? quantity : 0;
+                if (slotLabelCounts[slot] != badge) {
+                    slotLabelCounts[slot] = badge;
+                    labelsDirty = true;
+                }
+            }
+            int key = visible | (sources << NATIVE_HOTBAR_SLOTS);
+            if (hotbarInput != key) {
+                hotbarInput = key;
+                hotbarPlan = RustFpsBridge.hotbarPlan(visible, sources);
+                if (hotbarPlan < 0) {
+                    nativeHotbarAvailable = false;
+                    drawQuickSlotsLegacy(width, height, tacticalSelected, compact);
+                    return;
+                }
+            }
+            if (visible == 0) return;
+
+            int labelFlags = visible | (equipped << NATIVE_HOTBAR_SLOTS);
+            if (labelsDirty || slotLabelFlags != labelFlags) {
+                rebuildSlotLabels(width, height, visible, equipped);
+                slotLabelWidth = width;
+                slotLabelHeight = height;
+                slotLabelFlags = labelFlags;
+            }
+
+            beginHudShapes(radioUiShapes);
+            for (int slot = 0; slot < NATIVE_HOTBAR_SLOTS; slot++) {
+                int bit = 1 << slot;
+                if ((visible & bit) != 0) drawFieldButton(radioUiShapes, slotBoxes[slot], width, height,
+                        (emphasis & bit) != 0, (pressed & bit) != 0);
+            }
+            radioUiShapes.end();
+
+            // Slot rectangles do not overlap. Keep numbers under icons and badges
+            // above them, while drawing icons from the same texture together.
+            radioUiBatch.begin();
+            slotNumberCache.draw(radioUiBatch);
+            for (int order = hotbarPlan >>> NATIVE_HOTBAR_SLOTS; order != 0; order >>>= 3) {
+                int slot = (order & 7) - 1;
+                FpsHudLayout.Rect box = slotBoxes[slot];
+                float w = box.w(width), h = box.h(height);
+                float size = Math.min(w, h) * .75f;
+                float x = box.x(width) + (w - size) * .5f, y = box.bottom(height) + (h - size) * .5f;
+                int source = (sources >>> (slot * 2)) & 3;
+                if (source == 2) drawCustomIcon(radioUiBatch, slotSprite[slot], x, y, size);
+                else if (source == 3) radioUiBatch.draw(akInventoryIcon, x, y, size, size);
+                else gpuRenderer.drawInventoryIcon(radioUiBatch, slotSprite[slot], x, y, size);
+            }
+            slotBadgeCache.draw(radioUiBatch);
+            radioUiBatch.end();
+        }
+
+        private void rebuildSlotLabels(float width, float height, int visible, int equipped) {
+            slotNumberCache.clear();
+            slotBadgeCache.clear();
+            slotNumberCache.setColor(.72f, .70f, .64f, .94f);
+            float pad = Math.max(2f, height / 180f);
+            for (int slot = 0; slot < NATIVE_HOTBAR_SLOTS; slot++) {
+                int bit = 1 << slot;
+                if ((visible & bit) == 0) continue;
+                FpsHudLayout.Rect box = slotBoxes[slot];
+                float x = box.x(width), y = box.bottom(height), w = box.w(width), h = box.h(height);
+                slotNumberCache.addText(slotNumbers[slot], x + pad, y + h - pad);
+                if (slotLabelCounts[slot] > 1) {
+                    slotBadgeCache.setColor(.90f, .86f, .74f, 1f);
+                    String count = Integer.toString(slotLabelCounts[slot]);
+                    slotBadgeCache.addText(count, x + pad, y + h * .32f, 0, count.length(),
+                            Math.max(1f, w - 2f * pad), Align.right, false, "...");
+                }
+                if ((equipped & bit) != 0) {
+                    slotBadgeCache.setColor(.89f, .72f, .46f, 1f);
+                    slotBadgeCache.addText("W", x + pad, y + h - pad, 0, 1,
+                            Math.max(1f, w - 2f * pad), Align.right, false, "...");
+                }
+            }
+        }
+
+        // Compatibility path for older native libraries and nonstandard slot counts.
+        private void drawQuickSlotsLegacy(float width, float height, Item tacticalSelected,
+                boolean compact) {
             beginHudShapes(radioUiShapes);
             for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
                 Item item = Dungeon.quickslot.getItem(slot);
