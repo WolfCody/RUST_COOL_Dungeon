@@ -2267,6 +2267,15 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
+    private boolean revealNearbySecretDoor(int cell) {
+        if (cell < 0 || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()
+                || !activeLevelSnapshot.revealDoorForFps(cell)) {
+            return false;
+        }
+        com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.SECRET);
+        return true;
+    }
+
     private boolean searchForForesight(Hero hero) {
         if (!live || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()
                 || !hero.isAlive() || hero.buff(Foresight.class) == null
@@ -3889,13 +3898,18 @@ public final class RustFpsScene extends PixelScene {
 
                 if (!phaseChanged && !campaignCellTeleported && controlsAvailable
                         && !inventoryOpen && !radioShopOpen && Dungeon.hero.isAlive()
-                        && !Game.switchingScene()) {
-                    int secretDoor = (int) state[RustFpsBridge.NEARBY_SECRET_DOOR];
-                    if (secretDoor >= 0) {
-                        campaignContentChanged |= activeLevelSnapshot.revealDoorForFps(secretDoor);
-                    }
-                    campaignContentChanged |= campaignPickup.autoCollectGold(
+                        && !Game.switchingScene() && activeLevelSnapshot.isCurrentFloor()) {
+                    campaignContentChanged |= revealNearbySecretDoor(
+                            (int) state[RustFpsBridge.NEARBY_SECRET_DOOR]);
+                    Item collected = campaignPickup.collectUnderfoot(
                             Dungeon.hero, (int) state[RustFpsBridge.PASSIVE_PICKUP_CELL]);
+                    if (collected != null) {
+                        campaignContentChanged = true;
+                        if (collected instanceof Key) {
+                            showFpsHudFeedback(Messages.get(RustFpsScene.class,
+                                    "key_in_journal", collected.name()));
+                        }
+                    }
                 }
 
                 if (state[RustFpsBridge.PLAYER_GROUNDED] > 0.5f

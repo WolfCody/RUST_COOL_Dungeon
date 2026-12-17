@@ -64,25 +64,35 @@ final class FpsCampaignPickup {
         }
     }
 
-    /** Rust supplies the grounded tile; commit only actual, visible floor gold. */
-    boolean autoCollectGold(Hero hero, int cell) {
-        if (hero == null || !hero.isAlive() || cell < 0 || cell != hero.pos) return false;
+    /** Commit one passive pickup on the eligible tile supplied by Rust. */
+    Item collectUnderfoot(Hero hero, int cell) {
+        if (hero == null || !hero.isAlive() || cell < 0 || cell != hero.pos) return null;
         Level floor = Dungeon.level;
-        if (floor == null || cell >= floor.length()) return false;
+        if (floor == null || cell >= floor.length()) return null;
         Heap heap = floor.heaps.get(cell);
-        if (heap == null || heap.hidden || heap.type != Heap.Type.HEAP) return false;
+        if (heap == null || heap.hidden || heap.type != Heap.Type.HEAP) return null;
+
+        // Keys use the authoritative journal even when the backpack is full.
+        // Select by instance, including items under unrelated loot.
+        Item key = null;
         Gold gold = null;
+        Dewdrop dew = null;
         for (Item item : heap.items) {
-            if (item.getClass() == Gold.class) {
-                gold = (Gold) item;
+            if (item instanceof Key && supports(item)) {
+                key = item;
                 break;
             }
+            if (gold == null && item.getClass() == Gold.class) gold = (Gold) item;
+            if (dew == null && item.getClass() == Dewdrop.class) dew = (Dewdrop) item;
         }
-        if (gold == null || !gold.doPickUp(hero, cell)) return false;
-        if (floor == Dungeon.level && floor.heaps.get(cell) == heap && heap.items.contains(gold)) {
-            heap.remove(gold);
+        Item item = key != null ? key : gold != null ? gold : dew;
+        if (item == null) return null;
+        boolean picked = item == dew ? dew.doPassivePickupForFps(hero, cell) : item.doPickUp(hero, cell);
+        if (!picked) return null;
+        if (floor == Dungeon.level && floor.heaps.get(cell) == heap && heap.items.contains(item)) {
+            heap.remove(item);
         }
-        return true;
+        return item;
     }
 
     Item select(Heap heap) {

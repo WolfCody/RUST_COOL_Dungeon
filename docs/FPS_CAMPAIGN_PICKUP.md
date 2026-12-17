@@ -12,6 +12,12 @@ callbacks; it does not generate replacement items or bypass their effects.
 - Keys belong to the original journal, not to a backpack slot. The FPS pack
   shows the current floor's key count. A locked boss staircase offers Unlock
   before Travel, using the same depth-bound key rule as the original campaign.
+- In 3D, the existing Rust proximity state authorizes automatic gold, key and
+  dew pickup on the grounded tile only, at most one successful pickup per
+  frame. Keys go to the journal; dew fills the original waterskin or heals
+  through the campaign callback. If neither is useful, the dew stays on the
+  ground without repeated UI messages, even at stairs. Hidden heaps, chests,
+  shop items and ordinary loot are excluded. The 2D rules are unchanged.
 - Mask, candles, dust and Amulet use their original pickup semantics. The first
   Amulet choice opens after the item is safely removed from the heap; continuing
   returns to FPS when it was collected there. The choice never ends the run
@@ -23,3 +29,12 @@ Host checks exercise the real touch action and native-facing selection, a Goo
 drop covered with salvage when the pack is full, correct-depth unlock, the
 original dust/candle effects, denied stale/hidden pickups, intact piles on a
 full pack, and the Amulet choice/return path.
+
+## Planned: lightweight 3D waterskin
+
+Keep the existing waterskin item and saved water volume. Use one low-poly
+mesh with one material and a small shared atlas region; reuse the same mesh
+for preview and the first-person drink animation, without a new world pass
+or per-frame allocations. Test both handing the model back to the equipped
+item after the animation and that a canceled drink never spends water.
+This is a future visual and interaction task, not part of auto-pickup.

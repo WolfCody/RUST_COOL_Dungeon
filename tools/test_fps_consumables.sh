@@ -10,7 +10,7 @@ trap 'rm -rf "$work"' EXIT
 tests=(
     FpsTargetedScrollTest FpsPotionCatalogTest FpsHealingPotionTest
     FpsRechargingTest FpsMirrorImageTest FpsExoticStaminaTest FpsMasteryPotionTest
-    FpsAquaticElixirTest FpsMysticalEnergyTest FpsPassageTest FpsCampaignDialogueTest
+    FpsAquaticElixirTest FpsMysticalEnergyTest FpsPassageTest FpsCampaignDialogueTest FpsProximityTest
 )
 find core/src/main/java SPD-classes/src/main/java services \
     -path '*/src/main/java/*' -name '*.java' \
