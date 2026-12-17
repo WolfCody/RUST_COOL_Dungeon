@@ -35,6 +35,7 @@ public class PrisonPainter extends RegularPainter {
 	
 	@Override
 	protected void decorate(Level level, ArrayList<Room> rooms) {
+		if (BiomePainter.paint(BiomePainter.PRISON, level, rooms)) return;
 		
 		int w = level.width();
 		int l = level.length();

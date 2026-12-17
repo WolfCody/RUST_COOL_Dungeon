@@ -32,6 +32,7 @@ public class SewerPainter extends RegularPainter {
 	
 	@Override
 	protected void decorate(Level level, ArrayList<Room> rooms) {
+		if (BiomePainter.paint(BiomePainter.SEWER, level, rooms)) return;
 		
 		int[] map = level.map;
 		int w = level.width();

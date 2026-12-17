@@ -34,6 +34,7 @@ public class CityPainter extends RegularPainter {
 	
 	@Override
 	protected void decorate(Level level, ArrayList<Room> rooms) {
+		if (BiomePainter.paint(BiomePainter.CITY, level, rooms)) return;
 		
 		int[] map = level.map;
 		int w = level.width();

@@ -138,3 +138,7 @@
 -keep class com.shatteredpixel.shatteredpixeldungeon.actors.mobs.MobRotation {
     native <methods>;
 }
+
+-keep class com.shatteredpixel.shatteredpixeldungeon.levels.painters.BiomePainter {
+    native <methods>;
+}

@@ -10,6 +10,7 @@ mod frame_profile;
 
 mod regular_builder_jni;
 
+mod biome_jni;
 mod game_mode;
 mod grass_overlay_jni;
 mod grocery;

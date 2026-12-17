@@ -41,6 +41,7 @@ def campaignChecks = tasks.register('testCampaignJni') {
     RoomGraphParity: 'levels.RoomGraphParityTest',
     GrassOverlayParity: 'levels.painters.GrassOverlayParityTest',
     WaterOverlayParity: 'levels.painters.WaterOverlayParityTest',
+    BiomeParity: 'levels.painters.BiomeParityTest',
     TrapPlacementParity: 'levels.painters.TrapPlacementParityTest',
     LootDeckParity: 'items.LootDeckParityTest',
     MobRotationParity: 'actors.mobs.MobRotationParityTest',

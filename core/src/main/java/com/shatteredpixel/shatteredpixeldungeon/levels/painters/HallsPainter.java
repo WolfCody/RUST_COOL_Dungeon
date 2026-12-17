@@ -33,6 +33,21 @@ public class HallsPainter extends RegularPainter {
 	
 	@Override
 	protected void decorate(Level level, ArrayList<Room> rooms) {
+		if (!BiomePainter.paint(BiomePainter.HALLS, level, rooms)) {
+			decorateTilesJava(level);
+		}
+
+		for (Room r : rooms) {
+			for (Room n : r.neigbours) {
+				if (!r.connected.containsKey( n )) {
+					mergeRooms(level, r, n, null, Random.Int(3) == 0 ? Terrain.REGION_DECO : Terrain.CHASM);
+				}
+			}
+		}
+
+	}
+
+	private void decorateTilesJava(Level level) {
 		
 		int[] map = level.map;
 		int w = level.width();
@@ -63,14 +78,5 @@ public class HallsPainter extends RegularPainter {
 				map[i] = Terrain.REGION_DECO_ALT;
 			}
 		}
-
-		for (Room r : rooms) {
-			for (Room n : r.neigbours) {
-				if (!r.connected.containsKey( n )) {
-					mergeRooms(level, r, n, null, Random.Int(3) == 0 ? Terrain.REGION_DECO : Terrain.CHASM);
-				}
-			}
-		}
-
 	}
 }
