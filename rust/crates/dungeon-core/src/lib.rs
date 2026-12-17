@@ -30,6 +30,7 @@ pub mod fragments;
 pub mod geometry;
 pub mod grass_overlay;
 pub mod grid;
+pub mod halls_arena;
 pub mod hero_combat;
 pub mod hit_resolution;
 pub mod inventory;

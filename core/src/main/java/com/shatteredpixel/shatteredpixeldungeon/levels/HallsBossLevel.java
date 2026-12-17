@@ -47,6 +47,7 @@ import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.tiles.CustomTilemap;
 import com.shatteredpixel.shatteredpixeldungeon.ui.BossHealthBar;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndOptions;
 import com.watabou.noosa.Game;
 import com.watabou.noosa.Group;
@@ -102,11 +103,56 @@ public class HallsBossLevel extends Level {
 		return Assets.Environment.WATER_HALLS;
 	}
 
+	private static volatile boolean rustArenaAvailable = true;
+
+	static native long nativeBuildArena(long seed, long draws, boolean chasm, int[] terrain,
+			boolean[] passable, int[] flags, int[] transitions);
+
 	@Override
 	protected boolean build() {
-
 		setSize(WIDTH, HEIGHT);
+		if (tryRustArena()) {
+			// PathFinder already evaluates the canonical map in Rust and preserves
+			// the public distance buffers used by the rest of the campaign.
+			return PathFinder.getStep(entrance(), exit(), passable) != -1;
+		}
+		return buildJavaArena();
+	}
 
+	private boolean tryRustArena() {
+		if (!rustArenaAvailable || getClass() != HallsBossLevel.class
+				|| transitions == null || !transitions.isEmpty()) return false;
+		int[] cells = new int[2];
+		try {
+			RustLibrary.ensureLoaded();
+			if (!Random.runNativeBatch((seed, draws) -> nativeBuildArena(seed, draws,
+					feeling == Feeling.CHASM, map, passable, Terrain.flags, cells))) return false;
+		} catch (UnsatisfiedLinkError | NoClassDefFoundError missing) {
+			rustArenaAvailable = false;
+			return false;
+		}
+		transitions.add(new LevelTransition(this, cells[0], LevelTransition.Type.REGULAR_ENTRANCE));
+		addExitAndVisuals(cells[1]);
+		return true;
+	}
+
+	private void addExitAndVisuals(int exitCell) {
+		LevelTransition exit = new LevelTransition(this, exitCell, LevelTransition.Type.REGULAR_EXIT);
+		exit.top--;
+		exit.left--;
+		exit.right++;
+		transitions.add(exit);
+
+		CustomTilemap vis = new CenterPieceVisuals();
+		vis.pos(ROOM_LEFT, ROOM_TOP+1);
+		customTiles.add(vis);
+
+		vis = new CenterPieceWalls();
+		vis.pos(ROOM_LEFT, ROOM_TOP);
+		customWalls.add(vis);
+	}
+
+	private boolean buildJavaArena() {
 		for (int i = 0; i < 5; i++) {
 
 			int top;
@@ -167,19 +213,7 @@ public class HallsBossLevel extends Level {
 
 		Painter.fill(this, ROOM_LEFT+3, ROOM_TOP+2, 3, 4, Terrain.EMPTY );
 
-		LevelTransition exit = new LevelTransition(this, exitCell, LevelTransition.Type.REGULAR_EXIT);
-		exit.top--;
-		exit.left--;
-		exit.right++;
-		transitions.add(exit);
-
-		CustomTilemap vis = new CenterPieceVisuals();
-		vis.pos(ROOM_LEFT, ROOM_TOP+1);
-		customTiles.add(vis);
-
-		vis = new CenterPieceWalls();
-		vis.pos(ROOM_LEFT, ROOM_TOP);
-		customWalls.add(vis);
+		addExitAndVisuals(exitCell);
 
 		for (int i = 0; i < length(); i++) {
 			if (map[i] == Terrain.REGION_DECO && Random.Int(2) == 0) {
