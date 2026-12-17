@@ -10,9 +10,35 @@
 
 Rust Dungeon is an independent **DzekiWolf** fan project based on Shattered Pixel Dungeon. Explore a familiar dungeon from a new perspective, with gritty bodycam visuals, fully 3D environments, and real-time combat. The game is currently in **alpha** and is developed for **Android**.
 
-**[Download the Android alpha](https://github.com/WolfCody/RUST_COOL_Dungeon/releases)** · [Android builds](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/workflows/android.yml?query=branch%3Amain0) · [Report a bug](https://github.com/WolfCody/RUST_COOL_Dungeon/issues/new) · [DzekiWolf on YouTube](https://www.youtube.com/@dzekiwolf)
+**[Download the Android alpha](https://github.com/WolfCody/RUST_COOL_Dungeon/releases)** · [Android builds](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/workflows/android.yml?query=branch%3Amain0) · [Report a bug](https://github.com/WolfCody/RUST_COOL_Dungeon/issues/new) · [DzekiWolf on YouTube](https://youtube.com/@dzekiwolf)
 
 ## Gameplay screenshots
+
+Screenshots from Android development builds. The interface may change.
+
+[![Berserk sword and a red moon over the courtyard](docs/media/berserk-red-moon.webp)](docs/media/berserk-red-moon.webp)
+
+*Berserk under the red moon.*
+
+[![3D Wolf Operator character model in inspection mode](docs/media/wolf-operator-studio.webp)](docs/media/wolf-operator-studio.webp)
+
+*Wolf Operator in the model viewer.*
+
+<details>
+<summary>Two more screenshots from the alpha</summary>
+
+[![Stone corridor with touch controls and a diagnostic overlay](docs/media/alpha-dungeon-hud.webp)](docs/media/alpha-dungeon-hud.webp)
+
+*Touch controls and the developer overlay in the dungeon.*
+
+[![First-person view of the lift shaft and its controls](docs/media/alpha-lift-approach.webp)](docs/media/alpha-lift-approach.webp)
+
+*Approaching the lift in 3D.*
+
+</details>
+
+<details>
+<summary>Earlier screenshots (7)</summary>
 
 [![The Berserk sword and touch HUD in a dark dungeon](docs/media/berserk-dungeon.webp)](docs/media/berserk-dungeon.webp)
 
@@ -25,9 +51,6 @@ Rust Dungeon is an independent **DzekiWolf** fan project based on Shattered Pixe
 [![Berserk in a stone courtyard under a night sky](docs/media/berserk-courtyard.webp)](docs/media/berserk-courtyard.webp)
 
 *A courtyard at night. These screenshots are from development builds; the interface may change.*
-
-<details>
-<summary>More gameplay screenshots (4)</summary>
 
 [![Looking down a dark shaft between stone walls](docs/media/stone-shaft.webp)](docs/media/stone-shaft.webp)
 
@@ -51,6 +74,7 @@ Rust Dungeon is an independent **DzekiWolf** fan project based on Shattered Pixe
 
 - **First-person 3D.** Retro graphics, a bodycam-style camera, and touch and gyro aiming.
 - **Real-time combat.** In FPS mode, movement, enemies, and player actions run continuously rather than waiting for turns.
+- **Wolf Haven.** Explore the town between dungeon runs and throw darts from first person at the Howling Wolf tavern in development builds.
 - **Wolf Engine.** Rust handles simulation, collision, and geometry preparation. Android and LibGDX still handle parts of the interface and renderer. The original campaign generator and saves haven't been fully migrated.
 
 ## Play the alpha

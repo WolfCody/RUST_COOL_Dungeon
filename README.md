@@ -10,11 +10,37 @@
 
 Независимый фанатский проект **DzekiWolf** на основе Shattered Pixel Dungeon. Знакомое подземелье можно увидеть от первого лица: с зернистой bodycam-картинкой, объёмными локациями и боями в реальном времени. Игра разрабатывается для **Android** и пока находится в альфе.
 
-**[Скачать Android-альфу](https://github.com/WolfCody/RUST_COOL_Dungeon/releases)** · [Сборки Android](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/workflows/android.yml?query=branch%3Amain0) · [Сообщить об ошибке](https://github.com/WolfCody/RUST_COOL_Dungeon/issues/new) · [DzekiWolf на YouTube](https://www.youtube.com/@dzekiwolf)
+**[Скачать Android-альфу](https://github.com/WolfCody/RUST_COOL_Dungeon/releases)** · [Сборки Android](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/workflows/android.yml?query=branch%3Amain0) · [Сообщить об ошибке](https://github.com/WolfCody/RUST_COOL_Dungeon/issues/new) · [DzekiWolf на YouTube](https://youtube.com/@dzekiwolf)
 
 *Independent Android retro-horror FPS project by DzekiWolf. [English technical overview](docs/PROJECT_OVERVIEW.md).*
 
 ## Кадры из игры
+
+Кадры из тестовых Android-сборок. Интерфейс может меняться.
+
+[![Меч «Берсерк» и красная луна над двором](docs/media/berserk-red-moon.webp)](docs/media/berserk-red-moon.webp)
+
+*«Берсерк» под красной луной.*
+
+[![Трёхмерная модель Волка Оператора в режиме осмотра](docs/media/wolf-operator-studio.webp)](docs/media/wolf-operator-studio.webp)
+
+*Волк Оператор в режиме осмотра модели.*
+
+<details>
+<summary>Ещё два кадра из альфы</summary>
+
+[![Каменный коридор с сенсорным интерфейсом и панелью диагностики](docs/media/alpha-dungeon-hud.webp)](docs/media/alpha-dungeon-hud.webp)
+
+*Сенсорное управление и панель разработчика в подземелье.*
+
+[![Взгляд на шахту у лифта с интерфейсом от первого лица](docs/media/alpha-lift-approach.webp)](docs/media/alpha-lift-approach.webp)
+
+*Подход к лифту в 3D.*
+
+</details>
+
+<details>
+<summary>Кадры из ранних сборок (7)</summary>
 
 [![FPS-режим с мечом «Берсерк» в тёмном подземелье](docs/media/berserk-dungeon.webp)](docs/media/berserk-dungeon.webp)
 
@@ -27,9 +53,6 @@
 [![«Берсерк» во дворе с каменными стенами под ночным небом](docs/media/berserk-courtyard.webp)](docs/media/berserk-courtyard.webp)
 
 *Двор под ночным небом. Кадры из тестовых сборок, интерфейс может меняться.*
-
-<details>
-<summary>Ещё кадры из игры (4)</summary>
 
 [![Взгляд в тёмную шахту между каменными стенами](docs/media/stone-shaft.webp)](docs/media/stone-shaft.webp)
 
@@ -53,6 +76,7 @@
 
 - **3D от первого лица.** Ретро-графика, эффект bodycam, прицеливание касанием и гироскопом.
 - **Бои в реальном времени.** В FPS-режиме движение, враги и действия идут без ожидания хода.
+- **Wolf Haven.** Город между вылазками в подземелье. В тестовых сборках в таверне «Воющий волк» можно сыграть в дартс от первого лица.
 - **Wolf Engine.** Rust отвечает за симуляцию, столкновения и подготовку геометрии. Android и LibGDX пока обеспечивают часть интерфейса и рендера, а генератор и сохранения оригинальной кампании ещё не перенесены полностью.
 
 ## Как попробовать
