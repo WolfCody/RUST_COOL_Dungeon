@@ -538,6 +538,19 @@ public final class RustFpsBridge implements AutoCloseable {
         return nativeDevGrant(enabled, alive, family, code, count);
     }
 
+    public int sirenTarget() {
+        requireOpen();
+        return nativeSirenTarget(handle);
+    }
+
+    public boolean commitSiren(long token, int slot, int[] immunity) {
+        requireOpen();
+        return nativeCommitSiren(handle, token, slot, immunity);
+    }
+
+    private static native int nativeSirenTarget(long handle);
+    private static native boolean nativeCommitSiren(long handle, long token, int slot, int[] immunity);
+
     public long reserveExoticScroll(int directCode, int visualLabel, int quantity, float[] psionicResistance) {
         if (handle == 0) return 0;
         return nativeReserveExoticScroll(handle, directCode, visualLabel, quantity, psionicResistance);

@@ -226,6 +226,7 @@ const LEGACY_BACKPACK_BASE_CAPACITY: usize = 20;
 const MAX_ENEMY_VISUAL_KIND: i32 = 82;
 /// 8 is Scorpio; 9 suppresses movement/attacks during the King's throne phase.
 const MAX_ENEMY_PROFILE: i32 = 9;
+const CAMPAIGN_ALLY_PROFILE_FLAG: i32 = 1 << 16;
 
 // Conservative organic roster; bosses, machinery and unrecognized variants
 // are never disabled by the experimental fear spell.
@@ -264,7 +265,7 @@ fn is_supported_enemy_visual_kind(kind: i32) -> bool {
 }
 
 fn is_supported_enemy_profile(profile: i32) -> bool {
-    (0..=MAX_ENEMY_PROFILE).contains(&profile)
+    profile >= 0 && (0..=MAX_ENEMY_PROFILE).contains(&(profile & !CAMPAIGN_ALLY_PROFILE_FLAG))
 }
 const ACTIVE_WEAPON_INDEX: usize = BACKPACK_ITEMS_START + BACKPACK_MAX_SLOTS * BACKPACK_ITEM_STRIDE;
 const PLAYER_FLOOR_HEIGHT_INDEX: usize = ACTIVE_WEAPON_INDEX + 1;
@@ -2418,6 +2419,10 @@ impl AndroidFpsSession {
         self.runtime
             .sync_campaign_snapshot(player_position, player_hp, player_alive, enemy_states)
             .map_err(|error| error.to_string())?;
+        for (index, &profile) in enemy_profiles.iter().enumerate() {
+            self.runtime
+                .set_campaign_enemy_ally(index, profile & CAMPAIGN_ALLY_PROFILE_FLAG != 0);
+        }
         // Actual campaign corrections must not blend the pre-teleport camera
         // across geometry, even when the relocation is shorter than one tile.
         if relocated {
@@ -4657,6 +4662,7 @@ fn shaman_magic_config(effect: EnemyStatusEffect) -> EnemyConfig {
 /// Shattered Pixel Dungeon mob family. The original class still owns campaign
 /// loot, progression and turn-based behavior when the FPS scene is closed.
 fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
+    let profile = profile & !CAMPAIGN_ALLY_PROFILE_FLAG;
     let mut config = match profile {
         // Original DM100 uses attackSkill 11, melee damage 2..=8 and MAGIC_BOLT damage 3..=10.
         // The source hit roll and discrete Ballistica path are ported; campaign RNG parity remains.
@@ -5368,6 +5374,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let mut enemy_spawns = Vec::with_capacity(enemy_count);
     let mut enemy_visual_kinds = Vec::with_capacity(enemy_count);
     let mut enemy_max_hp = [0; MAX_RENDERED_ENEMIES];
+    let mut campaign_allies = [false; MAX_RENDERED_ENEMIES];
     for (index, values) in enemy_records.chunks_exact(enemy_stride).enumerate() {
         let Some(max) = enemy_record_max_hp(values) else {
             throw_argument(&mut env, "FPS level contains invalid enemy max health");
@@ -5378,6 +5385,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         let enemy_y = values[1];
         let enemy_hp = values[2];
         let profile = values[3];
+        campaign_allies[index] = profile & CAMPAIGN_ALLY_PROFILE_FLAG != 0;
         let visual_kind = values[4];
         if enemy_x < 0
             || enemy_y < 0
@@ -5430,6 +5438,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     session
         .runtime
         .sync_campaign_enemy_max_hp(&enemy_max_hp[..enemy_count]);
+    for (index, &allied) in campaign_allies[..enemy_count].iter().enumerate() {
+        session.runtime.set_campaign_enemy_ally(index, allied);
+    }
     if let Err(error) = session
         .runtime
         .restore_player_status_effects(raw_player_status_effects)
@@ -6997,6 +7008,95 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     u8::from(
         env.set_float_array_region(&output, ANTI_MAGIC_OUTPUT_FLOATS as jint, &words)
             .is_ok(),
+    )
+}
+
+/// Cold, render-aligned aim query for the distinct Siren selection UI.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeSirenTarget(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jint {
+    let mut guard = sessions();
+    let Ok(s) = get_session_mut(&mut guard, handle) else {
+        return -1;
+    };
+    let Ok(collision) =
+        GridCollision::with_height_field(s.width, s.height, &s.solid, &s.height_field)
+    else {
+        return -1;
+    };
+    let Ok(mut ray) = s.runtime.player_controller().aim_ray() else {
+        return -1;
+    };
+    let Ok((_, _, _, origin)) = s.bodycam_camera_pose(ray) else {
+        return -1;
+    };
+    ray.origin = Vec3::new(origin.x, origin.y, origin.z);
+    let Ok(wall_distance) = world_surface_distance_with_fractures(
+        &s.height_field,
+        s.width,
+        s.height,
+        &s.solid,
+        &s.tile_types,
+        ray,
+        12.0,
+        Some(&FractureRayContext {
+            panels: &s.world_mesh.door_panels,
+            progress: &s.door_progress,
+            damaged: &s.fractured_doors,
+        }),
+    ) else {
+        return -1;
+    };
+    s.runtime
+        .siren_aim_target(ray, wall_distance, collision)
+        .map_or(-1, |slot| slot as jint)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCommitSiren(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    token: jlong,
+    index: jint,
+    flags: JIntArray<'_>,
+) -> jboolean {
+    let (Ok(token), Ok(index)) = (u64::try_from(token), usize::try_from(index)) else {
+        return 0;
+    };
+    let mut guard = sessions();
+    let Ok(s) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    let count = s.runtime.enemies().len();
+    if count > MAX_RENDERED_ENEMIES
+        || !env
+            .get_array_length(&flags)
+            .is_ok_and(|len| len as usize == count)
+    {
+        return 0;
+    }
+    let mut profiles = [0; MAX_RENDERED_ENEMIES];
+    if env
+        .get_int_array_region(&flags, 0, &mut profiles[..count])
+        .is_err()
+    {
+        return 0;
+    }
+    let mut visible = [false; MAX_RENDERED_ENEMIES];
+    if let Some(frame) = &s.last_frame {
+        for (slot, pose) in visible.iter_mut().zip(&frame.enemies) {
+            *slot = pose.alive && pose.visible;
+        }
+    }
+    u8::from(
+        s.runtime
+            .commit_sirens_song(token, index, &profiles[..count], &visible[..count]),
     )
 }
 

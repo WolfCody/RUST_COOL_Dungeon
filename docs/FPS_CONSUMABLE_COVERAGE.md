@@ -141,6 +141,18 @@ These checks do not replace Android playtesting.
   backlash decreases as more targets are hit, and applies weakness and
   blindness unless protected.
 
+- **Read:** Siren's Song uses the 3D crosshair to select a living enemy
+  in the active native roster. Walls and closed door panels block selection;
+  cancelling or losing the original target retains the scroll. The typed
+  450 ms cast permanently enthralls the actual actor if eligible, and grants
+  the original loot and experience once. Rust simulates allied movement,
+  attacks, and retaliation; the original saved buff preserves allegiance
+  across scene changes. A conversion-immune foe and other visible foes
+  receive a 10-second charm only if susceptible (damage shortens it). This
+  temporary charm does not survive native session recreation. Neutral NPCs,
+  off-roster mobs, and actor types outside the active native roster are not
+  available as 3D targets; the ordinary 2D selection remains unchanged.
+
 - **Throw:** No exotic throw effects are enabled. Unsupported items stay
   in the inventory and cannot resolve as the ordinary ingredient.
 
@@ -159,7 +171,7 @@ These checks do not replace Android playtesting.
 | Family | Items |
 | --- | --- |
 | 5 exotic potions | Corrosive Gas, Dragon's Breath, Shrouding Fog, Snap Freeze, Storm Clouds |
-| 2 exotic scrolls | Challenge, Siren's Song |
+| 1 exotic scroll | Challenge |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
 | 3 elixirs | Dragon's Blood, Icy Touch, Toxic Essence |
 

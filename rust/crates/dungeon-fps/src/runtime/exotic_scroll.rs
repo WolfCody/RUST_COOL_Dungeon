@@ -15,6 +15,7 @@ pub enum ExoticScrollKind {
     Dread = 8,
     Enchantment = 9,
     Metamorphosis = 10,
+    SirensSong = 12,
 }
 
 impl TryFrom<u8> for ExoticScrollKind {
@@ -32,6 +33,7 @@ impl TryFrom<u8> for ExoticScrollKind {
             8 => Ok(Self::Dread),
             9 => Ok(Self::Enchantment),
             10 => Ok(Self::Metamorphosis),
+            12 => Ok(Self::SirensSong),
             _ => Err(UseError::Unsupported),
         }
     }
@@ -173,9 +175,11 @@ impl FpsRuntime {
             return;
         };
         if let Ok(item) = self.tactical_slot.commit(pending.reservation.token) {
-            self.player_health
-                .status_effects_mut()
-                .clear(StatusKind::Invisibility);
+            if pending.kind != ExoticScrollKind::SirensSong {
+                self.player_health
+                    .status_effects_mut()
+                    .clear(StatusKind::Invisibility);
+            }
             if pending.kind == ExoticScrollKind::MysticalEnergy {
                 self.artifact_recharge.refresh();
             }

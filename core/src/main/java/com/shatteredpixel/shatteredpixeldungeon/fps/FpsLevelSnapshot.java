@@ -1,6 +1,8 @@
 package com.shatteredpixel.shatteredpixeldungeon.fps;
 
 import com.badlogic.gdx.utils.IntMap;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Charm;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfSirensSong;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
@@ -311,7 +313,7 @@ public final class FpsLevelSnapshot {
 
         ArrayList<Mob> candidates = new ArrayList<>();
         for (Mob mob : level.mobs) {
-            if (mob == null || (mob.alignment != Char.Alignment.ENEMY
+            if (mob == null || (mob.alignment != Char.Alignment.ENEMY && !sirenAlly(mob)
                     && !(level instanceof CavesBossLevel && mob instanceof Pylon)) || !mob.isAlive()) {
                 continue;
             }
@@ -379,7 +381,7 @@ public final class FpsLevelSnapshot {
             enemyData[offset] = spawn % width;
             enemyData[offset + 1] = spawn / width;
             enemyData[offset + 2] = Math.max(1, mob.HP);
-            enemyData[offset + 3] = enemyProfile(mob);
+            enemyData[offset + 3] = campaignEnemyProfile(mob);
             enemyData[offset + 4] = enemyVisualKind(mob);
             enemyData[offset + 5] = Math.max(enemyData[offset + 2], mob.HT);
         }
@@ -900,7 +902,8 @@ public final class FpsLevelSnapshot {
             }
             boolean managedByRust = false;
             for (Mob managed : managedEnemies) {
-                if (character == managed && character.alignment == Char.Alignment.ENEMY) {
+                if (character == managed && (character.alignment == Char.Alignment.ENEMY
+                        || character instanceof Mob && sirenAlly((Mob)character))) {
                     managedByRust = true;
                     break;
                 }
@@ -965,6 +968,29 @@ public final class FpsLevelSnapshot {
         return false;
     }
 
+    private static boolean sirenAlly(Mob mob) {
+        return mob.alignment == Char.Alignment.ALLY && mob.buff(ScrollOfSirensSong.Enthralled.class) != null;
+    }
+
+    private static int campaignEnemyProfile(Mob mob) {
+        return enemyProfile(mob) | (sirenAlly(mob) ? 1 << 16 : 0);
+    }
+
+    /** Original-actor immunity is authoritative; the native combat effect owns cadence. */
+    public int[] captureSirenEffects() {
+        requireCurrentFloor();
+        int[] flags = new int[enemyRefs.length];
+        for (int i = 0; i < enemyRefs.length; i++) {
+            Mob mob = enemyRefs[i];
+            if (mob != null && mob.alignment == Char.Alignment.ENEMY && mob.isAlive()
+                    && sourceLevel.mobs.contains(mob)) {
+                flags[i] = (mob.isImmune(ScrollOfSirensSong.Enthralled.class) ? 0 : 1)
+                        | (mob.isImmune(Charm.class) ? 0 : 2);
+            }
+        }
+        return flags;
+    }
+
     public int[] captureCurrentEnemyData() {
         requireCurrentFloor();
         return writeCurrentEnemyData(new int[ENEMY_RECORDS_START + enemyRefs.length * ENEMY_STRIDE]);
@@ -988,8 +1014,8 @@ public final class FpsLevelSnapshot {
             result[offset] = cell % width;
             result[offset + 1] = cell / width;
             result[offset + 2] = mob != null && sourceLevel.mobs.contains(mob) && mob.isAlive()
-                    && mob.alignment == Char.Alignment.ENEMY ? Math.max(1, mob.HP) : 0;
-            result[offset + 3] = mob != null ? enemyProfile(mob) : enemyData[offset + 3];
+                    && (mob.alignment == Char.Alignment.ENEMY || sirenAlly(mob)) ? Math.max(1, mob.HP) : 0;
+            result[offset + 3] = mob != null ? campaignEnemyProfile(mob) : enemyData[offset + 3];
             result[offset + 4] = mob != null ? enemyVisualKind(mob) : enemyData[offset + 4];
             result[offset + 5] = mob != null ? Math.max(1, Math.max(mob.HT, result[offset + 2]))
                     : enemyData[offset + 5];
