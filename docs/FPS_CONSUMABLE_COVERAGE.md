@@ -89,6 +89,14 @@ These checks do not replace Android playtesting.
   and maximum HP synchronize with Rust at the typed drink marker.
 - **Crafted drink:** Feather Fall grants the original saved 50-turn protection. It ticks with the Rust simulation in 3D and the original landing spends 10 turns instead of applying chasm damage, bleeding or cripple.
 - **Crafted drink:** Honeyed Healing cures and heals (or poisons under NO_HEALING), restores the original half-ration hunger value, and triggers food talents. Throwing it to tame a bee is still unsupported.
+- **Drink:** Cleansing removes native and campaign debuffs, satisfies hunger
+  and grants five seconds of immunity. The remaining duration carries across
+  3D saves and mode changes. Thrown cleansing is still separate.
+- **Read:** Psionic Blast damages visible hostiles using their native current
+  and maximum HP, adjusted by the original campaign resistances. Its own
+  backlash decreases as more targets are hit, and applies weakness and
+  blindness unless protected.
+
 - **Throw:** No exotic throw effects are enabled. Unsupported items stay
   in the inventory and cannot resolve as the ordinary ingredient.
 
@@ -96,8 +104,8 @@ These checks do not replace Android playtesting.
 
 | Family | Items |
 | --- | --- |
-| 10 exotic potions | Cleansing, Corrosive Gas, Divine Inspiration, Dragon's Breath, Earthen Armor, Magical Sight, Shielding, Shrouding Fog, Snap Freeze, Storm Clouds |
-| 7 exotic scrolls | Anti-Magic, Challenge, Dread, Enchantment, Metamorphosis, Psionic Blast, Siren's Song |
+| 9 exotic potions | Corrosive Gas, Divine Inspiration, Dragon's Breath, Earthen Armor, Magical Sight, Shielding, Shrouding Fog, Snap Freeze, Storm Clouds |
+| 6 exotic scrolls | Anti-Magic, Challenge, Dread, Enchantment, Metamorphosis, Siren's Song |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
 | 4 elixirs | Arcane Armor, Dragon's Blood, Icy Touch, Toxic Essence |
 

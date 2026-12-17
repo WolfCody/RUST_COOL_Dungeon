@@ -73,6 +73,12 @@ public class PotionOfCleansing extends ExoticPotion {
 	}
 
 	public static void cleanse(Char ch, float duration){
+		clearNegativeAndHunger(ch);
+		Buff.prolong(ch, Cleanse.class, duration);
+	}
+
+	/** Shared campaign-owned effects; 3D keeps the immunity clock in Rust. */
+	public static void clearNegativeAndHunger(Char ch) {
 		for (Buff b : ch.buffs()){
 			if (b.type == Buff.buffType.NEGATIVE
 					&& !(b instanceof AllyBuff)
@@ -83,7 +89,6 @@ public class PotionOfCleansing extends ExoticPotion {
 				((Hunger) b).satisfy(Hunger.STARVING);
 			}
 		}
-		Buff.prolong(ch, Cleanse.class, duration);
 	}
 
 	public static class Cleanse extends FlavourBuff {

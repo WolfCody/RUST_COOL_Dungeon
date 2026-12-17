@@ -25,6 +25,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Gold;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfFeatherFall;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfHoneyedHealing;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfCleansing;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.Potion;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfMagicMapping;
@@ -934,6 +935,7 @@ public final class RustFpsScene extends PixelScene {
                 Gdx.app.error("WolfStatus", "Rejected invalid realtime status snapshot");
                 Dungeon.hero.fpsRealtimeStatus(null);
             }
+            take2DCleansing();
             wandRechargeActive = live && activeLevelSnapshot != null;
             artifactRechargeActive = live && activeLevelSnapshot != null;
             if (artifactRechargeActive && activeLevelSnapshot.isCurrentFloor()) take2DArtifactRecharge();
@@ -1722,6 +1724,43 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
+    // The legacy Char still owns campaign debuffs (traps, boss callbacks). Read
+    // the already-published frame so there is no JNI call per attempted buff.
+    public static boolean campaignHeroCleansed(Char target) {
+        if (target != Dungeon.hero || Game.instance == null || !(Game.scene() instanceof RustFpsScene)) return false;
+        RustFpsScene fps = (RustFpsScene) Game.scene();
+        return fps.live && fps.bridge != null && fps.activeLevelSnapshot != null
+                && fps.activeLevelSnapshot.isCurrentFloor()
+                && fps.bridge.state()[RustFpsBridge.CLEANSING_SECONDS] > 0f;
+    }
+
+    private void take2DCleansing() {
+        if (!live || bridge == null || activeLevelSnapshot == null
+                || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) return;
+        PotionOfCleansing.Cleanse cleanse = Dungeon.hero.buff(PotionOfCleansing.Cleanse.class);
+        if (cleanse == null) return;
+        long[] words = bridge.realtimeStatus();
+        if (words == null) return;
+        int index = RustFpsBridge.CLEANSING_SAVE_WORD;
+        float remaining = Math.min(PotionOfCleansing.Cleanse.DURATION, cleanse.cooldown());
+        if (remaining > 0f) {
+            words[index] = Double.doubleToLongBits(Math.max(remaining, Double.longBitsToDouble(words[index])));
+            if (bridge.restoreRealtimeStatus(words)) cleanse.detach();
+        }
+    }
+
+    private void returnCleansingTo2D() {
+        if (!live || bridge == null || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()
+                || Dungeon.hero == null || !Dungeon.hero.isAlive()) return;
+        long[] words = bridge.realtimeStatus();
+        if (words == null) return;
+        int index = RustFpsBridge.CLEANSING_SAVE_WORD;
+        float remaining = (float)Double.longBitsToDouble(words[index]);
+        if (remaining <= 0f) return;
+        words[index] = 0;
+        if (bridge.restoreRealtimeStatus(words)) Buff.prolong(Dungeon.hero, PotionOfCleansing.Cleanse.class, remaining);
+    }
+
     private void finishTacticalScroll() {
         if (tacticalScrollToken == 0 || bridge == null) return;
         int status = bridge.tacticalScroll(tacticalScrollToken, 0);
@@ -1740,6 +1779,10 @@ public final class RustFpsScene extends PixelScene {
                 if (valid && exoticCode == FpsExoticPotionCatalog.FEATHER_FALL) {
                     valid = Dungeon.hero != null && Dungeon.hero.isAlive() && ownsReservedConsumable();
                     if (valid) ElixirOfFeatherFall.applyProtection(Dungeon.hero);
+                }
+                if (valid && exoticCode == FpsExoticPotionCatalog.CLEANSING) {
+                    valid = Dungeon.hero != null && Dungeon.hero.isAlive() && ownsReservedConsumable();
+                    if (valid) PotionOfCleansing.clearNegativeAndHunger(Dungeon.hero);
                 }
                 if (valid && exoticCode == FpsExoticPotionCatalog.MIGHT) {
                     valid = ownsReservedConsumable()
@@ -3651,6 +3694,7 @@ public final class RustFpsScene extends PixelScene {
         finishTacticalScroll();
         returnArtifactRechargeTo2D();
         returnPrismTo2D();
+        returnCleansingTo2D();
         syncCampaignStateBack();
         RustGameModeBridge.leaveFpsMode();
         if (activeLevelSnapshot != null) {

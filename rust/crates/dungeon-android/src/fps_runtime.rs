@@ -353,6 +353,7 @@ const MIRROR_OUTPUT_FLOATS: usize = EXOTIC_OUTPUT_FLOATS + 2 * 4;
 const AQUATIC_OUTPUT_FLOATS: usize = MIRROR_OUTPUT_FLOATS + 1;
 const MIRROR_POSE_OUTPUT_FLOATS: usize = AQUATIC_OUTPUT_FLOATS + 2 * 2;
 const PRISM_OUTPUT_FLOATS: usize = MIRROR_POSE_OUTPUT_FLOATS + 7;
+const CLEANSING_OUTPUT_FLOATS: usize = PRISM_OUTPUT_FLOATS + 1;
 
 fn nearby_secret_door(tiles: &[i32], width: usize, height: usize, pos: Vec2) -> Option<usize> {
     const SECRET_DOOR: i32 = 16; // Legacy campaign Terrain.SECRET_DOOR.
@@ -412,11 +413,12 @@ fn valid_output_len(len: usize) -> bool {
         || len == AQUATIC_OUTPUT_FLOATS
         || len == MIRROR_POSE_OUTPUT_FLOATS
         || len == PRISM_OUTPUT_FLOATS
+        || len == CLEANSING_OUTPUT_FLOATS
 }
 
-fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; PRISM_OUTPUT_FLOATS - OUTPUT_FLOATS] {
+fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; CLEANSING_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    let mut tail = [0.0; PRISM_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    let mut tail = [0.0; CLEANSING_OUTPUT_FLOATS - OUTPUT_FLOATS];
     tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
         session
             .runtime
@@ -520,6 +522,7 @@ fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; PRISM_OUTPUT_FLOATS - O
             .map_or(0.0, |sample| sample.height);
         prism_words[..6].copy_from_slice(&[position.x, position.y, height, 1.0, yaw, animation]);
     }
+    tail[PRISM_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.cleansing_remaining();
     tail
 }
 

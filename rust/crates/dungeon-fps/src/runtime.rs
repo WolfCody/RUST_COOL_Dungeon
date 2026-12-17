@@ -589,6 +589,7 @@ pub struct FpsRuntime {
     mirrors: [Option<crate::mirror::Image>; crate::mirror::SLOTS],
     prism: crate::prism::Guard,
     player_blindness_remaining: f32,
+    cleansing_remaining: f64,
     potion_timers: [f64; PotionTimer::COUNT],
     wand_recharge: ChargePulseClock,
     artifact_recharge: ChargePulseClock,
@@ -641,6 +642,7 @@ impl FpsRuntime {
             mirrors: self.mirrors,
             prism: self.prism,
             player_blindness_remaining: self.player_blindness_remaining,
+            cleansing_remaining: self.cleansing_remaining,
             potion_timers: self.potion_timers,
             wand_recharge: self.wand_recharge,
             artifact_recharge: self.artifact_recharge,
@@ -705,6 +707,7 @@ impl FpsRuntime {
             mirrors: [None; crate::mirror::SLOTS],
             prism: crate::prism::Guard::default(),
             player_blindness_remaining: 0.0,
+            cleansing_remaining: 0.0,
             potion_timers: [0.0; PotionTimer::COUNT],
             wand_recharge: ChargePulseClock::default(),
             artifact_recharge: ChargePulseClock::default(),
@@ -777,7 +780,28 @@ impl FpsRuntime {
         self.potion_timers[timer as usize] as f32
     }
 
+    pub fn cleansing_remaining(&self) -> f32 {
+        self.cleansing_remaining as f32
+    }
+
+    fn cleanse_player(&mut self) {
+        for kind in [StatusKind::Burning, StatusKind::Poison, StatusKind::Slow] {
+            self.player_health.status_effects_mut().clear(kind);
+        }
+        self.player_status_effects = PlayerStatusEffects::default();
+        self.player_blindness_remaining = 0.0;
+        self.lullaby.wake();
+        self.potion_timers[PotionTimer::Paralysis as usize] = 0.0;
+        self.potion_timers[PotionTimer::Confusion as usize] = 0.0;
+        self.cleansing_remaining = 5.0;
+    }
+
     pub fn apply_potion_timer(&mut self, timer: PotionTimer, seconds: f32) {
+        if self.cleansing_remaining > 0.0
+            && matches!(timer, PotionTimer::Paralysis | PotionTimer::Confusion)
+        {
+            return;
+        }
         if seconds.is_finite() && seconds > 0.0 && self.player_health.vitals().is_alive() {
             let remaining = &mut self.potion_timers[timer as usize];
             *remaining = remaining.max(f64::from(seconds.min(600.0)));
@@ -911,6 +935,7 @@ impl FpsRuntime {
             self.mirrors.fill(None);
             self.prism = crate::prism::Guard::default();
             self.player_blindness_remaining = 0.0;
+            self.cleansing_remaining = 0.0;
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
             self.aquatic_budget = 0;
@@ -959,6 +984,14 @@ impl FpsRuntime {
         source_id: u64,
     ) -> Result<bool, StatusError> {
         let target = if target_id == self.player_id() {
+            if self.cleansing_remaining > 0.0
+                && matches!(
+                    kind,
+                    StatusKind::Burning | StatusKind::Poison | StatusKind::Slow
+                )
+            {
+                return Ok(false);
+            }
             Some(&mut self.player_health)
         } else {
             self.enemies
@@ -1234,6 +1267,7 @@ impl FpsRuntime {
                         ExoticDrinkKind::Mastery
                         | ExoticDrinkKind::FeatherFall
                         | ExoticDrinkKind::Might => {}
+                        ExoticDrinkKind::Cleansing => self.cleanse_player(),
                         ExoticDrinkKind::HoneyedHealing => {
                             let Ok((effects, campaign_effects, heal_amount)) =
                                 self.healing_potion_outcome(pending.no_healing, pending.hero_level)
@@ -1249,7 +1283,7 @@ impl FpsRuntime {
                             }
                         }
                         ExoticDrinkKind::AquaticRejuvenation => {
-                            if pending.no_healing {
+                            if pending.no_healing && self.cleansing_remaining <= 0.0 {
                                 let mut effects = *self.player_health.status_effects();
                                 if apply_pharmacophobia(
                                     &mut effects,
@@ -1262,7 +1296,7 @@ impl FpsRuntime {
                                     return;
                                 }
                                 *self.player_health.status_effects_mut() = effects;
-                            } else {
+                            } else if !pending.no_healing {
                                 let max_hp = i64::from(self.player_health.vitals().max_hp().max(1));
                                 let budget = ((max_hp * 3 + 1) / 2).min(i64::from(i32::MAX)) as i32;
                                 self.aquatic_budget = self.aquatic_budget.max(budget);
@@ -1321,9 +1355,9 @@ impl FpsRuntime {
         ] {
             campaign_effects.remaining_seconds[kind.snapshot_slot()] = 0.0;
         }
-        if no_healing {
+        if no_healing && self.cleansing_remaining <= 0.0 {
             apply_pharmacophobia(&mut effects, self.player_id(), hero_level)?;
-        } else {
+        } else if !no_healing {
             heal_amount = (0.8 * self.player_health.vitals().max_hp() as f32 + 14.0) as i32;
         }
         Ok((effects, campaign_effects, heal_amount))
@@ -1353,7 +1387,14 @@ impl FpsRuntime {
             (effects, campaign_effects, heal_amount) =
                 self.healing_potion_outcome(no_healing, hero_level)?;
         } else if let DrinkEffect::Status(kind, duration, potency) = effect {
-            if !matches!(identity.code, 3..=5) || self.potion_remaining(PotionTimer::Purity) <= 0.0
+            let blocked_by_cleanse = self.cleansing_remaining > 0.0
+                && matches!(
+                    kind,
+                    StatusKind::Slow | StatusKind::Poison | StatusKind::Burning
+                );
+            if !blocked_by_cleanse
+                && (!matches!(identity.code, 3..=5)
+                    || self.potion_remaining(PotionTimer::Purity) <= 0.0)
             {
                 effects
                     .apply(kind, duration, potency, self.player_id())
@@ -1875,7 +1916,7 @@ impl FpsRuntime {
                 .map_err(FpsRuntimeError::Damage)?;
             damage.push(FpsDamageFeedback::from_resolution(event, result));
         }
-        if self.player_health.vitals().is_alive() {
+        if self.player_health.vitals().is_alive() && self.cleansing_remaining <= 0.0 {
             self.player_blindness_remaining = RETRIBUTION_BLIND_SECONDS;
             let weakness = EnemyStatusEffect::Weakness;
             self.player_status_effects.apply(weakness);
@@ -1963,7 +2004,9 @@ impl FpsRuntime {
         } else if pending.identity.code == 4 {
             self.wand_recharge.refresh();
         } else if pending.identity.code == 6 {
-            self.lullaby.apply();
+            if self.cleansing_remaining <= 0.0 {
+                self.lullaby.apply();
+            }
             for (index, enemy) in self.enemies.iter_mut().enumerate() {
                 if enemy.terror_vulnerable
                     && enemy.health.vitals().is_alive()
@@ -2033,7 +2076,8 @@ impl FpsRuntime {
     const STAMINA_EFFECT_SNAPSHOT_WORDS: usize = Self::WAND_EFFECT_SNAPSHOT_WORDS + 1;
     const AQUATIC_EFFECT_SNAPSHOT_WORDS: usize = Self::STAMINA_EFFECT_SNAPSHOT_WORDS + 2;
     const ARTIFACT_EFFECT_SNAPSHOT_WORDS: usize = Self::AQUATIC_EFFECT_SNAPSHOT_WORDS + 2;
-    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::ARTIFACT_EFFECT_SNAPSHOT_WORDS + 1;
+    const PRISM_EFFECT_SNAPSHOT_WORDS: usize = Self::ARTIFACT_EFFECT_SNAPSHOT_WORDS + 1;
+    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::PRISM_EFFECT_SNAPSHOT_WORDS + 1;
 
     pub fn player_effect_snapshot(&self) -> [u64; Self::PLAYER_EFFECT_SNAPSHOT_WORDS] {
         let mut words = [0; Self::PLAYER_EFFECT_SNAPSHOT_WORDS];
@@ -2052,6 +2096,7 @@ impl FpsRuntime {
         words[Self::AQUATIC_EFFECT_SNAPSHOT_WORDS..Self::ARTIFACT_EFFECT_SNAPSHOT_WORDS]
             .copy_from_slice(&self.artifact_recharge.snapshot());
         words[Self::ARTIFACT_EFFECT_SNAPSHOT_WORDS] = self.prism.snapshot();
+        words[Self::PRISM_EFFECT_SNAPSHOT_WORDS] = self.cleansing_remaining.to_bits();
         words
     }
 
@@ -2065,6 +2110,7 @@ impl FpsRuntime {
             || len == Self::STAMINA_EFFECT_SNAPSHOT_WORDS
             || len == Self::AQUATIC_EFFECT_SNAPSHOT_WORDS
             || len == Self::ARTIFACT_EFFECT_SNAPSHOT_WORDS
+            || len == Self::PRISM_EFFECT_SNAPSHOT_WORDS
             || len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS
     }
 
@@ -2135,11 +2181,20 @@ impl FpsRuntime {
         } else {
             ChargePulseClock::default()
         };
-        let prism = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+        let prism = if len >= Self::PRISM_EFFECT_SNAPSHOT_WORDS {
             crate::prism::Guard::restore(words[Self::ARTIFACT_EFFECT_SNAPSHOT_WORDS])
                 .ok_or(StatusError::InvalidSnapshot)?
         } else {
             crate::prism::Guard::default()
+        };
+        let cleansing = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+            let seconds = f64::from_bits(words[Self::PRISM_EFFECT_SNAPSHOT_WORDS]);
+            if !(0.0..=5.0).contains(&seconds) {
+                return Err(StatusError::InvalidSnapshot);
+            }
+            seconds
+        } else {
+            0.0
         };
         let status = words[..status_len]
             .try_into()
@@ -2158,6 +2213,7 @@ impl FpsRuntime {
             if prism.hp() < 1.0 {
                 self.mirrors[crate::mirror::PRISM] = None;
             }
+            self.cleansing_remaining = cleansing;
         }
         Ok(())
     }
@@ -2275,6 +2331,7 @@ impl FpsRuntime {
         if player_affected
             && self.player_health.vitals().is_alive()
             && self.potion_remaining(PotionTimer::Purity) <= 0.0
+            && self.cleansing_remaining <= 0.0
         {
             match effect {
                 DrinkEffect::Status(kind, duration, potency) => self
@@ -2426,6 +2483,8 @@ impl FpsRuntime {
             enemy.blindness_remaining = (enemy.blindness_remaining - input.delta_seconds).max(0.0);
             enemy.amok.advance(input.delta_seconds);
         }
+        self.cleansing_remaining =
+            (self.cleansing_remaining - f64::from(input.delta_seconds)).max(0.0);
         self.wand_recharge.advance(input.delta_seconds);
         self.artifact_recharge.advance(input.delta_seconds);
         self.scanner_remaining = (self.scanner_remaining - f64::from(input.delta_seconds)).max(0.0);
@@ -2455,6 +2514,7 @@ impl FpsRuntime {
             self.mirrors.fill(None);
             self.prism = crate::prism::Guard::default();
             self.player_blindness_remaining = 0.0;
+            self.cleansing_remaining = 0.0;
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
             self.aquatic_budget = 0;
@@ -2854,7 +2914,7 @@ impl FpsRuntime {
                 .apply_damage_event(event, modifiers)
                 .map_err(FpsRuntimeError::Damage)?;
             damage.push(FpsDamageFeedback::from_resolution(event, resolution));
-            if !impact.can_hit_hostile {
+            if !impact.can_hit_hostile && self.cleansing_remaining <= 0.0 {
                 if let Some(effect) = impact.on_hit_status_effect {
                     self.player_status_effects.apply(effect);
                 }
@@ -3181,8 +3241,10 @@ impl FpsRuntime {
                 .apply_damage_event(event, modifiers)
                 .map_err(FpsRuntimeError::Damage)?;
             damage.push(FpsDamageFeedback::from_resolution(event, resolution));
-            if let Some(effect) = attack.status_effect {
-                self.player_status_effects.apply(effect);
+            if self.cleansing_remaining <= 0.0 {
+                if let Some(effect) = attack.status_effect {
+                    self.player_status_effects.apply(effect);
+                }
             }
         }
 
@@ -3212,6 +3274,7 @@ impl FpsRuntime {
             self.mirrors.fill(None);
             self.prism = crate::prism::Guard::default();
             self.player_blindness_remaining = 0.0;
+            self.cleansing_remaining = 0.0;
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
             self.aquatic_budget = 0;
@@ -4921,6 +4984,73 @@ mod tests {
             assert!(game.acknowledge_scroll_receipt(token));
             assert!(!game.acknowledge_scroll_receipt(token));
         }
+    }
+
+    #[test]
+    fn cleansing_drink_commits_at_marker_and_rejects_only_negative_status_until_expiry() {
+        let mut game = runtime(Vec2::new(5.5, 5.5));
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        game.apply_status_effect(1, StatusKind::Burning, 10.0, 1, 7)
+            .unwrap();
+        game.apply_status_effect(1, StatusKind::Poison, 10.0, 1, 7)
+            .unwrap();
+        game.apply_status_effect(1, StatusKind::Slow, 10.0, 0, 7)
+            .unwrap();
+        game.apply_status_effect(1, StatusKind::Haste, 10.0, 0, 1)
+            .unwrap();
+        game.apply_potion_timer(PotionTimer::Confusion, 10.0);
+        game.apply_potion_timer(PotionTimer::Levitation, 10.0);
+        game.player_status_effects
+            .apply(EnemyStatusEffect::Weakness);
+        game.player_blindness_remaining = 8.0;
+        let token = game
+            .start_exotic_drink(ExoticDrinkKind::Cleansing, 2, 2)
+            .unwrap();
+        for _ in 0..59 {
+            game.step(input(STEP, false, &[], None), grid).unwrap();
+            assert_eq!(game.cleansing_remaining(), 0.0);
+            assert_eq!(game.tactical_slot().selected().unwrap().count, 2);
+        }
+        game.step(input(STEP, false, &[], None), grid).unwrap();
+        assert_eq!(game.cleansing_remaining(), 5.0);
+        assert_eq!(game.exotic_drink_receipt().unwrap().remaining_count, 1);
+        assert!(game.acknowledge_scroll_receipt(token));
+        for kind in [StatusKind::Burning, StatusKind::Poison, StatusKind::Slow] {
+            assert!(!game.player_realtime_status().is_active(kind));
+        }
+        assert_eq!(game.player_blindness_remaining(), 0.0);
+        assert!(!game
+            .player_status_effects
+            .is_active(EnemyStatusEffect::Weakness));
+        assert_eq!(game.potion_remaining(PotionTimer::Confusion), 0.0);
+        assert!(game.potion_remaining(PotionTimer::Levitation) > 0.0);
+        assert!(game.player_realtime_status().is_active(StatusKind::Haste));
+        let snapshot = game.player_effect_snapshot();
+        let mut restored = runtime(Vec2::new(5.5, 5.5));
+        restored
+            .restore_player_effect_snapshot(&snapshot[..snapshot.len() - 1])
+            .unwrap();
+        assert_eq!(restored.cleansing_remaining(), 0.0);
+        restored.restore_player_effect_snapshot(&snapshot).unwrap();
+        assert_eq!(restored.cleansing_remaining(), 5.0);
+        assert!(!restored
+            .apply_status_effect(1, StatusKind::Burning, 10.0, 1, 7)
+            .unwrap());
+        assert!(restored
+            .apply_status_effect(1, StatusKind::Invisibility, 9.0, 0, 1)
+            .unwrap());
+        restored
+            .apply_potion_area(crate::consumable::PotionImpact::Paralysis, true, |_| false)
+            .unwrap();
+        assert_eq!(restored.potion_remaining(PotionTimer::Paralysis), 0.0);
+        for _ in 0..610 {
+            restored.step(input(STEP, false, &[], None), grid).unwrap();
+        }
+        assert_eq!(restored.cleansing_remaining(), 0.0);
+        assert!(restored
+            .apply_status_effect(1, StatusKind::Burning, 10.0, 1, 7)
+            .unwrap());
     }
 
     #[test]
