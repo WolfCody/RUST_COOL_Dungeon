@@ -28,10 +28,18 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Roots;
 import com.shatteredpixel.shatteredpixeldungeon.effects.BlobEmitter;
 import com.shatteredpixel.shatteredpixeldungeon.effects.particles.WebParticle;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
-import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 
 public class Web extends Blob {
+
+	private static boolean nativeAvailable = true;
+	// Volume followed by expired cell IDs. Only the active prefix is read.
+	private int[] events;
+
+	private static native int nativeDecay(int width, int[] current, int[] next,
+			int left, int top, int right, int bottom, int[] events);
+	private static native boolean nativeOverlay(int[] current, boolean[] solid, boolean[] flammable);
+
 
 	{
 		//acts before the hero, to ensure terrain is adjusted correctly
@@ -40,6 +48,21 @@ public class Web extends Blob {
 	
 	@Override
 	protected void evolve() {
+
+		if (nativeAvailable && cur != null) {
+			if (events == null || events.length <= cur.length) events = new int[cur.length + 1];
+			try {
+				int count = nativeDecay(Dungeon.level.width(), cur, off,
+						area.left, area.top, area.right, area.bottom, events);
+				if (count >= 0) {
+					volume += events[0];
+					for (int i = 1; i <= count; i++) cellsToFlagUpdate.add(events[i]);
+					return;
+				}
+			} catch (UnsatisfiedLinkError oldLibrary) {
+				nativeAvailable = false;
+			}
+		}
 
 		int cell;
 
@@ -92,6 +115,14 @@ public class Web extends Blob {
 	@Override
 	public void onBuildFlagMaps(Level l) {
 		if (volume > 0){
+			// Preserve virtual per-cell hooks in custom blob subclasses.
+			if (nativeAvailable && getClass() == Web.class && cur != null && cur.length == l.length()) {
+				try {
+					if (nativeOverlay(cur, l.solid, l.flamable)) return;
+				} catch (UnsatisfiedLinkError oldLibrary) {
+					nativeAvailable = false;
+				}
+			}
 			for (int i=0; i < l.length(); i++) {
 				onUpdateCellFlags(l, i);
 			}

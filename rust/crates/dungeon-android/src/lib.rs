@@ -9,6 +9,7 @@ mod ballistica_jni;
 mod fog_jni;
 mod fps_runtime;
 mod frame_profile;
+mod web_jni;
 
 mod regular_builder_jni;
 

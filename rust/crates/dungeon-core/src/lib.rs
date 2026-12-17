@@ -62,6 +62,7 @@ pub mod trap_placement;
 pub mod vertical_corridor;
 pub mod visibility;
 pub mod water_overlay;
+pub mod web;
 
 pub mod lift_lab;
 pub mod loot_deck;
