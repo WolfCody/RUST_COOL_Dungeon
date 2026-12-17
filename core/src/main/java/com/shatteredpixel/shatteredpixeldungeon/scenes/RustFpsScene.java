@@ -32,6 +32,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ExoticScrol
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfDivination;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfPassage;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfForesight;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfPsionicBlast;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Foresight;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfMysticalEnergy;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
@@ -1166,6 +1167,7 @@ public final class RustFpsScene extends PixelScene {
     private static int directExoticScrollCode(Item item) {
         if (item instanceof ScrollOfDivination) return 1;
         if (item instanceof ScrollOfForesight) return 2;
+        if (item instanceof ScrollOfPsionicBlast) return 6;
         if (item instanceof ScrollOfPassage) return EXOTIC_PASSAGE;
         if (item instanceof ScrollOfMysticalEnergy) return 4;
         return 0;
@@ -1456,7 +1458,11 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
             if (exoticScrollCode != 0) {
-                long token = bridge.reserveExoticScroll(exoticScrollCode, appearance, source.quantity());
+                float[] psionicResistance = source instanceof ScrollOfPsionicBlast
+                        && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+                        ? activeLevelSnapshot.capturePsionicResistance() : null;
+                long token = bridge.reserveExoticScroll(
+                        exoticScrollCode, appearance, source.quantity(), psionicResistance);
                 if (token > 0) {
                     tacticalScrollSource = source;
                     tacticalScrollToken = token;
@@ -1745,6 +1751,10 @@ public final class RustFpsScene extends PixelScene {
                         artifactRechargeActive = true;
                         com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.CHARGEUP);
                         showFpsHudFeedback("ARTIFACTS / RECHARGING");
+                    } else if (source instanceof ScrollOfPsionicBlast) {
+                        revealTacticalItem(source);
+                        com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.BLAST);
+                        showFpsHudFeedback("PSIONIC BLAST");
                     } else if (source instanceof ScrollOfForesight) {
                         ((ScrollOfForesight)source).applyForFps(Dungeon.hero);
                         lastForesightCell = Dungeon.hero.pos;

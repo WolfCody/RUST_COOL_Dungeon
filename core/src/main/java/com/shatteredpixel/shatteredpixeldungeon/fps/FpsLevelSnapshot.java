@@ -960,6 +960,30 @@ public final class FpsLevelSnapshot {
         return result;
     }
 
+    /** Spell-specific compatibility snapshot in the native stable enemy-slot order. */
+    public float[] capturePsionicResistance() {
+        requireCurrentFloor();
+        var source = com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfPsionicBlast.class;
+        var blindness = com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Blindness.class;
+        float[] result = new float[1 + enemyRefs.length * 2];
+        Hero hero = Dungeon.hero;
+        if (hero != null && !hero.isInvulnerable(source) && !hero.isImmune(source)) {
+            result[0] = hero.resist(source);
+        }
+        for (int index = 0; index < enemyRefs.length; index++) {
+            Mob mob = enemyRefs[index];
+            if (mob == null || !sourceLevel.mobs.contains(mob) || !mob.isAlive()) {
+                result[2 + index * 2] = 1f;
+                continue;
+            }
+            if (!mob.isInvulnerable(source) && !mob.isImmune(source)) {
+                result[1 + index * 2] = mob.resist(source);
+            }
+            result[2 + index * 2] = mob.isImmune(blindness) ? 1f : 0f;
+        }
+        return result;
+    }
+
     /** Keep the operator radio as a real persistent backpack item and reserve a quick slot. */
     private static void ensureOperatorRadio(Hero hero) {
         OperatorRadio radio = null;

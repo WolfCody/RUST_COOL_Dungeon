@@ -6829,12 +6829,13 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeReserveExoticScroll(
-    _env: JNIEnv<'_>,
+    env: JNIEnv<'_>,
     _class: JClass<'_>,
     handle: jlong,
     direct_code: jint,
     visual_label: jint,
     quantity: jint,
+    psionic_resistance: JFloatArray,
 ) -> jlong {
     use dungeon_fps::runtime::ExoticScrollKind;
     let Ok(code) = u8::try_from(direct_code) else {
@@ -6862,9 +6863,33 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
     let seed = (session.world_seed as u64) ^ u64::from(label);
-    session
-        .runtime
-        .start_exotic_scroll(kind, label, count, seed)
+    let result = if kind == ExoticScrollKind::PsionicBlast {
+        if psionic_resistance.is_null() {
+            return 0;
+        }
+        let Ok(len) = env.get_array_length(&psionic_resistance) else {
+            return 0;
+        };
+        let mut values = [0.0; 1 + 2 * MAX_RENDERED_ENEMIES];
+        let Ok(len) = usize::try_from(len) else {
+            return 0;
+        };
+        if len > values.len()
+            || env
+                .get_float_array_region(&psionic_resistance, 0, &mut values[..len])
+                .is_err()
+        {
+            return 0;
+        }
+        session
+            .runtime
+            .start_psionic_scroll(label, count, seed, &values[..len])
+    } else {
+        session
+            .runtime
+            .start_exotic_scroll(kind, label, count, seed)
+    };
+    result
         .ok()
         .and_then(|token| jlong::try_from(token).ok())
         .unwrap_or(0)

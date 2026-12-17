@@ -509,13 +509,13 @@ public final class RustFpsBridge implements AutoCloseable {
         return nativeDevGrant(enabled, alive, family, code, count);
     }
 
-    public long reserveExoticScroll(int directCode, int visualLabel, int quantity) {
+    public long reserveExoticScroll(int directCode, int visualLabel, int quantity, float[] psionicResistance) {
         if (handle == 0) return 0;
-        return nativeReserveExoticScroll(handle, directCode, visualLabel, quantity);
+        return nativeReserveExoticScroll(handle, directCode, visualLabel, quantity, psionicResistance);
     }
 
     private static native long nativeReserveExoticScroll(long handle, int directCode,
-                                                        int visualLabel, int quantity);
+                                                        int visualLabel, int quantity, float[] psionicResistance);
 
     public long reserveExoticDrink(int directCode, int visualLabel, int quantity) {
         requireOpen();

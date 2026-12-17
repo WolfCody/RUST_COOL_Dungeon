@@ -1687,16 +1687,18 @@ impl FpsRuntime {
         Ok(())
     }
 
-    fn apply_retribution(
+    fn apply_scroll_blast(
         &mut self,
         senses: &[FpsEnemySense],
         damage: &mut Vec<FpsDamageFeedback>,
+        psionic: Option<exotic_scroll::PsionicResistance>,
     ) -> Result<(), FpsRuntimeError> {
         let player = self.player_health.vitals();
         let source_id = self.player_id();
         let origin = self.player.position();
         let already_blind = self.player_blindness_remaining;
         let (hero_hp, hero_max_hp) = (player.hp(), player.max_hp());
+        let mut affected = 0i32;
         for (index, enemy) in self.enemies.iter_mut().enumerate() {
             let vitals = enemy.health.vitals();
             if !vitals.is_alive()
@@ -1705,10 +1707,16 @@ impl FpsRuntime {
             {
                 continue;
             }
+            affected += 1;
             let event = FpsDamageEvent {
                 source_id,
                 target_id: enemy.id(),
-                damage: retribution_damage(hero_hp, hero_max_hp, vitals.hp(), vitals.max_hp()),
+                damage: if let Some(profile) = psionic {
+                    let base = (vitals.max_hp() as f32 * 0.5 + vitals.hp() as f32 * 0.5).round();
+                    (base * profile.enemy.get(index).copied().unwrap_or_default()).round() as u16
+                } else {
+                    retribution_damage(hero_hp, hero_max_hp, vitals.hp(), vitals.max_hp())
+                },
                 kind: FpsDamageKind::PlayerPulse,
             };
             let result = enemy
@@ -1722,15 +1730,44 @@ impl FpsRuntime {
                 self.enemy_alert_network
                     .report_ally_down(enemy.id(), enemy.brain.position());
             } else {
-                enemy.blindness_remaining = RETRIBUTION_BLIND_SECONDS;
+                if !psionic.is_some_and(|profile| {
+                    profile
+                        .immune_to_blindness
+                        .get(index)
+                        .copied()
+                        .unwrap_or(true)
+                }) {
+                    enemy.blindness_remaining = RETRIBUTION_BLIND_SECONDS;
+                }
                 if result.hp_after < result.hp_before {
                     enemy.brain.wake_from_lullaby();
                 }
             }
         }
-        self.player_blindness_remaining = RETRIBUTION_BLIND_SECONDS;
-        self.player_status_effects
-            .apply(EnemyStatusEffect::Weakness);
+        if let Some(profile) = psionic {
+            let base = (hero_max_hp as f32 * 0.5 * 0.9f32.powi(affected)).round();
+            let event = FpsDamageEvent {
+                source_id,
+                target_id: source_id,
+                damage: (base * profile.self_damage).round() as u16,
+                kind: FpsDamageKind::PlayerPulse,
+            };
+            let result = self
+                .player_health
+                .apply_damage_event(event, DamageModifiers::neutral())
+                .map_err(FpsRuntimeError::Damage)?;
+            damage.push(FpsDamageFeedback::from_resolution(event, result));
+        }
+        if self.player_health.vitals().is_alive() {
+            self.player_blindness_remaining = RETRIBUTION_BLIND_SECONDS;
+            let weakness = EnemyStatusEffect::Weakness;
+            self.player_status_effects.apply(weakness);
+            if psionic.is_some() {
+                let remaining =
+                    &mut self.player_status_effects.remaining_seconds[weakness.snapshot_slot()];
+                *remaining = remaining.max(weakness.duration_seconds() * 5.0);
+            }
+        }
         Ok(())
     }
 
@@ -2307,11 +2344,17 @@ impl FpsRuntime {
         let damage = &mut buffers.damage;
         damage.clear();
         if rune_cast_marker && self.pending_exotic_scroll.is_some() {
+            let psionic = self
+                .pending_exotic_scroll
+                .and_then(|pending| pending.psionic);
             self.finish_exotic_scroll();
+            if psionic.is_some() && self.exotic_scroll_receipt.is_some() {
+                self.apply_scroll_blast(input.enemy_senses, damage, psionic)?;
+            }
         } else if rune_cast_marker && !teleport_cast {
             self.finish_scroll(input.enemy_senses, collision);
             if retribution_cast && self.scroll_receipt.is_some() {
-                self.apply_retribution(input.enemy_senses, damage)?;
+                self.apply_scroll_blast(input.enemy_senses, damage, None)?;
             }
         }
         if let Some(fx) = &mut self.drink_fx {
@@ -4160,6 +4203,49 @@ mod tests {
             .restore_player_effect_snapshot(&saved[..FpsRuntime::POTION_EFFECT_SNAPSHOT_WORDS])
             .unwrap();
         assert_eq!(target.player_blindness_remaining(), 0.0);
+    }
+
+    #[test]
+    fn psionic_blast_uses_real_resistance_and_durable_self_damage_receipt() {
+        for visible in [true, false] {
+            let mut game = runtime(Vec2::new(10.0, 13.0));
+            let map = open_collision();
+            let collision = GridCollision::new(20, 20, &map).unwrap();
+            let senses = [FpsEnemySense {
+                enemy_id: 7,
+                player_visible: visible,
+                ..FpsEnemySense::default()
+            }];
+            let hp = game.enemies[0].health.vitals().hp();
+            let hero = game.player_health.vitals();
+            let token = game
+                .start_psionic_scroll(18, 2, 7, &[1.0, 0.5, 1.0])
+                .unwrap();
+            for _ in 0..53 {
+                game.step(input(STEP, false, &senses, None), collision)
+                    .unwrap();
+                assert_eq!(game.player_health.vitals().hp(), hero.hp());
+            }
+            game.step(input(STEP, false, &senses, None), collision)
+                .unwrap();
+            assert_eq!(game.exotic_scroll_receipt().unwrap().token, token);
+            assert_eq!(game.exotic_scroll_receipt().unwrap().remaining_count, 1);
+            assert_eq!(
+                game.enemies[0].health.vitals().hp(),
+                if visible { hp / 2 } else { hp }
+            );
+            assert_eq!(game.enemies[0].blindness_remaining, 0.0);
+            assert_eq!(
+                game.player_health.vitals().hp(),
+                hero.hp() - if visible { 45 } else { 50 }
+            );
+            assert!(game.player_blindness_remaining > 9.0);
+            assert!(
+                game.player_status_effects
+                    .remaining_seconds(EnemyStatusEffect::Weakness)
+                    > 99.0
+            );
+        }
     }
 
     #[test]
