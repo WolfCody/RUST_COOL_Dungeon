@@ -1207,8 +1207,10 @@ impl FpsRuntime {
                             self.exotic_stamina_remaining =
                                 self.exotic_stamina_remaining.max(100.0);
                         }
-                        // The campaign owns the gear and the persisted landing buff.
-                        ExoticDrinkKind::Mastery | ExoticDrinkKind::FeatherFall => {}
+                        // The campaign owns saved equipment, buffs and progression.
+                        ExoticDrinkKind::Mastery
+                        | ExoticDrinkKind::FeatherFall
+                        | ExoticDrinkKind::Might => {}
                         ExoticDrinkKind::AquaticRejuvenation => {
                             if pending.no_healing {
                                 let mut effects = *self.player_health.status_effects();
@@ -1991,13 +1993,12 @@ impl FpsRuntime {
         self.weapon.add_reserve_ammo(amount)
     }
 
-    /// Restore health from a field medkit without reviving a dead operator.
-    /// A durable campaign level-up owns max HP; apply its post-potion result.
+    /// Mirror authoritative campaign vitals after applying progression rewards.
     pub fn sync_campaign_player_vitals(&mut self, hp: i32, max_hp: i32) -> bool {
         if !self.player_health.vitals().is_alive() || hp <= 0 || max_hp < hp {
             return false;
         }
-        self.player_health.ensure_campaign_max_health(max_hp);
+        self.player_health.set_campaign_max_hp(max_hp);
         self.player_health.sync_campaign_health(hp, true);
         true
     }
@@ -4620,6 +4621,37 @@ mod tests {
         assert_eq!(game.aquatic_healing_budget(), 0);
         assert!(game.player_realtime_status().is_active(StatusKind::Poison));
         assert!(game.acknowledge_scroll_receipt(token));
+    }
+
+    #[test]
+    fn might_publishes_only_a_typed_drink_receipt_at_contact() {
+        let mut game = runtime(Vec2::new(5.0, 5.0));
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let token = game
+            .start_exotic_drink(ExoticDrinkKind::Might, 0, 2)
+            .unwrap();
+        for _ in 0..59 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+            assert!(!game.has_committed_consumable(token));
+        }
+        game.step(input(STEP, false, &[], None), collision).unwrap();
+        assert_eq!(game.scroll_receipt(), None);
+        assert_eq!(
+            game.exotic_drink_receipt(),
+            Some(ExoticDrinkReceipt {
+                kind: ExoticDrinkKind::Might,
+                token,
+                remaining_count: 1,
+            })
+        );
+        assert!(game.acknowledge_scroll_receipt(token));
+        assert!(!game.acknowledge_scroll_receipt(token));
+
+        // Campaign progression is authoritative, even if a temporary buff expires.
+        assert!(game.sync_campaign_player_vitals(10, 25));
+        assert!(game.sync_campaign_player_vitals(10, 20));
+        assert_eq!(game.heal_player(99), 10);
     }
 
     #[test]

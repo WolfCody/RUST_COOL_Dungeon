@@ -1674,6 +1674,10 @@ public final class RustFpsScene extends PixelScene {
                     valid = Dungeon.hero != null && Dungeon.hero.isAlive() && ownsReservedConsumable();
                     if (valid) ElixirOfFeatherFall.applyProtection(Dungeon.hero);
                 }
+                if (valid && exoticCode == FpsExoticPotionCatalog.MIGHT) {
+                    valid = ownsReservedConsumable()
+                            && FpsPotionCampaignReceipt.applyMight(Dungeon.hero, bridge);
+                }
                 if (valid) {
                     revealTacticalItem(tacticalScrollSource);
                     debitTacticalItem(tacticalScrollSource);
@@ -1926,6 +1930,13 @@ public final class RustFpsScene extends PixelScene {
         }
 
         Hero hero = Dungeon.hero;
+        int preRewardMaxHp = hero.HT;
+        int stepHp = Math.max(0, Math.min(preRewardMaxHp,
+                Math.round(state[RustFpsBridge.PLAYER_HP])));
+        boolean rustPlayerAlive = state[RustFpsBridge.PLAYER_ALIVE] >= 0.5f && stepHp > 0;
+        // Mob.die can level up the saved hero. Start such progression with the
+        // current native HP instead of applying its reward to last frame's HP.
+        if (rustPlayerAlive) hero.HP = stepHp;
         boolean campaignContentChanged = false;
         Tengu phaseBoss = null;
         DM300 pendingPylonCharge = null;
@@ -2027,10 +2038,6 @@ public final class RustFpsScene extends PixelScene {
             }
         }
 
-        int restoredHp = Math.max(0, Math.min(hero.HT,
-                Math.round(state[RustFpsBridge.PLAYER_HP])));
-        boolean rustPlayerAlive = state[RustFpsBridge.PLAYER_ALIVE] >= 0.5f
-                && restoredHp > 0;
         if (!rustPlayerAlive) {
             boolean wasAlive = hero.isAlive();
             hero.HP = 0;
@@ -2052,7 +2059,9 @@ public final class RustFpsScene extends PixelScene {
                 hero.sprite.place(heroCell);
             }
         }
-        hero.HP = restoredHp;
+        if (hero.HT != preRewardMaxHp && hero.isAlive() && bridge != null) {
+            bridge.syncPotionVitals(hero.HP, hero.HT);
+        }
         applyFpsStatusEffects(hero, state);
         // Defer activation until every old native slot has been reconciled;
         // otherwise a newly activated pylon could be mistaken for a dead one.
