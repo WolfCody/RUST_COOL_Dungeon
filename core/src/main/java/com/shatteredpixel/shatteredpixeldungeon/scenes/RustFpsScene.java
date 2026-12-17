@@ -108,7 +108,6 @@ import com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge;
 import com.shatteredpixel.shatteredpixeldungeon.Chrome;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
-import com.shatteredpixel.shatteredpixeldungeon.sprites.HeroSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.MagicImmune;
 import com.shatteredpixel.shatteredpixeldungeon.items.wands.Wand;
@@ -3492,8 +3491,8 @@ public final class RustFpsScene extends PixelScene {
     }
 
     /**
-     * Use only direct campaign equipment APIs that do not open legacy choice
-     * windows. The old turn queue is not ticked while Rust owns the FPS scene.
+     * Reuse the campaign equipment APIs without ticking the legacy turn queue.
+     * The in-scene modal also hosts the original Warrior seal choice.
      */
     private boolean equipCampaignItem(EquipableItem item) {
         Hero hero = Dungeon.hero;
@@ -3549,20 +3548,21 @@ public final class RustFpsScene extends PixelScene {
         } else if (item instanceof Armor) {
             Armor armor = (Armor)item;
             Armor oldArmor = hero.belongings.armor;
-            if (!(hero.sprite instanceof HeroSprite)) {
-                backpackStatus = "ARMOR CANNOT BE EQUIPPED WITHOUT CAMPAIGN SPRITE";
-                return false;
-            }
-            // Armor.doEquip may open a seal-transfer WndOptions window. FPS mode
-            // has no turn-based window stack, so refuse that one special case.
-            if (hero.heroClass == HeroClass.WARRIOR && armor.checkSeal() == null
-                    && oldArmor != null && oldArmor.checkSeal() != null) {
-                backpackStatus = "SEAL TRANSFER REQUIRES THE 2D INVENTORY";
-                return false;
+            boolean sealPrompt = armor.offersSealTransferFrom(hero, oldArmor);
+            if (sealPrompt) {
+                if (campaignDialogue || activeCampaignScene != this || Game.scene() != this
+                        || Game.switchingScene()) return false;
+                clearInputState();
+                positionInteractionLabel(null);
+                campaignDialogue = campaignDialogueReady = true;
+                campaignDialogueQuietFrame = false;
             }
             replacedQuickSlot = oldArmor == null ? -1 : Dungeon.quickslot.getSlot(oldArmor);
-            success = runCampaignGearMutationWithoutTurn(hero,
-                    () -> armor.doEquip(hero));
+            success = runCampaignGearMutationWithoutTurn(hero, () -> armor.doEquip(hero));
+            if (sealPrompt) {
+                if (success && inventoryOpen) setInventoryOpen(false);
+                if (!success) campaignDialogue = campaignDialogueReady = false;
+            }
         } else if (item instanceof KindofMisc) {
             KindofMisc misc = (KindofMisc)item;
             boolean wouldOpenSwapWindow = false;

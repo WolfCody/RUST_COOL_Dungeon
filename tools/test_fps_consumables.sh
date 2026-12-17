@@ -13,6 +13,7 @@ tests=(
     FpsTargetedScrollTest FpsPotionCatalogTest FpsHealingPotionTest
     FpsCleansingPotionTest FpsMagicalSightPotionTest FpsDivineInspirationPotionTest
     FpsEarthenArmorPotionTest FpsArcaneArmorElixirTest FpsArmorInteropTest
+    FpsArmorEquipmentTest
     FpsMightElixirTest FpsHoneyedElixirTest
     FpsRechargingTest FpsMirrorImageTest FpsPrismaticImageTest FpsExoticStaminaTest FpsMasteryPotionTest
     FpsAquaticElixirTest FpsMysticalEnergyTest FpsPassageTest FpsCampaignDialogueTest FpsProximityTest

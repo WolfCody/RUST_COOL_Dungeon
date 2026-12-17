@@ -253,38 +253,33 @@ public class Armor extends EquipableItem {
 				GLog.n( Messages.get(Armor.class, "equip_cursed") );
 			}
 			
-			((HeroSprite)hero.sprite).updateArmor();
+			if (hero.sprite instanceof HeroSprite) ((HeroSprite)hero.sprite).updateArmor();
 			activate(hero);
 			Talent.onItemEquipped(hero, this);
 			hero.spend( timeToEquip( hero ) );
 
-			if (Dungeon.hero.heroClass == HeroClass.WARRIOR && checkSeal() == null){
-				BrokenSeal seal = oldArmor != null ? oldArmor.checkSeal() : null;
-				if (seal != null && (!cursed || (seal.getGlyph() != null && seal.getGlyph().curse()))){
-
-					GameScene.show(new WndOptions(new ItemSprite(ItemSpriteSheet.SEAL),
-							Messages.titleCase(seal.trueName()),
-							Messages.get(Armor.class, "seal_transfer"),
-							Messages.get(Armor.class, "seal_transfer_yes"),
-							Messages.get(Armor.class, "seal_transfer_no")){
-						@Override
-						protected void onSelect(int index) {
-							super.onSelect(index);
-							if (index == 0){
-								seal.affixToArmor(Armor.this, oldArmor);
-								updateQuickslot();
-							}
-							super.hide();
+			if (offersSealTransferFrom(hero, oldArmor)) {
+				BrokenSeal seal = oldArmor.checkSeal();
+				GameScene.show(new WndOptions(new ItemSprite(ItemSpriteSheet.SEAL),
+						Messages.titleCase(seal.trueName()),
+						Messages.get(Armor.class, "seal_transfer"),
+						Messages.get(Armor.class, "seal_transfer_yes"),
+						Messages.get(Armor.class, "seal_transfer_no")){
+					@Override
+					protected void onSelect(int index) {
+						super.onSelect(index);
+						if (index == 0){
+							seal.affixToArmor(Armor.this, oldArmor);
+							updateQuickslot();
 						}
+						super.hide();
+					}
 
-						@Override
-						public void hide() {
-							//do nothing, must press button
-						}
-					});
-				} else {
-					hero.next();
-				}
+					@Override
+					public void hide() {
+						//do nothing, must press button
+					}
+				});
 			} else {
 				hero.next();
 			}
@@ -296,6 +291,13 @@ public class Armor extends EquipableItem {
 			return false;
 			
 		}
+	}
+
+	/** Let the scene prepare a modal without duplicating the seal rules. */
+	public boolean offersSealTransferFrom(Hero hero, Armor outgoing) {
+		BrokenSeal oldSeal = outgoing == null ? null : outgoing.checkSeal();
+		return hero.heroClass == HeroClass.WARRIOR && checkSeal() == null && oldSeal != null
+				&& (!cursed || (oldSeal.getGlyph() != null && oldSeal.getGlyph().curse()));
 	}
 
 	@Override
@@ -353,7 +355,7 @@ public class Armor extends EquipableItem {
 		if (super.doUnequip( hero, collect, single )) {
 
 			hero.belongings.armor = null;
-			((HeroSprite)hero.sprite).updateArmor();
+			if (hero.sprite instanceof HeroSprite) ((HeroSprite)hero.sprite).updateArmor();
 
 			BrokenSeal.WarriorShield sealBuff = hero.buff(BrokenSeal.WarriorShield.class);
 			if (sealBuff != null) sealBuff.setArmor(null);
