@@ -23,6 +23,7 @@ pub mod door_fracture;
 pub mod drive_props;
 pub mod drive_sim;
 pub mod dungeon_seed;
+pub mod electricity;
 pub mod firearms;
 pub mod fracture_motion;
 pub mod fragments;

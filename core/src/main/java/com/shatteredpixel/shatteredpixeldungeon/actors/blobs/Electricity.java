@@ -45,24 +45,66 @@ public class Electricity extends Blob {
 	}
 	
 	private boolean[] water;
+
+	private static volatile boolean rustConductionAvailable = true;
+	private final int[] rustBounds = new int[4];
+
+	static native boolean nativeSpread(int width, int[] current, boolean[] water, int[] bounds);
+
+	private boolean spreadNative() {
+		int width = Dungeon.level.width();
+		int[] n = PathFinder.NEIGHBOURS4;
+		if (!rustConductionAvailable || n == null || n.length != 4
+				|| n[0] != -width || n[1] != -1 || n[2] != 1 || n[3] != width) {
+			return false;
+		}
+		// Avoid transferring a whole level for a tiny inert field. This is
+		// just a no-op test: any possible propagation goes to Rust.
+		if (smallFieldCannotSpread(width, n)) return true;
+		rustBounds[0] = area.left;
+		rustBounds[1] = area.top;
+		rustBounds[2] = area.right;
+		rustBounds[3] = area.bottom;
+		try {
+			if (!nativeSpread(width, cur, water, rustBounds)) return false;
+		} catch (UnsatisfiedLinkError unavailable) {
+			rustConductionAvailable = false;
+			return false;
+		}
+		area.set(rustBounds[0], rustBounds[1], rustBounds[2], rustBounds[3]);
+		return true;
+	}
 	
+	private boolean smallFieldCannotSpread(int width, int[] offsets) {
+		int height = Dungeon.level.height();
+		if (area.isEmpty() || area.width() > 4 || area.height() > 4
+				|| area.left < 1 || area.top < 1 || area.right >= width || area.bottom >= height
+				|| cur == null || water == null || cur.length != Dungeon.level.length()
+				|| water.length != cur.length) return false;
+		for (int x = area.left - 1; x <= area.right; x++) {
+			for (int y = area.top - 1; y <= area.bottom; y++) {
+				int cell = x + y * width;
+				int power = cur[cell];
+				if (power <= 0) continue;
+				if (x == 0 || y == 0 || x == width - 1 || y == height - 1) return false;
+				for (int offset : offsets) {
+					if (water[cell + offset] && cur[cell + offset] < power) return false;
+				}
+			}
+		}
+		return true;
+	}
+
 	@Override
 	protected void evolve() {
 		
 		water = Dungeon.level.water;
 		int cell;
 		
-		//spread first..
-		for (int i = area.left-1; i <= area.right; i++) {
-			for (int j = area.top-1; j <= area.bottom; j++) {
-				cell = i + j*Dungeon.level.width();
-				
-				if (cur[cell] > 0) {
-					spreadFromCell(cell, cur[cell]);
-				}
-			}
-		}
-		
+		// Propagation is deterministic and independent of actor callbacks.
+		// Keep the original scan for unsupported/custom layouts.
+		if (!spreadNative()) spreadLegacy();
+
 		//..then decrement/shock
 		for (int i = area.left-1; i <= area.right; i++) {
 			for (int j = area.top-1; j <= area.bottom; j++) {
@@ -102,6 +144,20 @@ public class Electricity extends Blob {
 		
 	}
 	
+	private void spreadLegacy() {
+		int cell;
+		for (int i = area.left-1; i <= area.right; i++) {
+			for (int j = area.top-1; j <= area.bottom; j++) {
+				cell = i + j*Dungeon.level.width();
+
+				if (cur[cell] > 0) {
+					spreadFromCell(cell, cur[cell]);
+				}
+			}
+		}
+
+	}
+
 	private void spreadFromCell( int cell, int power ){
 		if (cur[cell] == 0) {
 			area.union(cell % Dungeon.level.width(), cell / Dungeon.level.width());
