@@ -27,7 +27,9 @@ final class MobRotation {
                 Elemental.ShockElemental.class, Elemental.ChaosElemental.class);
     }
 
-    private static final ThreadLocal<int[]> OUTPUT = ThreadLocal.withInitial(() -> new int[10]);
+    private static final ThreadLocal<int[]> OUTPUT = new ThreadLocal<int[]>() {
+        @Override protected int[] initialValue() { return new int[10]; }
+    };
 
     private static native long nativeRotation(long seed, long draws, int depth,
                                               float multiplier, int[] output);

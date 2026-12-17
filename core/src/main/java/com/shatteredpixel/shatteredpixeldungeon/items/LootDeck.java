@@ -20,7 +20,9 @@ final class LootDeck {
         boolean busy;
     }
 
-    private static final ThreadLocal<Buffer> BUFFERS = ThreadLocal.withInitial(Buffer::new);
+    private static final ThreadLocal<Buffer> BUFFERS = new ThreadLocal<Buffer>() {
+        @Override protected Buffer initialValue() { return new Buffer(); }
+    };
 
     private LootDeck() {}
 
