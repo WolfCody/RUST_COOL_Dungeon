@@ -39,6 +39,7 @@ def campaignChecks = tasks.register('testCampaignJni') {
     PatchParity: 'levels.PatchParityTest',
     PatchRoomParity: 'levels.rooms.standard.PatchRoomParityTest',
     RoomGraphParity: 'levels.RoomGraphParityTest',
+    GrassOverlayParity: 'levels.painters.GrassOverlayParityTest',
     MobNavigation: 'actors.mobs.MobNavigationTest',
     WolfDevSettings: 'scenes.WolfDevSettingsTest'
 ].each { label, testClass ->

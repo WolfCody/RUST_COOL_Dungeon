@@ -381,6 +381,7 @@ public abstract class RegularPainter extends Painter {
 	
 	protected void paintGrass( Level l, ArrayList<Room> rooms ) {
 		boolean[] grass = Patch.generate( l.width(), l.height(), grassFill, grassSmoothness, true );
+		if (GrassPainter.tryRooms(l, rooms, grass)) return;
 		
 		ArrayList<Integer> grassCells = new ArrayList<>();
 		
@@ -401,6 +402,8 @@ public abstract class RegularPainter extends Painter {
 			}
 		}
 		
+		if (GrassPainter.tryCells(l, grassCells, grass)) return;
+
 		//Adds chaos to grass height distribution. Ratio of high grass depends on fill and smoothing
 		//Full range is 8.3% to 75%, but most commonly (20% fill with 3 smoothing) is around 60%
 		//low smoothing, or very low fill, will begin to push the ratio down, normally to 50-30%

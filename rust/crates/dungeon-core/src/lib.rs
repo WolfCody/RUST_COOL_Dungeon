@@ -25,6 +25,7 @@ pub mod firearms;
 pub mod fracture_motion;
 pub mod fragments;
 pub mod geometry;
+pub mod grass_overlay;
 pub mod grid;
 pub mod hero_combat;
 pub mod hit_resolution;
