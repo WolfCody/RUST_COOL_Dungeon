@@ -8,10 +8,12 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 tests=(
+    FpsPsionicBlastTest
     FpsMagicMappingTest
     FpsTargetedScrollTest FpsPotionCatalogTest FpsHealingPotionTest
+    FpsCleansingPotionTest
     FpsMightElixirTest FpsHoneyedElixirTest
-    FpsRechargingTest FpsMirrorImageTest FpsExoticStaminaTest FpsMasteryPotionTest
+    FpsRechargingTest FpsMirrorImageTest FpsPrismaticImageTest FpsExoticStaminaTest FpsMasteryPotionTest
     FpsAquaticElixirTest FpsMysticalEnergyTest FpsPassageTest FpsCampaignDialogueTest FpsProximityTest
     FpsSpectatorFlightTest
 )

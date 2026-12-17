@@ -106,6 +106,8 @@ public class PrismaticGuard extends Buff {
 		return true;
 	}
 	
+	public float healthForFps() { return HP; }
+
 	public void set( int HP ){
 		this.HP = HP;
 		powerOfManyTurns = 0;

@@ -113,6 +113,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.armor.glyphs.Viscosity;
 import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.DriedRose;
 import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.TimekeepersHourglass;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfCleansing;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.RustFpsScene;
 import com.shatteredpixel.shatteredpixeldungeon.items.quest.Pickaxe;
 import com.shatteredpixel.shatteredpixeldungeon.items.rings.RingOfElements;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfRetribution;
@@ -1299,12 +1300,11 @@ public abstract class Char extends Actor {
 
 	public synchronized boolean add( Buff buff ) {
 
-		if (buff(PotionOfCleansing.Cleanse.class) != null) { //cleansing buff
-			if (buff.type == Buff.buffType.NEGATIVE
-					&& !(buff instanceof AllyBuff)
-					&& !(buff instanceof LostInventory)){
-				return false;
-			}
+		if (buff.type == Buff.buffType.NEGATIVE
+				&& !(buff instanceof AllyBuff)
+				&& !(buff instanceof LostInventory)
+				&& (buff(PotionOfCleansing.Cleanse.class) != null || RustFpsScene.campaignHeroCleansed(this))) {
+			return false;
 		}
 
 		if (GameScene.isGameSceneActive() && sprite != null && buff(Challenge.SpectatorFreeze.class) != null){

@@ -113,6 +113,7 @@ pub enum ExoticDrinkKind {
     FeatherFall = 4,
     Might = 5,
     HoneyedHealing = 6,
+    Cleansing = 7,
 }
 
 impl TryFrom<u8> for ExoticDrinkKind {
@@ -126,6 +127,7 @@ impl TryFrom<u8> for ExoticDrinkKind {
             4 => Ok(Self::FeatherFall),
             5 => Ok(Self::Might),
             6 => Ok(Self::HoneyedHealing),
+            7 => Ok(Self::Cleansing),
             _ => Err(UseError::Unsupported),
         }
     }

@@ -9,6 +9,8 @@ pub enum ExoticScrollKind {
     Foresight = 2,
     Passage = 3,
     MysticalEnergy = 4,
+    PrismaticImage = 5,
+    PsionicBlast = 6,
 }
 
 impl TryFrom<u8> for ExoticScrollKind {
@@ -20,6 +22,8 @@ impl TryFrom<u8> for ExoticScrollKind {
             2 => Ok(Self::Foresight),
             3 => Ok(Self::Passage),
             4 => Ok(Self::MysticalEnergy),
+            5 => Ok(Self::PrismaticImage),
+            6 => Ok(Self::PsionicBlast),
             _ => Err(UseError::Unsupported),
         }
     }
@@ -41,10 +45,18 @@ pub struct ExoticScrollReceipt {
     pub remaining_count: u16,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct PsionicResistance {
+    pub(super) enemy: [f32; 32],
+    pub(super) immune_to_blindness: [bool; 32],
+    pub(super) self_damage: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct PendingExoticScroll {
     pub reservation: Reservation,
     pub kind: ExoticScrollKind,
+    pub psionic: Option<PsionicResistance>,
 }
 
 impl FpsRuntime {
@@ -54,6 +66,54 @@ impl FpsRuntime {
         visual_label: u8,
         count: u16,
         seed: u64,
+    ) -> Result<u64, UseError> {
+        if kind == ExoticScrollKind::PsionicBlast {
+            return Err(UseError::InvalidBinding);
+        }
+        self.start_exotic_scroll_inner(kind, visual_label, count, seed, None)
+    }
+
+    /// Capture campaign resistance once when the player confirms the cast.
+    /// Entries follow the same stable actor order as the native roster.
+    pub fn start_psionic_scroll(
+        &mut self,
+        visual_label: u8,
+        count: u16,
+        seed: u64,
+        resistances: &[f32],
+    ) -> Result<u64, UseError> {
+        if resistances.len() != self.enemies.len() * 2 + 1
+            || self.enemies.len() > 32
+            || resistances.iter().any(|value| !(0.0..=1.0).contains(value))
+        {
+            return Err(UseError::InvalidBinding);
+        }
+        let mut enemy = [0.0; 32];
+        let mut immune_to_blindness = [false; 32];
+        for (index, pair) in resistances[1..].chunks_exact(2).enumerate() {
+            enemy[index] = pair[0];
+            immune_to_blindness[index] = pair[1] == 1.0;
+        }
+        self.start_exotic_scroll_inner(
+            ExoticScrollKind::PsionicBlast,
+            visual_label,
+            count,
+            seed,
+            Some(PsionicResistance {
+                enemy,
+                immune_to_blindness,
+                self_damage: resistances[0],
+            }),
+        )
+    }
+
+    fn start_exotic_scroll_inner(
+        &mut self,
+        kind: ExoticScrollKind,
+        visual_label: u8,
+        count: u16,
+        seed: u64,
+        psionic: Option<PsionicResistance>,
     ) -> Result<u64, UseError> {
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
@@ -81,7 +141,11 @@ impl FpsRuntime {
         let reservation = slot.begin(TacticalAction::Read)?;
         self.tactical_slot = slot;
         self.consumable_catalog = None;
-        self.pending_exotic_scroll = Some(PendingExoticScroll { reservation, kind });
+        self.pending_exotic_scroll = Some(PendingExoticScroll {
+            reservation,
+            kind,
+            psionic,
+        });
         // Keep the unrecognised scroll's tint; never reveal its direct kind in the animation.
         self.rune_fx = Some(RuneFx::new(seed, RuneTint::Ember).with_appearance(visual_label));
         Ok(reservation.token)

@@ -352,6 +352,8 @@ const EXOTIC_OUTPUT_FLOATS: usize = RAGE_OUTPUT_FLOATS + 1;
 const MIRROR_OUTPUT_FLOATS: usize = EXOTIC_OUTPUT_FLOATS + 2 * 4;
 const AQUATIC_OUTPUT_FLOATS: usize = MIRROR_OUTPUT_FLOATS + 1;
 const MIRROR_POSE_OUTPUT_FLOATS: usize = AQUATIC_OUTPUT_FLOATS + 2 * 2;
+const PRISM_OUTPUT_FLOATS: usize = MIRROR_POSE_OUTPUT_FLOATS + 7;
+const CLEANSING_OUTPUT_FLOATS: usize = PRISM_OUTPUT_FLOATS + 1;
 
 fn nearby_secret_door(tiles: &[i32], width: usize, height: usize, pos: Vec2) -> Option<usize> {
     const SECRET_DOOR: i32 = 16; // Legacy campaign Terrain.SECRET_DOOR.
@@ -410,13 +412,13 @@ fn valid_output_len(len: usize) -> bool {
         || len == MIRROR_OUTPUT_FLOATS
         || len == AQUATIC_OUTPUT_FLOATS
         || len == MIRROR_POSE_OUTPUT_FLOATS
+        || len == PRISM_OUTPUT_FLOATS
+        || len == CLEANSING_OUTPUT_FLOATS
 }
 
-fn effect_hud_tail(
-    session: &AndroidFpsSession,
-) -> [f32; MIRROR_POSE_OUTPUT_FLOATS - OUTPUT_FLOATS] {
+fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; CLEANSING_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    let mut tail = [0.0; MIRROR_POSE_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    let mut tail = [0.0; CLEANSING_OUTPUT_FLOATS - OUTPUT_FLOATS];
     tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
         session
             .runtime
@@ -510,6 +512,17 @@ fn effect_hud_tail(
             words.copy_from_slice(&[yaw, animation]);
         }
     }
+    let (health, prism) = session.runtime.prism_render();
+    let prism_words = &mut tail[MIRROR_POSE_OUTPUT_FLOATS - OUTPUT_FLOATS..];
+    prism_words[6] = health;
+    if let Some((position, yaw, animation)) = prism {
+        let height = session
+            .height_field
+            .floor_at(position.x, position.y)
+            .map_or(0.0, |sample| sample.height);
+        prism_words[..6].copy_from_slice(&[position.x, position.y, height, 1.0, yaw, animation]);
+    }
+    tail[PRISM_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.cleansing_remaining();
     tail
 }
 
@@ -6622,6 +6635,26 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 }
 
+/// Activate a prismatic reserve only after Java checks the committed item stack.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeRenewPrism(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    token: jlong,
+    level: jint,
+) -> jboolean {
+    let (Ok(token), Ok(level)) = (u64::try_from(token), u8::try_from(level)) else {
+        return 0;
+    };
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    u8::from(session.live && session.runtime.renew_prism(token, level))
+}
+
 /// Direct exotic codes are deliberately not looked up in the standard map.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -6829,12 +6862,13 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeReserveExoticScroll(
-    _env: JNIEnv<'_>,
+    env: JNIEnv<'_>,
     _class: JClass<'_>,
     handle: jlong,
     direct_code: jint,
     visual_label: jint,
     quantity: jint,
+    psionic_resistance: JFloatArray,
 ) -> jlong {
     use dungeon_fps::runtime::ExoticScrollKind;
     let Ok(code) = u8::try_from(direct_code) else {
@@ -6862,9 +6896,33 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
     let seed = (session.world_seed as u64) ^ u64::from(label);
-    session
-        .runtime
-        .start_exotic_scroll(kind, label, count, seed)
+    let result = if kind == ExoticScrollKind::PsionicBlast {
+        if psionic_resistance.is_null() {
+            return 0;
+        }
+        let Ok(len) = env.get_array_length(&psionic_resistance) else {
+            return 0;
+        };
+        let mut values = [0.0; 1 + 2 * MAX_RENDERED_ENEMIES];
+        let Ok(len) = usize::try_from(len) else {
+            return 0;
+        };
+        if len > values.len()
+            || env
+                .get_float_array_region(&psionic_resistance, 0, &mut values[..len])
+                .is_err()
+        {
+            return 0;
+        }
+        session
+            .runtime
+            .start_psionic_scroll(label, count, seed, &values[..len])
+    } else {
+        session
+            .runtime
+            .start_exotic_scroll(kind, label, count, seed)
+    };
+    result
         .ok()
         .and_then(|token| jlong::try_from(token).ok())
         .unwrap_or(0)
