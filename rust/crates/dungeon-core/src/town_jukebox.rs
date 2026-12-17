@@ -114,7 +114,17 @@ impl Speaker {
         let gain = (1.0 - (distance - 1.5).max(0.0) / 14.5).powi(2);
         let (sin, cos) = yaw.sin_cos();
         let pan = 0.85 * (dx * cos - dy * sin) / distance.max(1.5);
-        (gain, pan.clamp(-0.85, 0.85))
+        // The source is mounted outside the western wall. Keep the same
+        // outdoor curve, but soften level and stereo separation in the bar.
+        // Both tavern footprints share this rectangle (the old south row
+        // was a wall). Blend over the threshold so the doorway never pops.
+        let inset = (x - 17.0).min(22.0 - x).min(y - 12.0).min(17.0 - y);
+        let blend = (inset / 0.4).clamp(0.0, 1.0);
+        let wall = blend * blend * (3.0 - 2.0 * blend);
+        (
+            gain * (1.0 - 0.45 * wall),
+            pan.clamp(-0.85, 0.85) * (1.0 - 0.4 * wall),
+        )
     }
 }
 
@@ -197,14 +207,34 @@ mod tests {
     }
 
     #[test]
+    fn tavern_is_quieter_with_a_continuous_threshold_on_saved_layouts() {
+        for height in [
+            HEIGHT,
+            LEGACY_INN_HEIGHT,
+            LARGE_COURT_HEIGHT,
+            SMALL_COURT_HEIGHT,
+            LEGACY_HEIGHT,
+        ] {
+            let sp = Speaker::new(WIDTH, height).unwrap();
+            let [sx, sy] = sp.center();
+            let (outside, _) = sp.mix(sx - 2.5, sy, 0.0);
+            let (inside, pan) = sp.mix(sx + 2.5, sy, 0.0);
+            assert!((inside / outside - 0.55).abs() < 1e-5);
+            assert!(pan.abs() < 0.52);
+            assert!((sp.mix(19.5, 12.001, 0.0).0 - sp.mix(19.5, 11.999, 0.0).0).abs() < 0.002);
+            assert_eq!(sp.mix(sx - 16.0, sy, 0.0), (0.0, 0.0));
+        }
+    }
+
+    #[test]
     fn gain_falls_to_silence_and_pan_reacts_to_turning() {
         let sp = Speaker::new(WIDTH, HEIGHT).unwrap();
         let [x, y] = sp.center();
         assert_eq!(sp.mix(x, y, 0.), (1., 0.));
-        let (close, left) = sp.mix(x + 3., y, 0.);
-        let (far, right) = sp.mix(x + 8., y, core::f32::consts::PI);
+        let (close, left) = sp.mix(x + 3., y - 4.0, 0.);
+        let (far, right) = sp.mix(x + 8., y - 4.0, core::f32::consts::PI);
         assert!(1.0 > close && close > far && far > 0.);
-        assert!(left < -0.8 && right > 0.8);
+        assert!(left < -0.5 && right > 0.7);
         assert_eq!(sp.mix(x, y + 17., 0.), (0., 0.));
         assert_eq!(sp.mix(f32::NAN, y, 0.), (0., 0.));
     }
