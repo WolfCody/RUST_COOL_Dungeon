@@ -67,6 +67,8 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Vulnerable;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Weakness;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfDivineInspiration;
+import com.shatteredpixel.shatteredpixeldungeon.ui.TalentsPane;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroSubClass;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Ghoul;
@@ -361,6 +363,7 @@ public final class RustFpsScene extends PixelScene {
     private final int[] magicalSightSpans = new int[(MagicalSight.DISTANCE * 2 + 1) * 2];
     private long tacticalScrollToken;
     private int tacticalScrollQuantity;
+    private int tacticalDivineTier;
     private String fpsHudFeedback;
     private float fpsHudFeedbackSeconds;
     private float bossTickSeconds;
@@ -1472,6 +1475,9 @@ public final class RustFpsScene extends PixelScene {
             showFpsHudFeedback(backpackStatus);
             return true;
         }
+        if (exoticCode == FpsExoticPotionCatalog.DIVINE_INSPIRATION) {
+            return openDivineInspiration((PotionOfDivineInspiration)item, appearance);
+        }
         if (item instanceof Scroll) {
             Scroll source = (Scroll)item;
             if (!source.canReadForFps(Dungeon.hero)) {
@@ -1568,6 +1574,65 @@ public final class RustFpsScene extends PixelScene {
         tacticalScrollTarget = null;
         tacticalSpiritTarget = null;
         tacticalScrollQuantity = 0;
+        tacticalDivineTier = 0;
+    }
+
+    private static int divineBoostedTiers(Hero hero) {
+        var tracker = hero.buff(PotionOfDivineInspiration.DivineInspirationTracker.class);
+        int boosted = 0;
+        if (tracker != null) {
+            for (int i = 1; i <= 4; i++) {
+                if (tracker.isBoosted(i)) boosted |= 1 << (i - 1);
+            }
+        }
+        return boosted;
+    }
+
+    private boolean openDivineInspiration(PotionOfDivineInspiration item, int appearance) {
+        if (campaignDialogue || Game.switchingScene() || activeLevelSnapshot == null
+                || !activeLevelSnapshot.isCurrentFloor() || activeCampaignScene != this) return true;
+        Hero hero = Dungeon.hero;
+        int boosted = divineBoostedTiers(hero);
+        if (boosted == 15) {
+            showFpsHudFeedback(Messages.get(PotionOfDivineInspiration.class, "no_more_points"));
+            return true;
+        }
+        int quantity = item.quantity();
+        if (inventoryOpen) setInventoryOpen(false);
+        clearInputState();
+        positionInteractionLabel(null);
+        campaignDialogue = true;
+        campaignDialogueReady = true;
+        campaignDialogueQuietFrame = false;
+        String[] tiers = new String[4];
+        for (int i = 0; i < tiers.length; i++) {
+            tiers[i] = Messages.titleCase(Messages.get(TalentsPane.class, "tier", i + 1));
+        }
+        showCampaignWindow(new WndOptions(Messages.titleCase(item.name()),
+                Messages.get(PotionOfDivineInspiration.class, "select_tier_fps"), tiers) {
+            @Override protected boolean enabled(int index) {
+                return (boosted & (1 << index)) == 0;
+            }
+
+            @Override protected void onSelect(int index) {
+                if (index < 0 || index >= tiers.length || !enabled(index)
+                        || Dungeon.hero != hero || !hero.isAlive() || Game.scene() != RustFpsScene.this
+                        || Game.switchingScene() || !isCampaignItemOwned(item) || item.quantity() != quantity
+                        || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()
+                        || (divineBoostedTiers(hero) & (1 << index)) != 0 || tacticalScrollToken != 0) return;
+                long token = bridge.reserveTargetedExoticDrink(
+                        FpsExoticPotionCatalog.DIVINE_INSPIRATION, appearance, quantity);
+                if (token <= 0) {
+                    showFpsHudFeedback("POTION ACTION UNAVAILABLE");
+                    return;
+                }
+                tacticalScrollSource = item;
+                tacticalScrollToken = token;
+                tacticalScrollQuantity = quantity;
+                tacticalDivineTier = index + 1;
+            }
+        });
+        return true;
     }
 
     private boolean selectMasteryTarget(Item target) {
@@ -1928,6 +1993,25 @@ public final class RustFpsScene extends PixelScene {
                             && tacticalScrollSource.quantity() == tacticalScrollQuantity
                             && validTacticalTarget(tacticalScrollSource, tacticalScrollTarget)
                             && FpsExoticPotionCatalog.applyMastery(tacticalScrollTarget);
+                }
+                if (exoticCode == FpsExoticPotionCatalog.DIVINE_INSPIRATION) {
+                    Hero hero = Dungeon.hero;
+                    valid = valid && hero != null && hero.isAlive() && ownsReservedConsumable()
+                            && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+                            && bridge.claimDivineInspiration(tacticalScrollToken, tacticalDivineTier,
+                                    divineBoostedTiers(hero));
+                    if (valid) {
+                        PotionOfDivineInspiration potion = (PotionOfDivineInspiration)tacticalScrollSource;
+                        revealTacticalItem(potion);
+                        debitTacticalItem(potion);
+                        potion.applyConfirmedFpsTier(hero, tacticalDivineTier);
+                    } else {
+                        bridge.tacticalScroll(tacticalScrollToken, 1);
+                    }
+                    clearTacticalScroll();
+                    showFpsHudFeedback(valid ? Messages.get(PotionOfDivineInspiration.class, "bonus")
+                            : "ACTION CANCELED / ITEM RETAINED");
+                    return;
                 }
                 if (valid && exoticCode == FpsExoticPotionCatalog.ARCANE_ARMOR) {
                     valid = ownsReservedConsumable() && canTransferArcaneArmor()

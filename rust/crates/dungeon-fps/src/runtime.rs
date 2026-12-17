@@ -814,6 +814,18 @@ impl FpsRuntime {
         self.acknowledge_scroll_receipt(token)
     }
 
+    // The original campaign tracker stays authoritative across levels and modes.
+    pub fn claim_divine_inspiration(&mut self, token: u64, tier: u8, boosted: u8) -> bool {
+        (1..=4).contains(&tier)
+            && boosted < 16
+            && (boosted & (1 << (tier - 1))) == 0
+            && self.player_health.vitals().is_alive()
+            && self.exotic_drink_receipt().is_some_and(|receipt| {
+                receipt.token == token && receipt.kind == ExoticDrinkKind::DivineInspiration
+            })
+            && self.acknowledge_scroll_receipt(token)
+    }
+
     pub fn magical_sight_remaining(&self) -> f32 {
         self.magical_sight_remaining as f32
     }
@@ -1249,7 +1261,11 @@ impl FpsRuntime {
         {
             return Err(UseError::InvalidBinding);
         }
-        if (kind == ExoticDrinkKind::Mastery) != has_campaign_target {
+        if matches!(
+            kind,
+            ExoticDrinkKind::Mastery | ExoticDrinkKind::DivineInspiration
+        ) != has_campaign_target
+        {
             return Err(if has_campaign_target {
                 UseError::InvalidTarget
             } else {
@@ -1354,7 +1370,8 @@ impl FpsRuntime {
                         ExoticDrinkKind::Mastery
                         | ExoticDrinkKind::FeatherFall
                         | ExoticDrinkKind::Might
-                        | ExoticDrinkKind::ArcaneArmor => {}
+                        | ExoticDrinkKind::ArcaneArmor
+                        | ExoticDrinkKind::DivineInspiration => {}
                         ExoticDrinkKind::Cleansing => self.cleanse_player(),
                         ExoticDrinkKind::EarthenArmor => self.barkskin.drink(pending.hero_level),
                         ExoticDrinkKind::MagicalSight => {
@@ -5386,6 +5403,30 @@ mod tests {
         assert!(game.sync_campaign_player_vitals(10, 25));
         assert!(game.sync_campaign_player_vitals(10, 20));
         assert_eq!(game.heal_player(99), 10);
+    }
+
+    #[test]
+    fn divine_inspiration_claim_requires_marker_unused_tier_and_exact_receipt() {
+        let mut game = runtime(Vec2::new(5.0, 5.0));
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let kind = ExoticDrinkKind::DivineInspiration;
+        assert_eq!(
+            game.start_exotic_drink(kind, 2, 1),
+            Err(UseError::TargetRequired)
+        );
+        let token = game.start_targeted_exotic_drink(kind, 2, 1).unwrap();
+        assert!(!game.claim_divine_inspiration(token, 1, 0));
+        for _ in 0..60 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+        }
+        assert!(!game.claim_divine_inspiration(token + 1, 1, 0));
+        assert!(!game.claim_divine_inspiration(token, 0, 0));
+        assert!(!game.claim_divine_inspiration(token, 5, 0));
+        assert!(!game.claim_divine_inspiration(token, 4, 16));
+        assert!(!game.claim_divine_inspiration(token, 4, 8));
+        assert!(game.claim_divine_inspiration(token, 4, 7));
+        assert!(!game.claim_divine_inspiration(token, 4, 0));
     }
 
     #[test]

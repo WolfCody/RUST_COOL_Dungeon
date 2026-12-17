@@ -6692,6 +6692,35 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     u8::from(session.live && session.runtime.confirm_arcane_armor(token, level))
 }
 
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeClaimDivineInspiration(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    token: jlong,
+    tier: jint,
+    boosted: jint,
+) -> jboolean {
+    let (Ok(token), Ok(tier), Ok(boosted)) = (
+        u64::try_from(token),
+        u8::try_from(tier),
+        u8::try_from(boosted),
+    ) else {
+        return 0;
+    };
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    u8::from(
+        session.live
+            && session
+                .runtime
+                .claim_divine_inspiration(token, tier, boosted),
+    )
+}
+
 /// Direct exotic codes are deliberately not looked up in the standard map.
 #[allow(unsafe_code)]
 #[no_mangle]

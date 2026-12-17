@@ -16,6 +16,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfMas
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfCleansing;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfMagicalSight;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfEarthenArmor;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfDivineInspiration;
 
 /** Direct exotic codes paired with the Rust ExoticDrinkKind protocol. */
 final class FpsExoticPotionCatalog {
@@ -29,6 +30,7 @@ final class FpsExoticPotionCatalog {
     static final int MAGICAL_SIGHT = 8;
     static final int EARTHEN_ARMOR = 9;
     static final int ARCANE_ARMOR = 10;
+    static final int DIVINE_INSPIRATION = 11;
 
     private FpsExoticPotionCatalog() {}
 
@@ -48,6 +50,7 @@ final class FpsExoticPotionCatalog {
         if (item.getClass() == PotionOfMagicalSight.class) return MAGICAL_SIGHT;
         if (item.getClass() == PotionOfEarthenArmor.class) return EARTHEN_ARMOR;
         if (item.getClass() == ElixirOfArcaneArmor.class) return ARCANE_ARMOR;
+        if (item.getClass() == PotionOfDivineInspiration.class) return DIVINE_INSPIRATION;
         return 0;
     }
 
