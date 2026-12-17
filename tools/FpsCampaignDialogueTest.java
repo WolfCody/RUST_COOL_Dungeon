@@ -563,6 +563,36 @@ public final class FpsCampaignDialogueTest {
         System.out.println("PASS ordinary campaign enters 3D without a special launch flag");
     }
 
+    static void minimalLoadingScene() throws Exception {
+        initFloor(2, 1234);
+        Dungeon.saveAll();
+        RustFpsScene.cancelPendingNewRun();
+        String version = Game.version;
+        Game.version = "4.0.3"; // exercise the production fade rather than debug bypass
+        InterlevelScene.mode = InterlevelScene.Mode.CONTINUE;
+        InterlevelScene loading = new InterlevelScene();
+        scene(loading);
+        loading.create();
+        try {
+            check(loading.background instanceof ColorBlock, "loading allocated an illustration");
+            Thread worker = (Thread) field(InterlevelScene.class, "thread").get(null);
+            worker.join(10000);
+            check(!worker.isAlive() && field(InterlevelScene.class, "error").get(null) == null,
+                    "async save restore failed");
+            Game.elapsed = .20f;
+            for (int i = 0; i < 5 && !Game.switchingScene(); i++) loading.update();
+            check(Game.switchingScene() && field(Game.class, "sceneClass").get(game()) == RustFpsScene.class,
+                    "lightweight loading failed to enter FPS after restoring the save");
+            check(!GameScene.isGameSceneActive(), "loading created a classic scene");
+            System.out.println("PASS static loading screen restores save directly into FPS");
+        } finally {
+            Game.version = version;
+            field(Game.class, "requestedReset").setBoolean(game(), false);
+            field(RustFpsScene.class, "pendingLevelSnapshot").set(null, null);
+            loading.destroy();
+        }
+    }
+
     public static void main(String[] args)throws Exception {
         boot(args[0]);
         try {
@@ -579,6 +609,7 @@ public final class FpsCampaignDialogueTest {
             pitLanding(false, false);
             pitLanding(true, false);
             pitLanding(false, true);
+            minimalLoadingScene();
         } finally {
             GameScene.endActorThread();
         }

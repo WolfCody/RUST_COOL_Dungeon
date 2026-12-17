@@ -21,7 +21,6 @@
 
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
-import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Chrome;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
@@ -43,7 +42,6 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
 import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.special.SpecialRoom;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.ui.GameLog;
-import com.shatteredpixel.shatteredpixeldungeon.ui.IconButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
 import com.shatteredpixel.shatteredpixeldungeon.ui.TitleBackground;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
@@ -54,12 +52,9 @@ import com.watabou.input.KeyEvent;
 import com.watabou.noosa.Camera;
 import com.watabou.noosa.Game;
 import com.watabou.noosa.Image;
-import com.watabou.noosa.tweeners.Tweener;
 import com.watabou.utils.BArray;
 import com.watabou.utils.DeviceCompat;
-import com.watabou.utils.GameMath;
 import com.watabou.utils.PlatformSupport;
-import com.watabou.utils.Random;
 import com.watabou.utils.RectF;
 import com.watabou.utils.Signal;
 
@@ -70,11 +65,11 @@ import java.util.ArrayList;
 public class InterlevelScene extends PixelScene {
 	
 	//slow fade on entering a new region
-	private static final float SLOW_FADE = 1f; //.33 in, 1.33 steady, .33 out, 2 seconds total
+	private static final float SLOW_FADE = 0.20f; // first visit / story
 	//norm fade when loading, falling, returning, or descending to a new floor
-	private static final float NORM_FADE = 0.67f; //.33 in, .67 steady, .33 out, 1.33 seconds total
+	private static final float NORM_FADE = 0.12f;
 	//fast fade when ascending, or descending to a floor you've been on
-	private static final float FAST_FADE = 0.50f; //.33 in, .33 steady, .33 out, 1 second total
+	private static final float FAST_FADE = 0.08f;
 	
 	private static float fadeTime;
 	
@@ -103,7 +98,6 @@ public class InterlevelScene extends PixelScene {
 	private RenderedTextBlock storyMessage;
 	private ShadowBox storyBG;
 	private StyledButton btnContinue;
-	private IconButton btnHideStory;
 	
 	private static Thread thread;
 	private static Exception error = null;
@@ -121,18 +115,15 @@ public class InterlevelScene extends PixelScene {
 	public void create() {
 		super.create();
 		
-		String loadingAsset;
 		int loadingDepth;
 		fadeTime = NORM_FADE;
 
-		long seed = Dungeon.seed;
 		switch (mode){
 			default:
 				loadingDepth = Dungeon.depth;
 				break;
 			case CONTINUE:
 				loadingDepth = GamesInProgress.check(GamesInProgress.curSlot).depth;
-				seed = GamesInProgress.check(GamesInProgress.curSlot).seed;
 				break;
 			case DESCEND:
 				if (Dungeon.hero == null){
@@ -171,49 +162,6 @@ public class InterlevelScene extends PixelScene {
 			lastRegion = region;
 		}
 
-		int loadingCenter = 400;
-
-		//for portrait users, each run the splashes change what details they focus on
-		Random.pushGenerator(seed+lastRegion);
-			switch (lastRegion){
-				case 1:
-					loadingAsset = Assets.Splashes.SEWERS;
-					switch (Random.Int(2)){
-						case 0: loadingCenter = 180; break; //focus on rats and left side
-						case 1: loadingCenter = 485; break; //focus on center pipe and door
-					}
-					break;
-				case 2:
-					loadingAsset = Assets.Splashes.PRISON;
-					switch (Random.Int(3)){
-						case 0: loadingCenter = 190; break; //focus on left skeleton
-						case 1: loadingCenter = 402; break; //focus on center arch
-					}
-					break;
-				case 3:
-					loadingAsset = Assets.Splashes.CAVES;
-					switch (Random.Int(3)){
-						case 0: loadingCenter = 340; break; //focus on center gnoll groups
-						case 1: loadingCenter = 625; break; //focus on right gnoll
-					}
-					break;
-				case 4:
-					loadingAsset = Assets.Splashes.CITY;
-					switch (Random.Int(3)){
-						case 0: loadingCenter = 275; break; //focus on left bookcases
-						case 1: loadingCenter = 485; break; //focus on center pathway
-					}
-					break;
-				case 5: default:
-					loadingAsset = Assets.Splashes.HALLS;
-					switch (Random.Int(3)){
-						case 0: loadingCenter = 145; break; //focus on left arches
-						case 1: loadingCenter = 400; break; //focus on ripper demon
-					}
-					break;
-			}
-		Random.popGenerator();
-		
 		if (DeviceCompat.isDebug()){
 			fadeTime = 0f;
 		}
@@ -223,48 +171,10 @@ public class InterlevelScene extends PixelScene {
 		int w = (int)(Camera.main.width - insets.left - insets.right);
 		int h = (int)(Camera.main.height - insets.top - insets.bottom);
 
-		background = new Image(loadingAsset);
-		background.scale.set(Camera.main.height/background.height);
-
-		if (Camera.main.width >= background.width()){
-			background.x = (Camera.main.width - background.width())/2f;
-		} else {
-			background.x = Camera.main.width/2f - loadingCenter*background.scale.x;
-			background.x = GameMath.gate(Camera.main.width - background.width(), background.x, 0);
-		}
-		background.y = (Camera.main.height - background.height())/2f;
-		PixelScene.align(background);
-		add(background);
-
-		Image fadeLeft, fadeRight;
-		fadeLeft = new Image(TextureCache.createGradient(0xFF000000, 0xFF000000, 0x00000000));
-		fadeLeft.x = background.x-2;
-		fadeLeft.scale.set(3, background.height());
-		fadeLeft.visible = background.x > 0;
-		add(fadeLeft);
-
-		fadeRight = new Image(fadeLeft);
-		fadeRight.x = background.x + background.width() + 2;
-		fadeRight.y = background.y + background.height();
-		fadeRight.angle = 180;
-		fadeRight.visible = fadeLeft.visible;
-		add(fadeRight);
-
-		Image im = new Image(TextureCache.createGradient(0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0xFF000000)){
-			@Override
-			public void update() {
-				super.update();
-				if (lastRegion == 6)                aa = 1;
-				else if (phase == Phase.FADE_IN)    aa = Math.max( 0, 2*(timeLeft - (fadeTime - 0.333f)));
-				else if (phase == Phase.FADE_OUT)   aa = Math.max( 0, 2*(0.333f - timeLeft));
-				//else                                aa = 0;
-			}
-		};
-		im.angle = 90;
-		im.x = insets.left + w;
-		im.scale.x = h/5f;
-		im.scale.y = w;
-		add(im);
+        // Leave the full-resolution region illustrations on disk. Loading
+        // now has just a solid backdrop and text (including original story).
+        background = new com.watabou.noosa.ColorBlock(Camera.main.width, Camera.main.height, 0xFF101719);
+        add(background);
 
 		String text = Messages.get(Mode.class, mode.name());
 		
@@ -303,107 +213,26 @@ public class InterlevelScene extends PixelScene {
 					btnContinue.visible = false;
 					btnContinue.enable(false);
 
-					KeyEvent.addKeyListener(new Signal.Listener<KeyEvent>() {
-						@Override
-						public boolean onSignal(KeyEvent keyEvent) {
-							if (!keyEvent.pressed && btnContinue.active){
-								if (btnHideStory.active && !btnHideStory.icon().visible){
-									btnHideStory.setRect(btnContinue.right()+2, btnContinue.top(), 20, 21);
-									align(btnHideStory);
-									btnHideStory.icon().visible = true;
-									btnHideStory.parent.add(new Tweener(parent, 0.5f) {
-										@Override
-										protected void updateValues(float progress) {
-											float uiAlpha = progress;
-											btnContinue.alpha(uiAlpha);
-											storyBG.alpha(uiAlpha*0.8f);
-											storyMessage.alpha(uiAlpha);
-											btnHideStory.icon().alpha(uiAlpha);
-											loadingText.alpha(uiAlpha);
-											im.am = uiAlpha;
-										}
-									});
-								} else {
-									phase = Phase.FADE_OUT;
-									timeLeft = fadeTime;
-									btnContinue.enable(false);
-									Document.INTROS.readPage(region);
-								}
-								return true;
-							}
-							return false;
-						}
-					});
+                    KeyEvent.addKeyListener(new Signal.Listener<KeyEvent>() {
+                        @Override public boolean onSignal(KeyEvent keyEvent) {
+                            if (!keyEvent.pressed && btnContinue.active) {
+                                phase = Phase.FADE_OUT;
+                                timeLeft = fadeTime;
+                                btnContinue.enable(false);
+                                Document.INTROS.readPage(region);
+                                return true;
+                            }
+                            return false;
+                        }
+                    });
 
 					btnContinue.setPos(insets.left + (w - btnContinue.width())/2f, storyMessage.bottom()+10);
 					add(btnContinue);
 
-					btnHideStory = new IconButton(Icons.CHEVRON.get()){
-						@Override
-						protected void onClick() {
-							if (btnContinue.alpha() != 0 && btnContinue.alpha() != 1){
-								return;
-							}
-							if (icon.visible) {
-								enable(false);
-								//button is effectively screen-sized, but invisible
-								parent.add(new Tweener(parent, 0.5f) {
-									@Override
-									protected void updateValues(float progress) {
-										float uiAlpha = 1 - progress;
-										btnContinue.alpha(uiAlpha);
-										storyBG.alpha(uiAlpha * 0.8f);
-										storyMessage.alpha(uiAlpha);
-										icon.alpha(uiAlpha);
-										loadingText.alpha(uiAlpha);
-										im.am = uiAlpha;
-									}
-
-									@Override
-									protected void onComplete() {
-										super.onComplete();
-										setRect(0, 0, Camera.main.width, Camera.main.height);
-										enable(true);
-										icon.visible = false;
-									}
-								});
-							} else {
-								setRect(btnContinue.right()+2, btnContinue.top(), 20, 21);
-								align(this);
-								icon.visible = true;
-								parent.add(new Tweener(parent, 0.5f) {
-									@Override
-									protected void updateValues(float progress) {
-										float uiAlpha = progress;
-										btnContinue.alpha(uiAlpha);
-										storyBG.alpha(uiAlpha*0.8f);
-										storyMessage.alpha(uiAlpha);
-										icon.alpha(uiAlpha);
-										loadingText.alpha(uiAlpha);
-										im.am = uiAlpha;
-									}
-								});
-							}
-						}
-
-						@Override
-						protected void onPointerDown() {
-							if (icon.visible) {
-								super.onPointerDown();
-							}
-						}
-					};
-					btnHideStory.icon().originToCenter();
-					btnHideStory.icon().angle = 180f;
-					btnHideStory.setRect(btnContinue.right()+2, btnContinue.top(), 20, 21);
-					align(btnHideStory);
-					btnHideStory.enable(false);
-					add(btnHideStory);
 
 					btnContinue.alpha(0);
 					storyBG.alpha(0);
 					storyMessage.alpha(0);
-					btnHideStory.icon().alpha(0);
 			}
 		}
 
@@ -472,29 +301,19 @@ public class InterlevelScene extends PixelScene {
 			waitingTime += Game.elapsed;
 		}
 
-		if (mode != Mode.FALL && dots != Math.ceil(waitingTime / ((2*fadeTime)/3f))) {
-			String text = Messages.get(Mode.class, mode.name());
-			dots = (int)Math.ceil(waitingTime / ((2*fadeTime)/3f))%3;
-			switch (dots){
-				case 1: default:
-					loadingText.text(text + ".");
-					break;
-				case 2:
-					loadingText.text(text + "..");
-					break;
-				case 0:
-					loadingText.text(text + "...");
-					break;
-			}
-		}
+        // Change the loading message at 2 Hz, never rebuild the text every
+        // frame once the modulo counter wraps.
+        int nextDots = (int)(waitingTime * 2f) % 3;
+        if (mode != Mode.FALL && dots != nextDots) {
+            dots = nextDots;
+            String text = Messages.get(Mode.class, mode.name());
+            loadingText.text(text + (dots == 0 ? "..." : dots == 1 ? "." : ".."));
+        }
 
-		int w = (int)(Camera.main.width - insets.left - insets.right);
-		int h = (int)(Camera.main.height - insets.top - insets.bottom);
-		
 		switch (phase) {
 		
 		case FADE_IN:
-			loadingText.alpha( Math.max(0, fadeTime - (timeLeft-0.333f)));
+			loadingText.alpha(fadeTime > 0f ? Math.max(0f, 1f - timeLeft / fadeTime) : 1f);
 			if ((timeLeft -= Game.elapsed) <= 0) {
 				synchronized (thread) {
 					if (!thread.isAlive() && error == null) {
@@ -507,16 +326,12 @@ public class InterlevelScene extends PixelScene {
 			break;
 			
 		case FADE_OUT:
-			background.acc.set(0);
-			background.speed.set(0);
-
-			loadingText.alpha( Math.min(1, timeLeft+0.333f) );
+            loadingText.alpha(fadeTime > 0f ? Math.max(0f, timeLeft / fadeTime) : 0f);
 
 			if (btnContinue != null){
-				btnContinue.alpha((timeLeft/fadeTime));
+				btnContinue.alpha(fadeTime > 0f ? Math.max(0f, timeLeft / fadeTime) : 0f);
 				storyMessage.alpha(btnContinue.alpha());
 				storyBG.alpha(btnContinue.alpha()*0.8f);
-				btnHideStory.icon().alpha(btnContinue.alpha());
 			}
 			
 			if ((timeLeft -= Game.elapsed) <= 0) {
@@ -545,28 +360,10 @@ public class InterlevelScene extends PixelScene {
 				btnContinue.alpha(Math.min(1, btnContinue.alpha() + Game.elapsed));
 				storyMessage.alpha(btnContinue.alpha());
 				storyBG.alpha(btnContinue.alpha()*0.8f);
-				btnHideStory.icon().alpha(btnContinue.alpha());
 
 				if (btnContinue.alpha() == 1){
 					textFadingIn = false;
-					btnHideStory.enable(true);
 				}
-			}
-
-			//slowly pan the background side to side in portait mode, if story text is displayed
-			if (btnContinue != null && !textFadingIn && Game.width < Game.height){
-				if (background.speed.isZero() && background.acc.isZero()){
-					background.acc.x = background.center().x >= (w+ insets.left) ? -1f : 1f;
-				} else {
-					float margin = 25 - insets.left;
-					background.speed.x = GameMath.gate(-10, background.speed.x, 10);
-					if (background.acc.x > 0 && background.x >= -margin){
-						background.acc.x = -2.5f;
-					} else if (background.acc.x < 0 && background.x + background.width() <= w+margin){
-						background.acc.x = 2.5f;
-					}
-				}
-
 			}
 
 			if (error != null) {
@@ -605,16 +402,6 @@ public class InterlevelScene extends PixelScene {
 			break;
 		}
 
-		if (mode == Mode.FALL) {
-			loadingText.setPos(
-					//the randomization is effectively -2 to +2
-					// we don't use the generator stack as levelgen may be occurring
-					// and we don't want to accidentally use a seeded generator
-					(w + insets.left - loadingText.width() - 4) + 4*(Random.Float(false)-0.5f),
-					(h + insets.top - loadingText.height() - 6) + 4*(Random.Float(false)-0.5f)
-			);
-			align(loadingText);
-		}
 	}
 
 	private void afterLoading(){

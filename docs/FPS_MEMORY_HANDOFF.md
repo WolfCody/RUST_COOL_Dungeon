@@ -51,3 +51,28 @@ largest runtime costs.
 - `./gradlew :core:testFpsConsumables` (production bridge, real LibGDX Mesh,
   campaign interop and array fallback)
 - `cargo test --manifest-path rust/Cargo.toml --locked --workspace --all-targets`
+
+## 3D-first campaign
+
+The production title and welcome menu expose a single 3D entry. Hold it
+to access settings; the save-slot and hero selection tools are still
+available. Rust rasterizes the title once into a 256 × 144 RGBA texture
+(147,456 bytes of pixels, plus the GPU copy); idle frames do not call
+the native raster or allocate its transfer buffer. The old native layout
+packet remains supported for ABI compatibility, but the Java fallback
+also exposes only the single action.
+
+Ordinary save/new-run/floor transitions enter FPS directly. The original
+arrival callbacks handle falling inventory, notes and badges without a
+classic world; a black recovery screen executes the original Chasm buff
+once and hosts the original Ankh UI, including inventory selection.
+Neither the classic tilemaps nor the classic actor thread is constructed
+for these paths. The original GameScene remains as an internal
+compatibility fallback, not a selectable mode.
+
+Region loading no longer decodes the five 800 × 450 illustrations or
+builds a moving splash scene. This avoids up to 1,440,000 bytes of decoded
+RGBA pixels per illustration and its corresponding GPU texture, before
+driver overhead. Story/first-visit confirmation, async generation, save
+handling and errors remain. The loading message is updated at 2 Hz, not
+every frame, and decorative transition fades are shortened.
