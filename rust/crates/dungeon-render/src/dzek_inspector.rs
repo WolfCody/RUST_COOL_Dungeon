@@ -1,9 +1,12 @@
-//! Developer-only detached orbit camera and full source avatar mesh.
+//! Developer-only detached orbit and free-flight camera and full source avatar mesh.
 //! No simulation, player position or gameplay aim is changed.
 use dungeon_core::terrain_height::HeightField;
 use std::sync::OnceLock;
 
-pub const FRAME_FLOATS: usize = 22;
+pub const LEGACY_FRAME_FLOATS: usize = 22;
+pub const FRAME_FLOATS: usize = LEGACY_FRAME_FLOATS + 1;
+const FLIGHT_SPEED: f32 = 2.4;
+const MAX_FRAME_SECONDS: f32 = 0.064;
 const STRIDE: usize = 12;
 const TRIANGLES: usize = 7318;
 const BODY: &[u8; 8 + TRIANGLES * 30] = include_bytes!("../assets/models/black_Wolf_Dzek/body.bin");
@@ -57,6 +60,7 @@ pub struct DzekInspector {
     elevation: f32,
     radius: f32,
     studio: bool,
+    flight: Option<[f32; 5]>,
 }
 
 impl DzekInspector {
@@ -66,6 +70,7 @@ impl DzekInspector {
             elevation: 0.12,
             radius: 1.35,
             studio: false,
+            flight: None,
         }
     }
 
@@ -87,6 +92,72 @@ impl DzekInspector {
         true
     }
 
+    /// Toggle while retaining the last orbit settings, or snap the current
+    /// mode back to its starting view. The displayed avatar never follows.
+    pub fn switch_view(
+        &mut self,
+        reset: bool,
+        player: [f32; 3],
+        yaw: f32,
+        terrain: &HeightField,
+        solid: &[bool],
+    ) {
+        let fly = self.flight.is_some();
+        if reset {
+            *self = Self {
+                studio: self.studio,
+                ..Self::new(yaw)
+            };
+        } else {
+            self.flight = None;
+        }
+        if fly == reset {
+            let frame = self.frame(player, yaw, terrain, solid);
+            let mut camera = [frame[0], frame[1], frame[2], frame[3], frame[4]];
+            // Orbit switches to a dark studio if the corridor is too tight.
+            // Start above the avatar instead of placing a world camera beyond
+            // the wall that forced that fallback.
+            if frame[21] > 0.5 && !self.studio {
+                camera = [player[0], player[1], player[2] + 1.18, frame[3], -1.0];
+            }
+            self.flight = Some(camera);
+        }
+    }
+
+    /// Camera-only developer navigation: no collision with the game world,
+    /// no gravity, and no session/player simulation. Bound the view to the
+    /// floor and a small vertical margin to make accidental drags recoverable.
+    pub fn fly(
+        &mut self,
+        seconds: f32,
+        movement: [f32; 3],
+        look: [f32; 2],
+        player_z: f32,
+        terrain: &HeightField,
+    ) -> bool {
+        if !seconds.is_finite()
+            || !(0. ..=1.).contains(&seconds)
+            || !movement.iter().chain(&look).all(|v| v.is_finite())
+        {
+            return false;
+        }
+        let Some(camera) = self.flight.as_mut() else {
+            return false;
+        };
+        camera[3] = (camera[3] + look[0].clamp(-1., 1.) * 5.0).rem_euclid(core::f32::consts::TAU);
+        camera[4] = (camera[4] - look[1].clamp(-1., 1.) * 3.6).clamp(-1.46, 1.46);
+        let [forward, right, up] = movement.map(|axis| axis.clamp(-1., 1.));
+        let length = (forward * forward + right * right + up * up).sqrt().max(1.);
+        let speed = FLIGHT_SPEED * seconds.min(MAX_FRAME_SECONDS) / length;
+        let (sin, cos) = camera[3].sin_cos();
+        camera[0] = (camera[0] + (forward * sin + right * cos) * speed)
+            .clamp(-0.5, terrain.width() as f32 + 0.5);
+        camera[1] = (camera[1] + (forward * cos - right * sin) * speed)
+            .clamp(-0.5, terrain.height() as f32 + 0.5);
+        camera[2] = (camera[2] + up * speed).clamp(player_z - 2.5, player_z + 7.);
+        true
+    }
+
     /// Position camera around a stationary body, shortened against solid cells.
     /// If a corridor cannot accommodate the full avatar, isolate the preview
     /// instead of showing a wall or cutting the body at the near plane.
@@ -105,7 +176,7 @@ impl DzekInspector {
         let ray = [sin * c, cos * c, e];
         let mut radius = self.radius;
         let mut studio = self.studio;
-        if !studio {
+        if !studio && self.flight.is_none() {
             // Sample a small clearance around the view ray, from character to camera.
             // Bounds and negative coordinates are always blocked.
             for i in 1..=(self.radius / 0.035).ceil() as usize {
@@ -146,6 +217,10 @@ impl DzekInspector {
         }
         frame[3] = (self.angle + core::f32::consts::PI).rem_euclid(core::f32::consts::TAU);
         frame[4] = -self.elevation;
+        if let Some(camera) = self.flight {
+            frame[..5].copy_from_slice(&camera);
+            frame[22] = 1.;
+        }
         // Blender source faces -Y, its character-right is -X. Camera/world
         // convention yaw zero faces +Y with right +X, so rotate 180 degrees.
         frame[5..21].copy_from_slice(&[
@@ -209,5 +284,41 @@ mod tests {
         let closed = inspector.frame(origin, 0., &terrain, &[true; 25]);
         assert_eq!(closed[21], 1.);
         assert!(closed.iter().all(|v| v.is_finite()));
+    }
+    #[test]
+    fn free_flight_translates_and_looks_without_moving_the_body() {
+        let origin = [2.5, 2.5, 0.];
+        let terrain = HeightField::flat(5, 5, 0., 2.8).unwrap();
+        let solid = [true; 25];
+        let mut camera = DzekInspector::new(0.);
+        assert!(!camera.fly(0.04, [1., 0., 0.], [0.; 2], origin[2], &terrain));
+        camera.switch_view(false, origin, 0., &terrain, &solid);
+        let start = camera.frame(origin, 0., &terrain, &solid);
+        assert_eq!(&start[21..], &[0., 1.]);
+        assert!(camera.fly(0.05, [1., 1., 1.], [0.02, -0.1], origin[2], &terrain));
+        let moved = camera.frame(origin, 0., &terrain, &solid);
+        for axis in 0..5 {
+            assert_ne!(start[axis], moved[axis], "axis {axis}");
+        }
+        assert_eq!(&start[5..21], &moved[5..21]);
+        let delta = start[..3]
+            .iter()
+            .zip(&moved[..3])
+            .map(|(a, b)| (b - a).powi(2))
+            .sum::<f32>()
+            .sqrt();
+        assert!((delta - 0.05 * FLIGHT_SPEED).abs() < 1e-5);
+        assert!(!camera.fly(0.05, [1., f32::NAN, 0.], [0.; 2], origin[2], &terrain));
+        assert_eq!(camera.frame(origin, 0., &terrain, &solid), moved);
+        for _ in 0..100 {
+            assert!(camera.fly(0.8, [1., 1., 1.], [0.; 2], origin[2], &terrain));
+        }
+        let bounded = camera.frame(origin, 0., &terrain, &solid);
+        assert_eq!(bounded[2], origin[2] + 7.);
+        assert!(bounded[..2].iter().all(|v| (-0.5..=5.5).contains(v)));
+        camera.switch_view(true, origin, 0., &terrain, &solid);
+        assert_eq!(camera.frame(origin, 0., &terrain, &solid), start);
+        camera.switch_view(false, origin, 0., &terrain, &solid);
+        assert_eq!(&camera.frame(origin, 0., &terrain, &solid)[21..], &[1., 0.]);
     }
 }

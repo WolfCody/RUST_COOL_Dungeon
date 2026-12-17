@@ -347,8 +347,9 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public boolean usesBlackWolfDzek() { return blackWolfDzek; }
     // Separate cold-path packet: camera XYZ/yaw/pitch, 16-float body matrix,
-    // model-only flag. Normal gameplay frame ABI remains unchanged.
-    private final float[] dzekInspectorFrame = new float[22];
+    // model-only and flight flags. Normal gameplay frame ABI remains unchanged.
+    public static final int DZEK_INSPECTOR_FLIGHT = 22;
+    private final float[] dzekInspectorFrame = new float[DZEK_INSPECTOR_FLIGHT + 1];
     private boolean dzekInspecting;
 
     public boolean dzekInspect(int action, float dx, float dy) {
@@ -365,6 +366,14 @@ public final class RustFpsBridge implements AutoCloseable {
     public float[] dzekBodyVertices() {
         return dzekInspecting && handle != 0L ? nativeDzekBody(handle) : null;
     }
+
+    public boolean dzekFly(float seconds, float forward, float right, float up, float dx, float dy) {
+        return handle != 0L && dzekInspecting
+                && nativeDzekFly(handle, seconds, forward, right, up, dx, dy, dzekInspectorFrame);
+    }
+
+    private static native boolean nativeDzekFly(long handle, float seconds, float forward,
+                                                float right, float up, float dx, float dy, float[] frame);
 
     private static native boolean nativeDzekInspect(long handle, int action, float dx, float dy, float[] frame);
     private static native float[] nativeDzekBody(long handle);

@@ -7101,18 +7101,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         session.dzek_inspector = None;
         return 1;
     }
-    let controller = session.runtime.player_controller();
-    if !session.live
-        || session.avatar != ViewmodelAvatar::BlackWolfDzek
-        || !controller.grounded()
-        || session.runtime.player_health().vitals().hp() <= 0
-        || env.get_array_length(&output).ok() != Some(dzek_inspector::FRAME_FLOATS as i32)
-    {
+    let Some((origin, yaw)) = dzek_inspection_origin(session) else {
         return 0;
-    }
-    let yaw = controller.yaw_radians();
-    let player = controller.position();
-    let floor = controller.floor_height();
+    };
     let mut inspector = match action {
         0 => DzekInspector::new(yaw),
         _ => match session.dzek_inspector {
@@ -7120,20 +7111,101 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             None => return 0,
         },
     };
-    if action != 0 && !inspector.command(action, dx, dy) {
+    match action {
+        0 => {}
+        4 | 5 => inspector.switch_view(
+            action == 5,
+            origin,
+            yaw,
+            &session.height_field,
+            &session.solid,
+        ),
+        _ if inspector.command(action, dx, dy) => {}
+        _ => return 0,
+    }
+    write_dzek_inspection(&env, &output, session, inspector, origin, yaw)
+}
+
+fn dzek_inspection_origin(session: &AndroidFpsSession) -> Option<([f32; 3], f32)> {
+    let controller = session.runtime.player_controller();
+    if !session.live
+        || session.avatar != ViewmodelAvatar::BlackWolfDzek
+        || !controller.grounded()
+        || !session.runtime.player_health().vitals().is_alive()
+    {
+        return None;
+    }
+    let p = controller.position();
+    Some((
+        [p.x, p.y, controller.floor_height()],
+        controller.yaw_radians(),
+    ))
+}
+
+fn write_dzek_inspection(
+    env: &JNIEnv<'_>,
+    output: &JFloatArray<'_>,
+    session: &mut AndroidFpsSession,
+    inspector: DzekInspector,
+    origin: [f32; 3],
+    yaw: f32,
+) -> jboolean {
+    let Ok(length) = env.get_array_length(output) else {
+        return 0;
+    };
+    let length = length as usize;
+    if !matches!(
+        length,
+        dzek_inspector::FRAME_FLOATS | dzek_inspector::LEGACY_FRAME_FLOATS
+    ) {
         return 0;
     }
-    let frame = inspector.frame(
-        [player.x, player.y, floor],
-        yaw,
-        &session.height_field,
-        &session.solid,
-    );
-    if env.set_float_array_region(&output, 0, &frame).is_err() {
+    let frame = inspector.frame(origin, yaw, &session.height_field, &session.solid);
+    if env
+        .set_float_array_region(output, 0, &frame[..length])
+        .is_err()
+    {
         return 0;
     }
     session.dzek_inspector = Some(inspector);
     1
+}
+
+/// Update all free-flight axes in a single call; never step the paused game.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeDzekFly(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    seconds: jfloat,
+    forward: jfloat,
+    right: jfloat,
+    up: jfloat,
+    look_x: jfloat,
+    look_y: jfloat,
+    output: JFloatArray<'_>,
+) -> jboolean {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    let Some((origin, yaw)) = dzek_inspection_origin(session) else {
+        return 0;
+    };
+    let Some(mut inspector) = session.dzek_inspector else {
+        return 0;
+    };
+    if !inspector.fly(
+        seconds,
+        [forward, right, up],
+        [look_x, look_y],
+        origin[2],
+        &session.height_field,
+    ) {
+        return 0;
+    }
+    write_dzek_inspection(&env, &output, session, inspector, origin, yaw)
 }
 
 /// Copy the full owner-authored body once on demand, never per frame.

@@ -164,3 +164,14 @@ Remaining coverage is campaign-source metadata, spawn/teleport/level-transition 
 - Android debug APK/JNI verification for the current runtime changes is still running in GitHub Actions. Wait for APK verification and artifact upload before treating Android compilation as complete.
 - No manual POCO/device test has been performed for sprite orientation/scale, enemy wall occlusion, steep hitscan, floor/ceiling clipping, stair traversal, moving doors or the updated AK viewmodel.
 - No manual POCO/device test has been performed for the new height, sliding door, tracer or spotlight behavior. The earlier manual door/2D→FPS transition, AK-102 placement and reload checks also remain outstanding.
+
+### Wolf Operator DEV spectator controls
+
+While grounded in a 3D Wolf Operator run, enable the separate LAB DEV console
+and open **DEV → Spectator**. It opens in free flight, with the game paused.
+Drag the left **MOVE** pad for horizontal flight; drag the view to look and
+hold **UP** / **DOWN** to change altitude. Desktop equivalents are WASD, E
+and Q, with drag-to-look. **RECENTER** restores the starting viewpoint;
+**ORBIT** and **STUDIO** retain close inspection and model-only backgrounds.
+**BACK** resumes the original run. Only the detached camera can traverse
+walls in this DEV view; the avatar, combat simulation and saves do not move.

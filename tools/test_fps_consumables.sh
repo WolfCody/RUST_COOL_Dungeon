@@ -13,6 +13,7 @@ tests=(
     FpsMightElixirTest FpsHoneyedElixirTest
     FpsRechargingTest FpsMirrorImageTest FpsExoticStaminaTest FpsMasteryPotionTest
     FpsAquaticElixirTest FpsMysticalEnergyTest FpsPassageTest FpsCampaignDialogueTest FpsProximityTest
+    FpsSpectatorFlightTest
 )
 find core/src/main/java SPD-classes/src/main/java services \
     -path '*/src/main/java/*' -name '*.java' \
