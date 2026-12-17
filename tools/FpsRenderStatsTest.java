@@ -43,6 +43,28 @@ public final class FpsRenderStatsTest {
         stats.worldDone(11, 1200);
         stats.finish(13, 12);
         check(data[15] == 1);
-        System.out.println("Wolf render profile: split HUD/DEV timing, ABI, window and culling OK");
+        stats.reset();
+        // Twenty gameplay frames, followed by modal and invalid samples.
+        for (int i = 1; i <= 20; i++) {
+            long start = 8_000_000_000_000L;
+            stats.begin(start);
+            stats.worldDone(start + 1_000_000, 100);
+            stats.gameHud(start + 2_000_000, start + 2_000_000 + i * 100_000L,
+                    start + 5_000_000, start + 5_250_000, start + 6_000_000);
+            stats.finish(start + 7_500_000, start + 8_000_000);
+        }
+        stats.begin(0);
+        stats.worldDone(1, 100);
+        stats.finish(2);
+        stats.begin(0);
+        stats.worldDone(10, 100);
+        stats.gameHud(20, 30, 35, 34, 40); // non-monotonic status timestamps
+        stats.finish(50);
+        check(data[15] == 22);
+        check("HUD p95: Pads 1.90 Text 3.55 Status 0.25 Bar 1.50 ms (20)"
+                .equals(stats.hudBreakdown()));
+        stats.reset();
+        check(stats.hudBreakdown() == null);
+        System.out.println("Wolf render profile: HUD parts, DEV timing, ABI, window and culling OK");
     }
 }
