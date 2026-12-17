@@ -57,6 +57,7 @@ def campaignChecks = tasks.register('testCampaignJni') {
     MobRotationParity: 'actors.mobs.MobRotationParityTest',
     MobNavigation: 'actors.mobs.MobNavigationTest',
     WolfDevSettings: 'scenes.WolfDevSettingsTest',
+    FpsHotbarPlan: 'scenes.FpsHotbarPlanTest',
     TextureMemory: 'scenes.TextureMemoryTest'
 ].each { label, testClass ->
     def comparison = tasks.register("test${label}", JavaExec) {
