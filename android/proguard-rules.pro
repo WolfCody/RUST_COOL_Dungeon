@@ -119,3 +119,7 @@
 -keep class com.shatteredpixel.shatteredpixeldungeon.levels.painters.GrassPainter {
     native <methods>;
 }
+
+-keep class com.shatteredpixel.shatteredpixeldungeon.levels.painters.WaterPainter {
+    native <methods>;
+}

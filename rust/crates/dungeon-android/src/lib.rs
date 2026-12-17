@@ -31,6 +31,7 @@ mod town_jukebox_jni;
 mod vertical_corridor_jni;
 mod viewmodel_jni;
 mod vision_jni;
+mod water_overlay_jni;
 mod wolf_lab;
 
 mod regular_level_jni;

@@ -359,6 +359,7 @@ public abstract class RegularPainter extends Painter {
 	
 	protected void paintWater( Level l, ArrayList<Room> rooms ){
 		boolean[] lake = Patch.generate( l.width(), l.height(), waterFill, waterSmoothness, true );
+		if (WaterPainter.tryPaint(l, rooms, lake)) return;
 		
 		if (!rooms.isEmpty()){
 			for (Room r : rooms){

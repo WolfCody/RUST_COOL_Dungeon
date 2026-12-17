@@ -54,6 +54,7 @@ pub mod terrain_masks;
 pub mod town_jukebox;
 pub mod vertical_corridor;
 pub mod visibility;
+pub mod water_overlay;
 
 pub mod lift_lab;
 

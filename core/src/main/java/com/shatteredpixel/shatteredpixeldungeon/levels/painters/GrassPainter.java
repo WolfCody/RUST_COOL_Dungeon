@@ -49,7 +49,7 @@ final class GrassPainter {
         return result;
     }
 
-    private static boolean defaultLevel(Level level) {
+    static boolean defaultLevel(Level level) {
         Class<?> type = level.getClass();
         Boolean result = levelDefaults.get(type);
         if (result == null) {
