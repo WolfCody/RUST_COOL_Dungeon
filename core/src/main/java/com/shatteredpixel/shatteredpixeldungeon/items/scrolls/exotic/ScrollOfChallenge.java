@@ -24,6 +24,7 @@ package com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.effects.CellEmitter;
 import com.shatteredpixel.shatteredpixeldungeon.effects.Speck;
@@ -65,6 +66,30 @@ public class ScrollOfChallenge extends ExoticScroll {
 		
 		readAnimation();
 	}
+
+
+    /** A classic scene can resume a saved 3D arena with the original actor. */
+    public static void resumeClassicArena(Hero hero) {
+        int[] saved = hero.fpsChallengeArena();
+        hero.fpsChallengeArena(null);
+        if (saved == null || saved.length < 4 || saved[0] != Dungeon.depth
+                || saved[1] != Dungeon.branch || !hero.isAlive()
+                || hero.buff(ChallengeArena.class) != null) return;
+        float seconds = Float.intBitsToFloat(saved[2]);
+        int length = Dungeon.level.length();
+        if (!(seconds > 0f && seconds <= 86_400f) || saved.length - 3 > length
+                || java.util.Arrays.binarySearch(saved, 3, saved.length, hero.pos) < 0) return;
+        ChallengeArena arena = new ChallengeArena();
+        int previous = -1;
+        for (int i = 3; i < saved.length; i++) {
+            int cell = saved[i];
+            if (cell <= previous || cell >= length) return;
+            arena.arenaPositions.add(cell);
+            previous = cell;
+        }
+        arena.left = (int)Math.ceil(seconds);
+        arena.attachTo(hero);
+    }
 
 
 	public static class ChallengeArena extends Buff {
@@ -142,6 +167,16 @@ public class ScrollOfChallenge extends ExoticScroll {
 			left = (int) DURATION;
 
 		}
+
+        /** Cold handoff of a legacy/cursed-wand arena to the Rust simulation. */
+        public int[] fpsSnapshot() {
+            if (left <= 0 || arenaPositions.isEmpty()) return null;
+            int[] packet = new int[arenaPositions.size() + 1];
+            packet[0] = Float.floatToIntBits(left);
+            for (int i = 0; i < arenaPositions.size(); i++) packet[i + 1] = arenaPositions.get(i);
+            java.util.Arrays.sort(packet, 1, packet.length);
+            return packet;
+        }
 
 		public void extend( float duration ) {
 			left += duration;

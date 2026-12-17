@@ -696,6 +696,7 @@ public abstract class Level implements Bundlable {
 		if (foodImmune != null) foodImmune.detach();
 		ScrollOfChallenge.ChallengeArena arena = Dungeon.hero.buff(ScrollOfChallenge.ChallengeArena.class);
 		if (arena != null) arena.detach();
+        Dungeon.hero.fpsChallengeArena(null);
 		Challenge.DuelParticipant duel = Dungeon.hero.buff(Challenge.DuelParticipant.class);
 		if (duel != null) duel.detach();
 		//awareness also doesn't, honestly it's weird that it's a buff

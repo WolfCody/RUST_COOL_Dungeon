@@ -379,6 +379,10 @@ public class Hero extends Char {
 	public long[] fpsRealtimeStatus() { return fpsRealtimeStatus; }
 	public void fpsRealtimeStatus(long[] words) { fpsRealtimeStatus = words; }
 
+    private int[] fpsChallengeArena;
+    public int[] fpsChallengeArena() { return fpsChallengeArena; }
+    public void fpsChallengeArena(int[] cells) { fpsChallengeArena = cells; }
+
 	private int tavernStrength;
 	private int tavernTicks;
 	public int tavernStrength() { return tavernTicks > 0 ? tavernStrength : 0; }
@@ -424,6 +428,7 @@ public class Hero extends Char {
 		bundle.put("fps_tavern_ticks", tavernTicks);
 		RustFpsScene.captureRealtimeStatus(this);
 		if (fpsRealtimeStatus != null) bundle.put("wolf_realtime_status_v1", fpsRealtimeStatus);
+        if (fpsChallengeArena != null) bundle.put("wolf_challenge_arena_v1", fpsChallengeArena);
 		if (fpsThrowPackReceived) bundle.put("wolf_f1_grant_v1", true);
         if (fpsCampaignLoadout != null) bundle.put("wolf_fps_loadout_v1", fpsCampaignLoadout);
 
@@ -439,6 +444,8 @@ public class Hero extends Char {
 		HTBoost = bundle.getInt(HTBOOST);
 		roseQuestPhase(bundle.getInt(ROSE_QUEST_PHASE));
 		fpsThrowPackReceived = bundle.getBoolean("wolf_f1_grant_v1");
+        fpsChallengeArena = bundle.contains("wolf_challenge_arena_v1")
+                ? bundle.getIntArray("wolf_challenge_arena_v1") : null;
         fpsCampaignLoadout = bundle.contains("wolf_fps_loadout_v1")
                 ? bundle.getIntArray("wolf_fps_loadout_v1") : null;
 		fpsRealtimeStatus = bundle.contains("wolf_realtime_status_v1")
@@ -1927,7 +1934,7 @@ public class Hero extends Char {
 				damage = endure.adjustDamageTaken(dmg);
 			}
 			//the same also applies to challenge scroll damage reduction
-			if (buff(ScrollOfChallenge.ChallengeArena.class) != null){
+			if (buff(ScrollOfChallenge.ChallengeArena.class) != null || RustFpsScene.campaignChallengeProtects(this)){
 				damage *= 0.67f;
 			}
 			//and to monk meditate damage reduction

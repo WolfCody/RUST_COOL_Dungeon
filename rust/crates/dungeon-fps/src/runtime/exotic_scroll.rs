@@ -15,6 +15,7 @@ pub enum ExoticScrollKind {
     Dread = 8,
     Enchantment = 9,
     Metamorphosis = 10,
+    Challenge = 11,
     SirensSong = 12,
 }
 
@@ -33,6 +34,7 @@ impl TryFrom<u8> for ExoticScrollKind {
             8 => Ok(Self::Dread),
             9 => Ok(Self::Enchantment),
             10 => Ok(Self::Metamorphosis),
+            11 => Ok(Self::Challenge),
             12 => Ok(Self::SirensSong),
             _ => Err(UseError::Unsupported),
         }
@@ -175,7 +177,11 @@ impl FpsRuntime {
             return;
         };
         if let Ok(item) = self.tactical_slot.commit(pending.reservation.token) {
-            if pending.kind != ExoticScrollKind::SirensSong {
+            // Challenge needs the Java owner's exact-item receipt before it
+            // may reveal the player, challenge mobs or change the arena.
+            if pending.kind == ExoticScrollKind::Challenge {
+                self.challenge_receipt_used = false;
+            } else if pending.kind != ExoticScrollKind::SirensSong {
                 self.player_health
                     .status_effects_mut()
                     .clear(StatusKind::Invisibility);
