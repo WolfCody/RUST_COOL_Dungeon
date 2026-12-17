@@ -278,7 +278,7 @@ public class Belongings implements Iterable<Item> {
 		for (Item item : this) {
 			if (itemClass.isInstance( item )) {
 				if (!lostInvent || item.keptThroughLostInventory()) {
-					result.add((T) item);
+					result.add(itemClass.cast(item));
 				}
 			}
 		}

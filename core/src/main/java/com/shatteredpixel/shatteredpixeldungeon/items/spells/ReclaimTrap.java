@@ -172,7 +172,7 @@ public class ReclaimTrap extends TargetedSpell {
 		@Override
 		public void restoreFromBundle(Bundle bundle) {
 			super.restoreFromBundle(bundle);
-			trap = bundle.getClass(TRAP);
+			trap = bundle.getClass(TRAP, Trap.class);
 		}
 	}
 	

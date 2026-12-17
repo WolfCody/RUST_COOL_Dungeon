@@ -31,7 +31,6 @@ import com.shatteredpixel.shatteredpixeldungeon.ui.BuffIndicator;
 import com.watabou.utils.Bundle;
 
 import java.util.ArrayList;
-import java.util.Collection;
 
 public class PinCushion extends Buff {
 
@@ -83,7 +82,7 @@ public class PinCushion extends Buff {
 
 	@Override
 	public void restoreFromBundle(Bundle bundle) {
-		items = new ArrayList<>((Collection<MissileWeapon>) ((Collection<?>) bundle.getCollection(ITEMS)));
+		items = bundle.getCollection(ITEMS, MissileWeapon.class);
 		super.restoreFromBundle( bundle );
 	}
 

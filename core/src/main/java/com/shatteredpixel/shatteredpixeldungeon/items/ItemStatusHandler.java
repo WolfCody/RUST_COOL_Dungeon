@@ -193,7 +193,11 @@ public class ItemStatusHandler<T extends Item> {
 	}
 	
 	public void know( T item ) {
-		known.add( (Class<? extends T>)item.getClass() );
+		// getClass() erases T to Item. The argument's type guarantees that its
+		// actual class extends T, including subclasses supplied by a mod.
+		@SuppressWarnings("unchecked")
+		Class<? extends T> type = (Class<? extends T>) item.getClass();
+		known.add(type);
 	}
 	
 	public void know( Class<?extends T> itemCls ){

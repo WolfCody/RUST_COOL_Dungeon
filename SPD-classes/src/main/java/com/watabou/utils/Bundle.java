@@ -133,6 +133,12 @@ public class Bundle {
 		return null;
 	}
 
+	/** Resolve aliases and missing classes exactly as getClass(String) does. */
+	public <T> Class<? extends T> getClass(String key, Class<T> parent) {
+		Class<?> type = getClass(key);
+		return type != null && parent.isAssignableFrom(type) ? type.asSubclass(parent) : null;
+	}
+
 	public Bundle getBundle( String key ) {
 		return new Bundle( data.optJSONObject( key ) );
 	}
@@ -290,20 +296,22 @@ public class Bundle {
 	}
 
 	public Collection<Bundlable> getCollection( String key ) {
+		return getCollection(key, Bundlable.class);
+	}
 
-		ArrayList<Bundlable> list = new ArrayList<>();
-
+	/** Read matching objects in save order without an intermediate collection. */
+	public <T extends Bundlable> ArrayList<T> getCollection(String key, Class<T> type) {
+		ArrayList<T> result = new ArrayList<>();
 		try {
-			JSONArray array = data.getJSONArray( key );
-			for (int i=0; i < array.length(); i++) {
-				Bundlable O = new Bundle( array.getJSONObject( i ) ).get();
-				if (O != null) list.add( O );
+			JSONArray array = data.getJSONArray(key);
+			for (int i = 0; i < array.length(); i++) {
+				Bundlable value = new Bundle(array.getJSONObject(i)).get();
+				if (type.isInstance(value)) result.add(type.cast(value));
 			}
 		} catch (JSONException e) {
 			Game.reportException(e);
 		}
-
-		return list;
+		return result;
 	}
 
 	public void put( String key, boolean value ) {

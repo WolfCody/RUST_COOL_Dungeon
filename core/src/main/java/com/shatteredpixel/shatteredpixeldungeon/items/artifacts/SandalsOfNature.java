@@ -83,7 +83,7 @@ public class SandalsOfNature extends Artifact {
 	public static final String AC_ROOT = "ROOT";
 
 	public ArrayList<Class> seeds = new ArrayList<>();
-	public Class curSeedEffect = null;
+	public Class<?> curSeedEffect = null;
 
 	private static final HashMap<Class<? extends Plant.Seed>, Integer> seedColors = new HashMap<>();
 	static {

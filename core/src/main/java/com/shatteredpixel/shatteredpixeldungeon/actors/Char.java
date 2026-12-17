@@ -1443,7 +1443,7 @@ public abstract class Char extends Actor {
 		}
 		
 		float result = 1f;
-		for (Class c : resists){
+		for (Class<?> c : resists){
 			if (c.isAssignableFrom(effect)){
 				result *= 0.5f;
 			}
@@ -1465,7 +1465,7 @@ public abstract class Char extends Actor {
 			immunes.add(Burning.class);
 		}
 		
-		for (Class c : immunes){
+		for (Class<?> c : immunes){
 			if (c.isAssignableFrom(effect)){
 				return true;
 			}

@@ -521,10 +521,10 @@ public class Potion extends Item {
 				ingredient.quantity(ingredient.quantity() - 1);
 			}
 			
-			ArrayList<Class<?extends Plant.Seed>> seeds = new ArrayList<>();
+			ArrayList<Class<?>> seeds = new ArrayList<>();
 			for (Item i : ingredients) {
 				if (!seeds.contains(i.getClass())) {
-					seeds.add((Class<? extends Plant.Seed>) i.getClass());
+					seeds.add(i.getClass());
 				}
 			}
 			

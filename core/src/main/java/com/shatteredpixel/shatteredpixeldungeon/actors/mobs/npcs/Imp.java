@@ -50,7 +50,6 @@ import com.watabou.utils.Callback;
 import com.watabou.utils.Random;
 
 import java.util.ArrayList;
-import java.util.Collection;
 
 public class Imp extends NPC {
 
@@ -292,7 +291,7 @@ public class Imp extends NPC {
 					hazardFreebies = node.getInt( HAZRD_FREEBIES );
 					mirrorUsed = node.getBoolean( MIRROR_USED );
 					score = node.getInt( SCORE );
-					rewardOptions = new ArrayList<>((Collection<Item>) (Collection<?>) node.getCollection( REWARD_OPTIONS ));
+					rewardOptions = node.getCollection(REWARD_OPTIONS, Item.class);
 				}
 
 				reward = (Item)node.get( REWARD );

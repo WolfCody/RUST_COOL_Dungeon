@@ -892,10 +892,12 @@ abstract public class MissileWeapon extends Weapon {
 				appliedEnchants = new HashMap<>();
 			} else {
 				IDs = bundle.getLongArray(SET_IDS_ENCHANTS);
-				Class[] enchants = bundle.getClassArray(SET_ENCHANTS);
+				Class<?>[] enchants = bundle.getClassArray(SET_ENCHANTS);
 				appliedEnchants.clear();
 				for (int i = 0; i < IDs.length; i++){
-					appliedEnchants.put(IDs[i], enchants[i]);
+					Class<?> type = enchants[i];
+					appliedEnchants.put(IDs[i], type != null && Enchantment.class.isAssignableFrom(type)
+							? type.asSubclass(Enchantment.class) : null);
 				}
 			}
 

@@ -48,7 +48,6 @@ import com.watabou.utils.Callback;
 import com.watabou.utils.Random;
 
 import java.util.ArrayList;
-import java.util.Collection;
 
 public class Blacksmith extends NPC {
 	
@@ -331,7 +330,7 @@ public class Blacksmith extends NPC {
 				smiths = node.getInt( SMITHS );
 
 				if (node.contains( SMITH_REWARDS )){
-					smithRewards = new ArrayList<>((Collection<Item>) ((Collection<?>) node.getCollection( SMITH_REWARDS )));
+					smithRewards = node.getCollection(SMITH_REWARDS, Item.class);
 					if (node.contains(ENCHANT)) {
 						smithEnchant = (Weapon.Enchantment) node.get(ENCHANT);
 						smithGlyph   = (Armor.Glyph) node.get(GLYPH);

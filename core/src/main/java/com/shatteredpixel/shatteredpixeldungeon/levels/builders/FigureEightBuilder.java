@@ -91,7 +91,7 @@ public class FigureEightBuilder extends RegularBuilder {
 		int roomsOnFirstLoop = mainPathRooms.size()/2;
 		if (mainPathRooms.size() % 2 == 1) roomsOnFirstLoop += Random.Int(2);
 
-		ArrayList<Room> roomsToLoop = (ArrayList<Room>) mainPathRooms.clone();
+		ArrayList<Room> roomsToLoop = new ArrayList<>(mainPathRooms);
 
 		ArrayList<Room> firstLoopTemp = new ArrayList<>();
 		firstLoopTemp.add(landmarkRoom);

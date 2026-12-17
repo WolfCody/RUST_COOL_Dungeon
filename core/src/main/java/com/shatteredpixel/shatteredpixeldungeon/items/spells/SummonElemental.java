@@ -167,7 +167,7 @@ public class SummonElemental extends Spell {
 	@Override
 	public void restoreFromBundle(Bundle bundle) {
 		super.restoreFromBundle(bundle);
-		if (bundle.contains(SUMMON_CLASS)) summonClass = bundle.getClass(SUMMON_CLASS);
+		if (bundle.contains(SUMMON_CLASS)) summonClass = bundle.getClass(SUMMON_CLASS, Elemental.class);
 
 		if (summonClass == Elemental.AllyNewBornElemental.class)    image = ItemSpriteSheet.SUMMON_ELE;
 		if (summonClass == Elemental.FireElemental.class)           image = ItemSpriteSheet.SUMMON_ELE_FIRE;

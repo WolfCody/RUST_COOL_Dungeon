@@ -33,6 +33,7 @@ def campaignChecks = tasks.register('testCampaignJni') {
 }
 
 [
+    CampaignBundles: 'levels.CampaignBundlesTest',
     TerrainMasks: 'levels.TerrainMasksTest',
     MazeParity: 'levels.features.MazeParityTest',
     PatchParity: 'levels.PatchParityTest',

@@ -64,12 +64,12 @@ public abstract class RegularPainter extends Painter {
 	}
 	
 	private int nTraps = 0;
-	private Class<? extends Trap>[] trapClasses;
+	private Class<?>[] trapClasses;
 	private float[] trapChances;
 	
 	public RegularPainter setTraps(int num, Class<?>[] classes, float[] chances){
 		nTraps = num;
-		trapClasses = (Class<? extends Trap>[]) classes;
+		trapClasses = classes;
 		trapChances = chances;
 		return this;
 	}
@@ -463,7 +463,7 @@ public abstract class RegularPainter extends Painter {
 		//5x traps on traps level feeling, but the extra traps are all visible
 		for (int i = 0; i < (l.feeling == Level.Feeling.TRAPS ? 5*nTraps : nTraps); i++) {
 
-			Trap trap = Reflection.newInstance(trapClasses[Random.chances( trapChances )]);
+			Trap trap = Reflection.newInstance(trapClasses[Random.chances( trapChances )].asSubclass(Trap.class));
 
 			Integer trapPos;
 			if (trap.avoidsClosedSpaces && !validOpenSpace.isEmpty()){

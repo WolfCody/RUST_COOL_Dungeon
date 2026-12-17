@@ -384,7 +384,7 @@ public class Notes {
 		protected CustomType type;
 
 		protected int ID = -1;
-		protected Class itemClass;
+		protected Class<?> itemClass;
 
 		protected String title;
 		protected String body;
@@ -643,7 +643,7 @@ public class Notes {
 		ArrayList<T> filtered = new ArrayList<>();
 		for (Record rec : records){
 			if (recordType.isInstance(rec)){
-				filtered.add((T)rec);
+				filtered.add(recordType.cast(rec));
 			}
 		}
 		return filtered;

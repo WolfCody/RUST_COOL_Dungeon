@@ -526,8 +526,8 @@ public abstract class Level implements Bundlable {
 		}
 
 		if (bundle.contains( "mobs_to_spawn" )) {
-			for (Class<? extends Mob> mob : bundle.getClassArray("mobs_to_spawn")) {
-				if (mob != null) mobsToSpawn.add(mob);
+			for (Class<?> mob : bundle.getClassArray("mobs_to_spawn")) {
+				if (mob != null && Mob.class.isAssignableFrom(mob)) mobsToSpawn.add(mob.asSubclass(Mob.class));
 			}
 		}
 

@@ -173,7 +173,7 @@ public class Succubus extends Mob {
 	public Item createLoot() {
 		Class<?extends Scroll> loot;
 		do{
-			loot = (Class<? extends Scroll>) Random.oneOf(Generator.Category.SCROLL.classes);
+			loot = Random.oneOf(Generator.Category.SCROLL.classes).asSubclass(Scroll.class);
 		} while (loot == ScrollOfIdentify.class || loot == ScrollOfUpgrade.class);
 
 		return Reflection.newInstance(loot);

@@ -659,7 +659,7 @@ public class Generator {
 		undoDrop(item.getClass());
 	}
 
-	public static void undoDrop(Class cls){
+	public static void undoDrop(Class<?> cls){
 		for (Category cat : Category.values()){
 			if (cls.isAssignableFrom(cat.superClass)){
 				if (cat.defaultProbs == null) continue;
@@ -875,7 +875,7 @@ public class Generator {
 		}
 
 		cat.probs[i]--;
-		return (Artifact) Reflection.newInstance((Class<? extends Artifact>) cat.classes[i]).random();
+		return (Artifact) Reflection.newInstance(cat.classes[i].asSubclass(Artifact.class)).random();
 
 	}
 

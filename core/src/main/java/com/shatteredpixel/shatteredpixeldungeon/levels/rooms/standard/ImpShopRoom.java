@@ -36,7 +36,6 @@ import com.watabou.utils.Point;
 import com.watabou.utils.Random;
 
 import java.util.ArrayList;
-import java.util.Collection;
 
 //shops probably shouldn't extend special room, because of cases like this.
 public class ImpShopRoom extends ShopRoom {
@@ -146,7 +145,7 @@ public class ImpShopRoom extends ShopRoom {
 		super.restoreFromBundle(bundle);
 		impSpawned = bundle.getBoolean(IMP);
 		if (bundle.contains( ITEMS )) {
-			itemsToSpawn = new ArrayList<>((Collection<Item>) ((Collection<?>) bundle.getCollection(ITEMS)));
+			itemsToSpawn = bundle.getCollection(ITEMS, Item.class);
 		}
 	}
 

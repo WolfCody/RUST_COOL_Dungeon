@@ -292,7 +292,7 @@ public class ChaoticCenser extends Trinket {
 			targetCell = bundle.getInt(CELL);
 			depth = bundle.getInt(DEPTH);
 			branch = bundle.getInt(BRANCH);
-			gasType = bundle.getClass(GAS_TYPE);
+			gasType = bundle.getClass(GAS_TYPE, Blob.class);
 			gasQuantity = bundle.getInt(GAS_QUANTITY);
 		}
 	}

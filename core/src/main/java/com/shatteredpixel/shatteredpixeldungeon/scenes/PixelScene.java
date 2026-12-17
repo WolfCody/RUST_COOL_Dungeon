@@ -298,7 +298,7 @@ public class PixelScene extends Scene {
 		savedClass = getClass();
 		for (Gizmo g : members.toArray(new Gizmo[0])){
 			if (g instanceof Window){
-				savedWindows.add((Class<? extends Window>) g.getClass());
+				savedWindows.add(((Window) g).getClass());
 			}
 		}
 	}

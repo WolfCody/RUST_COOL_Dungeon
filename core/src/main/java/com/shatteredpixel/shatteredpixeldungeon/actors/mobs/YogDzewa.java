@@ -62,7 +62,6 @@ import com.watabou.utils.Random;
 import com.watabou.utils.Reflection;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashSet;
 
 public class YogDzewa extends Mob {
@@ -105,8 +104,8 @@ public class YogDzewa extends Mob {
 		return null;
 	}
 
-	private ArrayList<Class> fistSummons = new ArrayList<>();
-	private ArrayList<Class> challengeSummons = new ArrayList<>();
+	private ArrayList<Class<?>> fistSummons = new ArrayList<>();
+	private ArrayList<Class<?>> challengeSummons = new ArrayList<>();
 	{
 		//offset seed slightly to avoid output patterns
 		Random.pushGenerator(Dungeon.seedCurDepth()+1);
@@ -127,7 +126,7 @@ public class YogDzewa extends Mob {
 		Random.popGenerator();
 	}
 
-	private ArrayList<Class> regularSummons = new ArrayList<>();
+	private ArrayList<Class<?>> regularSummons = new ArrayList<>();
 	{
 		if (Dungeon.isChallenged(Challenges.STRONGER_BOSSES)){
 			for (int i = 0; i < 6; i++){
@@ -352,7 +351,7 @@ public class YogDzewa extends Mob {
 
 			while (summonCooldown <= 0){
 
-				Class<?extends Mob> cls = regularSummons.remove(0);
+				Class<?extends Mob> cls = regularSummons.remove(0).asSubclass(Mob.class);
 				Mob summon = Reflection.newInstance(cls);
 				regularSummons.add(cls);
 
@@ -571,7 +570,7 @@ public class YogDzewa extends Mob {
 	@Override
 	public void aggro(Char ch) {
 		if (ch != null && ch.alignment != alignment || !(ch instanceof Larva || ch instanceof YogRipper || ch instanceof YogEye || ch instanceof YogScorpio)) {
-			for (Mob mob : (Iterable<Mob>) Dungeon.level.mobs.clone()) {
+			for (Mob mob : new ArrayList<>(Dungeon.level.mobs)) {
 				if (mob != ch && Dungeon.level.distance(pos, mob.pos) <= 4 && mob.alignment == alignment &&
 						(mob instanceof Larva || mob instanceof YogRipper || mob instanceof YogEye || mob instanceof YogScorpio)) {
 					mob.aggro(ch);
@@ -580,12 +579,11 @@ public class YogDzewa extends Mob {
 		}
 	}
 
-	@SuppressWarnings("unchecked")
 	@Override
 	public void die( Object cause ) {
 
 		Bestiary.skipCountingEncounters = true;
-		for (Mob mob : (Iterable<Mob>)Dungeon.level.mobs.clone()) {
+		for (Mob mob : new ArrayList<>(Dungeon.level.mobs)) {
 			if (mob instanceof Larva || mob instanceof YogRipper || mob instanceof YogEye || mob instanceof YogScorpio) {
 				mob.die( cause );
 			}
@@ -689,11 +687,11 @@ public class YogDzewa extends Mob {
 		summonCooldown = bundle.getFloat(SUMMON_CD);
 
 		fistSummons.clear();
-		Collections.addAll(fistSummons, bundle.getClassArray(FIST_SUMMONS));
+		for (Class<?> type : bundle.getClassArray(FIST_SUMMONS)) fistSummons.add(type);
 		challengeSummons.clear();
-		Collections.addAll(challengeSummons, bundle.getClassArray(CHALLENGE_SUMMONS));
+		for (Class<?> type : bundle.getClassArray(CHALLENGE_SUMMONS)) challengeSummons.add(type);
 		regularSummons.clear();
-		Collections.addAll(regularSummons, bundle.getClassArray(REGULAR_SUMMONS));
+		for (Class<?> type : bundle.getClassArray(REGULAR_SUMMONS)) regularSummons.add(type);
 
 		for (int i : bundle.getIntArray(TARGETED_CELLS)){
 			targetedCells.add(i);

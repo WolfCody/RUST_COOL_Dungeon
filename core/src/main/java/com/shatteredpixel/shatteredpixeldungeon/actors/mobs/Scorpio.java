@@ -108,7 +108,7 @@ public class Scorpio extends Mob {
 	public Item createLoot() {
 		Class<?extends Potion> loot;
 		do{
-			loot = (Class<? extends Potion>) Random.oneOf(Generator.Category.POTION.classes);
+			loot = Random.oneOf(Generator.Category.POTION.classes).asSubclass(Potion.class);
 		} while (loot == PotionOfHealing.class || loot == PotionOfStrength.class);
 
 		return Reflection.newInstance(loot);

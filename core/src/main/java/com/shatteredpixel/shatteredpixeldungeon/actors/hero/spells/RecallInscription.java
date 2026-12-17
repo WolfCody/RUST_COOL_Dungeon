@@ -169,7 +169,7 @@ public class RecallInscription extends ClericSpell {
 		@Override
 		public void restoreFromBundle(Bundle bundle) {
 			super.restoreFromBundle(bundle);
-			item = bundle.getClass(ITEM);
+			item = bundle.getClass(ITEM, Item.class);
 		}
 	}
 

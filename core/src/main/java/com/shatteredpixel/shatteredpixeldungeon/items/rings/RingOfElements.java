@@ -108,7 +108,7 @@ public class RingOfElements extends Ring {
 			return 1f;
 		}
 
-		for (Class c : RESISTS){
+		for (Class<?> c : RESISTS){
 			if (c.isAssignableFrom(effect)){
 				return factor;
 			}

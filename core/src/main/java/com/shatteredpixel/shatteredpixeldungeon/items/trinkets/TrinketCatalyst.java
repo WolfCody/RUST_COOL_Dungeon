@@ -50,7 +50,6 @@ import com.watabou.utils.Bundle;
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Collection;
 
 public class TrinketCatalyst extends Item {
 
@@ -103,7 +102,7 @@ public class TrinketCatalyst extends Item {
 		super.restoreFromBundle(bundle);
 		rolledTrinkets.clear();
 		if (bundle.contains(ROLLED_TRINKETS)){
-			rolledTrinkets.addAll((Collection<Trinket>) ((Collection<?>)bundle.getCollection( ROLLED_TRINKETS )));
+			rolledTrinkets.addAll(bundle.getCollection(ROLLED_TRINKETS, Trinket.class));
 		}
 	}
 

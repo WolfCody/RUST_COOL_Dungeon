@@ -687,7 +687,7 @@ public class VaultBossElemental extends Mob {
 		wallDistances.add(2, (c.x+6) - heroPos.x);
 		wallDistances.add(3, (c.y+6) - heroPos.y);
 
-		ArrayList<Integer> sortedDistances = (ArrayList<Integer>) wallDistances.clone();
+		ArrayList<Integer> sortedDistances = new ArrayList<>(wallDistances);
 		Collections.shuffle(sortedDistances);
 		Collections.sort(sortedDistances);
 
