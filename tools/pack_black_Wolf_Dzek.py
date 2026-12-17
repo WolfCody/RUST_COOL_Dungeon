@@ -80,6 +80,7 @@ def bake(path):
 
     selected = {"Right": [], "Left": []}
     removed = 0
+    removed_components = set()
     for tris in components.values():
         votes = collections.Counter()
         for tri in tris:
@@ -96,6 +97,7 @@ def bake(path):
         if all(red_face(t) for t in tris):
             assert len(tris) == 28, "unexpected red arm component"
             removed += len(tris)
+            removed_components.add(find(tris[0].vertices[0]))
             continue
         # Detached fur wisps are invisible at bodycam scale and would push the
         # Mk14 + rune page over the shared 8192-triangle mobile buffer.
@@ -182,6 +184,28 @@ def bake(path):
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "arms.bin").write_bytes(struct.pack("<4s2H", b"DWZ2", *counts)+packed)
     print("black_Wolf_Dzek", counts, "removed", removed, "bytes", len(packed)+8)
+
+    # Full source rest pose for the developer spectator only. Preserve all
+    # body, face, ears, paws, equipment and tail triangles, including the fur
+    # details omitted from the first-person arm budget. Only the four detached
+    # red disks are omitted. Do not import Blender's unrelated helper object.
+    body_packed = bytearray()
+    count = 0
+    for tri in mesh.loop_triangles:
+        if find(tri.vertices[0]) in removed_components:
+            continue
+        xyz = [mesh.vertices[i].co for i in tri.vertices]
+        if (xyz[1]-xyz[0]).cross(xyz[2]-xyz[0]).length < 1e-9:
+            continue
+        for point, loop in zip(xyz, tri.loops):
+            u, v = uv[loop].uv
+            body_packed.extend(struct.pack("<3h2H",
+                                          *(round(x*8192) for x in point),
+                                          round(min(1,max(0,u))*65535),
+                                          round(min(1,max(0,1-v))*65535)))
+        count += 1
+    (OUT / "body.bin").write_bytes(struct.pack("<4sI", b"DWB1", count)+body_packed)
+    print("black_Wolf_Dzek full body", count, "triangles", len(body_packed)+8, "bytes")
 
 
 if __name__ == "__main__":

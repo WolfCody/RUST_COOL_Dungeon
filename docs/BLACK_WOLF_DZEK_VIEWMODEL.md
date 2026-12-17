@@ -19,10 +19,26 @@ The JNI class-selection call occurs once when a campaign FPS session is created.
   decoded WebP pixels (the source files had misleading .png extensions).
 - The first-person asset intentionally excludes the head, body, cape and tail,
   so the player's own body cannot cover the camera.
-- Existing rifle grip and fore-end contact bounds position the new paws. Pistols
+- Rifle, shotgun and pistol grip centerline and contact width fit the right paw; fore-end bounds position the left paw. Berserk uses a dedicated diagonal hilt orientation and wrist blend. Pistols
   park the free support paw below the frame; reloads, drinks and scrolls bring it
   back. Jack the Ripper and Berserk replace the old paw geometry while preserving
   the authored weapon skin palette and action timing.
+
+## DEV spectator (full avatar inspection)
+
+- The packed `body.bin` contains the owner's complete original textured body
+  (7,318 triangles, 219,548 bytes), including head, ears, clothing, legs and tail.
+  The same four red disks are excluded; the arm-only first-person mesh is unchanged.
+- Enable the Wolf DEV console in LAB, enter FPS as Wolf Operator, open DEV
+  and select SPECTATOR while alive and grounded. Drag to orbit 360 degrees;
+  use + / - to zoom; STUDIO toggles model-only isolation. BACK (or Escape/F8)
+  returns to the original bodycam. In tight corridors the camera automatically
+  switches to a studio preview if sufficient wall clearance is impossible.
+- The character stays at its original location and the simulation is paused;
+  inputs cannot fire, consume items, or switch weapons. Normal FPS does not
+  render or upload the full body. The inspector lazily uploads a static VBO.
+- This is a full-body inspection in the source standing/rest pose, not an
+  animated third-person combat rig or free-flying noclip spectator.
 
 ## Motion and camera
 

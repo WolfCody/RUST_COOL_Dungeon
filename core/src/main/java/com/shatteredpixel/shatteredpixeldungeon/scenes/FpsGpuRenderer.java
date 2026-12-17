@@ -677,6 +677,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private Mesh enemyMesh;
     private Mesh itemMesh;
     private Mesh weaponMesh;
+    private Mesh dzekBodyMesh;
+    private final Matrix4 dzekBodyMatrix = new Matrix4();
     private FrameBuffer sceneBuffer;
     private float[] uploadedWorldData;
     private int worldVertexCount;
@@ -870,7 +872,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
         int targetHeight = chooseLowResolutionHeight(screenWidth, screenHeight);
         ensureSceneBuffer(WORLD_WIDTH, targetHeight);
 
-        updateCamera(state, WORLD_WIDTH, targetHeight);
+        float[] inspection = bridge.dzekInspectorFrame();
+        updateCamera(state, inspection, WORLD_WIDTH, targetHeight);
         // Container billboards need the current camera-facing basis.
         updateItemSprites(state, itemSpriteIds);
         updateDynamicEnemies(state);
@@ -889,95 +892,105 @@ public final class FpsGpuRenderer implements AutoCloseable {
             gl.glDisable(GL30.GL_BLEND);
             gl.glClear(GL30.GL_COLOR_BUFFER_BIT | GL30.GL_DEPTH_BUFFER_BIT);
 
-            float flash = clamp(state[RustFpsBridge.MUZZLE_FLASH], 0.0f, 1.0f);
-            // The flash loses its hot core quickly, leaving only a short amber afterglow.
-            flash *= flash;
+            if (inspection != null && inspection[21] > .5f) {
+                drawDzekBody(bridge, gl, inspection);
+            } else {
+                float flash = clamp(state[RustFpsBridge.MUZZLE_FLASH], 0.0f, 1.0f);
+                // The flash loses its hot core quickly, leaving only a short amber afterglow.
+                flash *= flash;
 
-            // The exact GLB muzzle socket is appended after the Rust vertex stream.
-            // Transform it with the same matrix used for the selected firearm and wolf paws.
-            configureWeaponCamera(WORLD_WIDTH, targetHeight, state);
-            copyRustViewmodelMatrix(state);
-            int metadata = weaponFloatCount;
-            flashPosition.set(weaponVertices[metadata],
-                    weaponVertices[metadata + 1], weaponVertices[metadata + 2]).mul(modelMatrix);
-            int lens = RustFpsBridge.FLASHLIGHT_ORIGIN;
-            flashlightPosition.set(state[lens], state[lens + 1], state[lens + 2]);
-            flashlightRange = state[RustFpsBridge.FLASHLIGHT_RANGE];
-            flashlightDirection.set(axisX).nor();
-            float flashlightIntensity = flashlightRange > 0f
-                    ? clamp(state[RustFpsBridge.FLASHLIGHT_ON], 0.0f, 1.0f) : 0f;
+                // The exact GLB muzzle socket is appended after the Rust vertex stream.
+                // Transform it with the same matrix used for the selected firearm and wolf paws.
+                configureWeaponCamera(WORLD_WIDTH, targetHeight, state);
+                copyRustViewmodelMatrix(state);
+                int metadata = weaponFloatCount;
+                flashPosition.set(weaponVertices[metadata],
+                        weaponVertices[metadata + 1], weaponVertices[metadata + 2]).mul(modelMatrix);
+                int lens = RustFpsBridge.FLASHLIGHT_ORIGIN;
+                flashlightPosition.set(state[lens], state[lens + 1], state[lens + 2]);
+                flashlightRange = state[RustFpsBridge.FLASHLIGHT_RANGE];
+                flashlightDirection.set(axisX).nor();
+                float flashlightIntensity = flashlightRange > 0f
+                        ? clamp(state[RustFpsBridge.FLASHLIGHT_ON], 0.0f, 1.0f) : 0f;
 
-            float worldFlash = flash;
-            Vector3 worldLight = flashPosition;
-            if (!inCabin && bridge.sceneFxVisible() && vehicleFrame == null) {
-                prepareSceneFx(bridge);
-                if (sceneFx[4] > 0f && sceneFx[5] == 0f) {
-                    worldLight = pulseCenter.set(sceneFx[0], sceneFx[1], sceneFx[2]);
-                    worldFlash = sceneFx[4] * sceneFx[4];
+                float worldFlash = flash;
+                Vector3 worldLight = flashPosition;
+                if (!inCabin && bridge.sceneFxVisible() && vehicleFrame == null) {
+                    prepareSceneFx(bridge);
+                    if (sceneFx[4] > 0f && sceneFx[5] == 0f) {
+                        worldLight = pulseCenter.set(sceneFx[0], sceneFx[1], sceneFx[2]);
+                        worldFlash = sceneFx[4] * sceneFx[4];
+                    }
                 }
-            }
-            drawWorldMesh(worldMesh, worldVertexCount, worldCamera, worldLight, worldFlash,
-                    flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f, true);
-            drawWorldMesh(dungeonTorchMesh, dungeonTorchVertices, worldCamera, flashPosition, flash,
-                    flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
-            if (surfaceCarMesh != null) {
-                worldShader.bind();
-                setWorldUniforms(worldCamera, flashPosition, flash, flashlightPosition,
-                        flashlightDirection, flashlightIntensity, 0.075f, surfaceCarMatrix);
-                surfaceCarMesh.render(worldShader, GL20.GL_TRIANGLES, 0, surfaceCarVertexCount);
-            }
-            drawWorldMesh(enemyMesh, enemyVertexCount, worldCamera, worldLight, worldFlash,
-                    flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
-            if (!inCabin && bridge.sceneFxVisible() && vehicleFrame == null) {
-                drawThrowable(flashlightIntensity);
-            }
-            drawRatBillboards(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
-            drawEnemySpriteBillboards(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
-            drawItemSprites(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
-            refreshFractureMeshes(fractureData);
-            drawDoorPanels(gl, doorPanelData, flashPosition, flash,
-                    flashlightPosition, flashlightDirection, flashlightIntensity);
-
-            if (fractureDebrisFloats > 0) {
-                int count = fractureDebrisFloats / STRIDE;
-                if (fractureDebrisMesh == null || fractureDebrisMesh.getMaxVertices() < count) {
-                    if (fractureDebrisMesh != null) fractureDebrisMesh.dispose();
-                    fractureDebrisMesh = createDynamicWorldMesh(count);
-                }
-                uploadVertices(fractureDebrisMesh, fractureDebris, fractureDebrisFloats);
-                drawWorldMesh(fractureDebrisMesh, count, worldCamera, flashPosition, flash,
+                drawWorldMesh(worldMesh, worldVertexCount, worldCamera, worldLight, worldFlash,
+                        flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f, true);
+                drawWorldMesh(dungeonTorchMesh, dungeonTorchVertices, worldCamera, flashPosition, flash,
                         flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
-            }
+                if (surfaceCarMesh != null) {
+                    worldShader.bind();
+                    setWorldUniforms(worldCamera, flashPosition, flash, flashlightPosition,
+                            flashlightDirection, flashlightIntensity, 0.075f, surfaceCarMatrix);
+                    surfaceCarMesh.render(worldShader, GL20.GL_TRIANGLES, 0, surfaceCarVertexCount);
+                }
+                drawWorldMesh(enemyMesh, enemyVertexCount, worldCamera, worldLight, worldFlash,
+                        flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
+                if (!inCabin && bridge.sceneFxVisible() && vehicleFrame == null) {
+                    drawThrowable(flashlightIntensity);
+                }
+                drawRatBillboards(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
+                drawEnemySpriteBillboards(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
+                drawItemSprites(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
+                refreshFractureMeshes(fractureData);
+                drawDoorPanels(gl, doorPanelData, flashPosition, flash,
+                        flashlightPosition, flashlightDirection, flashlightIntensity);
 
-            // Translucent volumetric slices are depth-tested against the opaque
-            // world, so masonry blocks the beam instead of letting it shine through.
-            if (flashlightIntensity > 0.01f) {
-                drawFlashlightBeam(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
-            }
-            // Draw the authoritative Rust shot segment before clearing depth for the
-            // foreground weapon. The world depth buffer occludes the additive tracer.
-            if (inCabin) {
-                gl.glClear(GL30.GL_DEPTH_BUFFER_BIT);
-                drawCabin(bridge, targetHeight);
-            } else if (vehicleFrame == null) {
-                drawTracer(gl, state);
-                drawImpactSparks(gl, state);
-                drawCasingsAndPelletImpacts(gl, state);
+                if (fractureDebrisFloats > 0) {
+                    int count = fractureDebrisFloats / STRIDE;
+                    if (fractureDebrisMesh == null || fractureDebrisMesh.getMaxVertices() < count) {
+                        if (fractureDebrisMesh != null) fractureDebrisMesh.dispose();
+                        fractureDebrisMesh = createDynamicWorldMesh(count);
+                    }
+                    uploadVertices(fractureDebrisMesh, fractureDebris, fractureDebrisFloats);
+                    drawWorldMesh(fractureDebrisMesh, count, worldCamera, flashPosition, flash,
+                            flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
+                }
 
-                // Separate foreground depth pass for the on-foot viewmodel.
-                gl.glClear(GL30.GL_DEPTH_BUFFER_BIT);
-                int slot = (int)state[RustFpsBridge.ACTIVE_WEAPON];
-                // During a potion or scroll animation Rust sends the ordinary paw rig,
-                // whose skin matrices are zero; the equipped slot stays unchanged.
-                if ((slot == RustFpsBridge.JACK_THE_RIPPER || slot == RustFpsBridge.BERSERK)
-                        && weaponVertices[metadata + 3 + 15] != 0f) {
-                    drawSkinned(gl, weaponVertexCount, weaponVertices, metadata + 3,
-                            slot == RustFpsBridge.BERSERK ? bladeAtlas : jackAtlas);
-                } else {
-                    drawWeaponMesh(weaponVertexCount, flashPosition, flash,
-                            flashlightPosition, flashlightDirection, flashlightIntensity);
-                    if (flash > 0.015f) {
-                        drawMuzzleFlash(gl, flashPosition, flash);
+                // Translucent volumetric slices are depth-tested against the opaque
+                // world, so masonry blocks the beam instead of letting it shine through.
+                if (flashlightIntensity > 0.01f) {
+                    drawFlashlightBeam(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
+                }
+                // Draw the authoritative Rust shot segment before clearing depth for the
+                // foreground weapon. The world depth buffer occludes the additive tracer.
+                if (inCabin) {
+                    gl.glClear(GL30.GL_DEPTH_BUFFER_BIT);
+                    drawCabin(bridge, targetHeight);
+                } else if (vehicleFrame == null) {
+                    drawTracer(gl, state);
+                    drawImpactSparks(gl, state);
+                    drawCasingsAndPelletImpacts(gl, state);
+
+                    // The detached DEV camera sees the full body in world depth.
+                    // Never draw the first-person weapon over this third-person view.
+                    if (inspection != null) {
+                        drawDzekBody(bridge, gl, inspection);
+                    } else {
+                        // Separate foreground depth pass for the on-foot viewmodel.
+                        gl.glClear(GL30.GL_DEPTH_BUFFER_BIT);
+                        int slot = (int)state[RustFpsBridge.ACTIVE_WEAPON];
+                        // During a potion or scroll animation Rust sends the ordinary paw rig,
+                        // whose skin matrices are zero; the equipped slot stays unchanged.
+                        if ((slot == RustFpsBridge.JACK_THE_RIPPER || slot == RustFpsBridge.BERSERK)
+                                && weaponVertices[metadata + 3 + 15] != 0f) {
+                            drawSkinned(gl, weaponVertexCount, weaponVertices, metadata + 3,
+                                    slot == RustFpsBridge.BERSERK ? bladeAtlas : jackAtlas);
+                        } else {
+                            drawWeaponMesh(weaponVertexCount, flashPosition, flash,
+                                    flashlightPosition, flashlightDirection, flashlightIntensity);
+                            if (flash > 0.015f) {
+                                drawMuzzleFlash(gl, flashPosition, flash);
+                            }
+                        }
                     }
                 }
             }
@@ -1580,6 +1593,34 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
     }
 
+    private void drawDzekBody(RustFpsBridge bridge, GL30 gl, float[] frame) {
+        if (dzekBodyMesh == null) {
+            float[] vertices = bridge.dzekBodyVertices();
+            if (vertices == null || vertices.length == 0 || vertices.length % (STRIDE * 3) != 0
+                    || vertices.length > 8192 * 3 * STRIDE) return;
+            dzekBodyMesh = createWorldMesh(vertices.length / STRIDE);
+            uploadVertices(dzekBodyMesh, vertices, vertices.length);
+        }
+        System.arraycopy(frame, 5, dzekBodyMatrix.val, 0, 16);
+        boolean culling = gl.glIsEnabled(GL30.GL_CULL_FACE);
+        gl.glDisable(GL30.GL_CULL_FACE);
+        try {
+            worldShader.bind();
+            setWorldUniforms(worldCamera, flashPosition, 0f, flashlightPosition,
+                    Vector3.Y, 0f, 0f, dzekBodyMatrix);
+            // Use the same color-preserving paw material with world-camera
+            // projection and depth; no separate body texture or shader.
+            worldShader.setUniformf("u_viewmodelPass", 1f);
+            (black_Wolf_Dzek == null ? itemTexture : black_Wolf_Dzek).bind(5);
+            worldShader.setUniformi("u_black_Wolf_Dzek", 5);
+            worldShader.setUniformi("u_dzekAtlasReady", black_Wolf_Dzek != null ? 1 : 0);
+            dzekBodyMesh.render(worldShader, GL20.GL_TRIANGLES);
+        } finally {
+            worldShader.setUniformf("u_viewmodelPass", 0f);
+            if (culling) gl.glEnable(GL30.GL_CULL_FACE);
+        }
+    }
+
     private void drawSkinned(GL30 gl, int vertexCount, float[] vertices, int paletteOffset, Texture atlas) {
         // Back-face culling is essential for the black inverted hull.
         gl.glEnable(GL30.GL_CULL_FACE);
@@ -1668,9 +1709,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
         worldShader.setUniformi("u_tileAtlas", 0);
     }
 
-    private void updateCamera(float[] state, int width, int height) {
-        float yaw = state[RustFpsBridge.RENDER_CAMERA_YAW];
-        float pitch = clamp(state[RustFpsBridge.RENDER_CAMERA_PITCH], -1.48f, 1.48f);
+    private void updateCamera(float[] state, float[] inspection, int width, int height) {
+        float yaw = inspection == null ? state[RustFpsBridge.RENDER_CAMERA_YAW] : inspection[3];
+        float pitch = clamp(inspection == null ? state[RustFpsBridge.RENDER_CAMERA_PITCH] : inspection[4], -1.48f, 1.48f);
         float sinYaw = (float)Math.sin(yaw);
         float cosYaw = (float)Math.cos(yaw);
         float sinPitch = (float)Math.sin(pitch);
@@ -1685,7 +1726,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 sinPitch).nor();
         right.set(cosYaw, -sinYaw, 0.0f).nor();
         up.set(right).crs(cameraDirection).nor();
-        float roll = state[RustFpsBridge.RENDER_CAMERA_ROLL];
+        float roll = inspection == null ? state[RustFpsBridge.RENDER_CAMERA_ROLL] : 0f;
         up.rotate(cameraDirection, (float)Math.toDegrees(roll)).nor();
 
         worldCamera.viewportWidth = width;
@@ -1698,11 +1739,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
         // Apply Rust's bodycam lateral sway along the actual camera-right
         // basis so the world and the attached AK/paws share the same offset.
         right.set(cameraDirection).crs(up).nor();
-        worldCamera.position.set(
-                state[RustFpsBridge.RENDER_CAMERA_POSITION_X],
-                state[RustFpsBridge.RENDER_CAMERA_POSITION_Y],
-                state[RustFpsBridge.RENDER_CAMERA_POSITION_Z])
-                .mulAdd(right, state[RustFpsBridge.RENDER_CAMERA_OFFSET_X]);
+        if (inspection == null) {
+            worldCamera.position.set(
+                    state[RustFpsBridge.RENDER_CAMERA_POSITION_X],
+                    state[RustFpsBridge.RENDER_CAMERA_POSITION_Y],
+                    state[RustFpsBridge.RENDER_CAMERA_POSITION_Z])
+                    .mulAdd(right, state[RustFpsBridge.RENDER_CAMERA_OFFSET_X]);
+        } else {
+            worldCamera.position.set(inspection[0], inspection[1], inspection[2]);
+        }
         worldCamera.direction.set(cameraDirection);
         worldCamera.up.set(up);
         worldCamera.update();
@@ -3552,6 +3597,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (itemMesh != null) {
             itemMesh.dispose();
         }
+        if (dzekBodyMesh != null) dzekBodyMesh.dispose();
         if (weaponMesh != null) {
             weaponMesh.dispose();
         }

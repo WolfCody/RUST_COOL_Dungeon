@@ -552,6 +552,33 @@ public final class WolfJniTest {
                 }
                 check(vertices == 880 * 3);
             }
+            float[] spectator = new float[22];
+            check(!nativeDzekInspect(standard, 0, 0f, 0f, spectator));
+            check(nativeDzekBody(standard) == null);
+            check(nativeDzekInspect(wolf, 0, 0f, 0f, spectator));
+            float[] first = spectator.clone();
+            float[] body = nativeDzekBody(wolf);
+            check(body != null && body.length == 7318 * 3 * GPU_VERTEX_STRIDE);
+            for (int i = 0; i < body.length; i += GPU_VERTEX_STRIDE) {
+                check(Float.isFinite(body[i]) && body[i+6] >= -2f && body[i+6] <= -1f);
+            }
+            check(nativeDzekInspect(wolf, 1, .25f, .12f, spectator));
+            check(!Arrays.equals(first, spectator));
+            check(Arrays.equals(Arrays.copyOfRange(first, 5, 21), Arrays.copyOfRange(spectator, 5, 21)));
+            check(nativeDzekInspect(wolf, 3, 0f, 0f, spectator));
+            check(spectator[21] == 1f);
+            check(!nativeDzekInspect(wolf, 1, Float.NaN, 0f, spectator));
+            // A stray step with movement/fire/switch input cannot mutate gameplay.
+            float[] before = state.clone();
+            check(nativeStepV2(wolf, .08f, 1f, 1f, .5f, .4f, 0f,
+                    true, true, true, true, true, 1, 5, 1f,
+                    modifiers, state, avatar, profile) >= 0);
+            check(state[PLAYER_X] == before[PLAYER_X] && state[PLAYER_Y] == before[PLAYER_Y]);
+            check(state[PLAYER_YAW] == before[PLAYER_YAW] && state[ACTIVE_WEAPON] == before[ACTIVE_WEAPON]);
+            check(nativeDzekInspect(wolf, -1, 0f, 0f, spectator));
+            check(nativeDzekBody(wolf) == null);
+            check(!nativeDzekInspect(wolf, 1, 0f, 0f, spectator));
+            System.out.println("Full Dzek avatar and isolated paused spectator JNI OK");
             // Explicit opt-out invalidates the cache, even with the same weapon.
             check(nativeSetBlackWolfDzek(wolf, false));
             check(nativeStepV2(wolf, 0f, 0f, 0f, 0f, 0f, 0f,

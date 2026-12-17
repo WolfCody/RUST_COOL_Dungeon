@@ -346,6 +346,29 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     public boolean usesBlackWolfDzek() { return blackWolfDzek; }
+    // Separate cold-path packet: camera XYZ/yaw/pitch, 16-float body matrix,
+    // model-only flag. Normal gameplay frame ABI remains unchanged.
+    private final float[] dzekInspectorFrame = new float[22];
+    private boolean dzekInspecting;
+
+    public boolean dzekInspect(int action, float dx, float dy) {
+        if (handle == 0L || !blackWolfDzek) return false;
+        boolean ok = nativeDzekInspect(handle, action, dx, dy, dzekInspectorFrame);
+        if (ok) dzekInspecting = action >= 0;
+        return ok;
+    }
+
+    public float[] dzekInspectorFrame() {
+        return dzekInspecting ? dzekInspectorFrame : null;
+    }
+
+    public float[] dzekBodyVertices() {
+        return dzekInspecting && handle != 0L ? nativeDzekBody(handle) : null;
+    }
+
+    private static native boolean nativeDzekInspect(long handle, int action, float dx, float dy, float[] frame);
+    private static native float[] nativeDzekBody(long handle);
+
 
     public int[] campaignLoadout() {
         return handle != 0L ? nativeCampaignLoadout(handle) : null;

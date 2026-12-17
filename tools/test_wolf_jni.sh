@@ -11,6 +11,9 @@ utils=core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/utils
     echo 'package com.shatteredpixel.shatteredpixeldungeon.utils;'
     echo 'final class RustFpsBridge {'
     sed -n '/public static final int ENEMY_COUNT =/,/public static final int STATE_FLOATS =/p
+            /public static final int PLAYER_X =/p
+            /public static final int PLAYER_Y =/p
+            /public static final int PLAYER_YAW =/p
             /public static final int MAGAZINE =/p
             /public static final int RESERVE_AMMO =/p
             /public static final int RELOADING =/p
@@ -39,6 +42,8 @@ utils=core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/utils
             /private static native int\[\] nativeCampaignLoadout(/p
             /private static native boolean nativeRestoreCampaignLoadout(/p
             /private static native boolean nativeSetBlackWolfDzek(/p
+            /private static native boolean nativeDzekInspect(/p
+            /private static native float\[\] nativeDzekBody(/p
             /private static native boolean nativeResetClock(/p
             /private static native void nativeDestroy(/p' "$utils/RustFpsBridge.java" |
         sed 's/private static native/static native/'
