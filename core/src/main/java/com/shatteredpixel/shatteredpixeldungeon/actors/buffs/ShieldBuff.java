@@ -113,7 +113,7 @@ public abstract class ShieldBuff extends Buff {
 	}
 
 	// Apply the state calculated by Rust while preserving Java-owned detach/UI effects.
-	private void applyRustShielding( int newShielding ){
+	protected final void applyRustShielding( int newShielding ){
 		shielding = newShielding;
 		if (shielding <= 0 && detachesAtZero){
 			detach();

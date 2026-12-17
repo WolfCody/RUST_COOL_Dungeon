@@ -119,6 +119,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.PrismaticImage;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfPrismaticImage;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.ArcaneArmor;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Barrier;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.AK102;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
@@ -954,6 +955,7 @@ public final class RustFpsScene extends PixelScene {
             take2DMagicalSight();
             take2DBarkskin();
             take2DArcaneArmor();
+            importCampaignBarrier();
             wandRechargeActive = live && activeLevelSnapshot != null;
             artifactRechargeActive = live && activeLevelSnapshot != null;
             if (artifactRechargeActive && activeLevelSnapshot.isCurrentFloor()) take2DArtifactRecharge();
@@ -1844,13 +1846,13 @@ public final class RustFpsScene extends PixelScene {
         if (bridge.restoreRealtimeStatus(words)) Buff.prolong(Dungeon.hero, PotionOfCleansing.Cleanse.class, remaining);
     }
 
-    private boolean canTransferArcaneArmor() {
+    private boolean canTransferCampaignDefense() {
         return live && bridge != null && activeLevelSnapshot != null
                 && activeLevelSnapshot.isCurrentFloor() && Dungeon.hero != null && Dungeon.hero.isAlive();
     }
 
     private void take2DArcaneArmor() {
-        if (!canTransferArcaneArmor()) return;
+        if (!canTransferCampaignDefense()) return;
         ArcaneArmor existing = Dungeon.hero.buff(ArcaneArmor.class);
         if (existing == null) return;
         long[] words = bridge.realtimeStatus();
@@ -1865,7 +1867,7 @@ public final class RustFpsScene extends PixelScene {
     // The ordinary actor scheduler is paused, and native damage never calls Char.damage
     // on the hero, so an incoming attack is not reduced twice.
     private void mirrorArcaneArmorToCampaign() {
-        if (!canTransferArcaneArmor()) return;
+        if (!canTransferCampaignDefense()) return;
         ArcaneArmor existing = Dungeon.hero.buff(ArcaneArmor.class);
         float[] state = bridge.state();
         int level = (int) state[RustFpsBridge.ARCANE_ARMOR_LEVEL];
@@ -1878,12 +1880,52 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private void returnArcaneArmorTo2D() {
-        if (!canTransferArcaneArmor()) return;
+        if (!canTransferCampaignDefense()) return;
         mirrorArcaneArmorToCampaign();
         long[] words = bridge.realtimeStatus();
         if (words == null || words[RustFpsBridge.ARCANE_ARMOR_SAVE_WORD] == 0) return;
         words[RustFpsBridge.ARCANE_ARMOR_SAVE_WORD] = 0;
         bridge.restoreRealtimeStatus(words);
+    }
+
+    // A paused Java mirror lets original traps and landing damage use the same
+    // pool. Only an actual Java change crosses JNI; ordinary decay stays native.
+    private void importCampaignBarrier() {
+        if (!canTransferCampaignDefense()) return;
+        Barrier old = Dungeon.hero.buff(Barrier.class);
+        int points = old == null ? 0 : old.shielding();
+        float loss = old == null ? 0f : old.fpsPartialLoss();
+        float[] state = bridge.state();
+        if (points != (int)state[RustFpsBridge.BARRIER_POINTS]
+                || loss != state[RustFpsBridge.BARRIER_PARTIAL_LOSS]) {
+            bridge.reconcileBarrier(points, loss);
+        }
+    }
+
+    private void mirrorBarrierToCampaign() {
+        if (!canTransferCampaignDefense()) return;
+        float[] state = bridge.state();
+        int points = (int)state[RustFpsBridge.BARRIER_POINTS];
+        Barrier old = Dungeon.hero.buff(Barrier.class);
+        if (points > 0) {
+            if (old == null) old = Buff.affect(Dungeon.hero, Barrier.class);
+            old.syncFromFps(points, state[RustFpsBridge.BARRIER_PARTIAL_LOSS]);
+        } else if (old != null) {
+            old.detach();
+        }
+    }
+
+    private void returnBarrierTo2D() {
+        if (!canTransferCampaignDefense()) return;
+        importCampaignBarrier();
+        mirrorBarrierToCampaign();
+        Barrier current = Dungeon.hero.buff(Barrier.class);
+        if (current == null) return;
+        long[] words = bridge.realtimeStatus();
+        if (words == null) return;
+        int at = RustFpsBridge.BARRIER_SAVE_WORD;
+        current.resumeCampaignDecay(1f - Float.intBitsToFloat((int)(words[at + 1] >>> 32)));
+        bridge.reconcileBarrier(0, 0f);
     }
 
     public static boolean campaignHeroHasMagicalSight(Char target) {
@@ -2021,9 +2063,16 @@ public final class RustFpsScene extends PixelScene {
                     return;
                 }
                 if (valid && exoticCode == FpsExoticPotionCatalog.ARCANE_ARMOR) {
-                    valid = ownsReservedConsumable() && canTransferArcaneArmor()
+                    valid = ownsReservedConsumable() && canTransferCampaignDefense()
                             && bridge.confirmArcaneArmor(tacticalScrollToken, Dungeon.hero.lvl);
                     if (valid) mirrorArcaneArmorToCampaign();
+                }
+                if (valid && exoticCode == FpsExoticPotionCatalog.SHIELDING) {
+                    valid = ownsReservedConsumable() && canTransferCampaignDefense()
+                            && bridge.confirmShielding(tacticalScrollToken,
+                            Dungeon.isChallenged(com.shatteredpixel.shatteredpixeldungeon.Challenges.NO_HEALING),
+                            Dungeon.hero.lvl);
+                    if (valid) mirrorBarrierToCampaign();
                 }
                 if (valid && exoticCode == FpsExoticPotionCatalog.FEATHER_FALL) {
                     valid = Dungeon.hero != null && Dungeon.hero.isAlive() && ownsReservedConsumable();
@@ -2318,6 +2367,7 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
         campaignStateSynced = true;
+        importCampaignBarrier();
         captureRealtimeStatus(Dungeon.hero);
         syncFractureToCampaign();
         syncRustActorsToCampaign(bridge.state());
@@ -3986,6 +4036,7 @@ public final class RustFpsScene extends PixelScene {
             returnMagicalSightTo2D();
             returnBarkskinTo2D();
             returnArcaneArmorTo2D();
+            returnBarrierTo2D();
             captureRealtimeStatus(Dungeon.hero);
             RustGameModeBridge.leaveFpsMode();
             ShatteredPixelDungeon.switchNoFade(FpsRecoveryScene.class);
@@ -4189,6 +4240,7 @@ public final class RustFpsScene extends PixelScene {
             bridge.setTavernRollScale(SPDSettings.screenShake() / 4f);
             FpsHudLayout.Controls previousLayout = controls();
             validateTacticalScroll();
+            importCampaignBarrier();
             bridge.step(inCabin ? 0f : Game.elapsed, forward, right,
                     lookDeltaX, lookDeltaY, leanAxis, sprint, fire, reload,
                     flashlightToggle, weaponSwitch, jump, canFallThroughCampaignChasm(), parry, lift, shelf,
@@ -4199,6 +4251,7 @@ public final class RustFpsScene extends PixelScene {
             finishTacticalScroll();
             revealMagicalSightTerrain();
             mirrorArcaneArmorToCampaign();
+            mirrorBarrierToCampaign();
             pumpWandRecharge();
             pumpArtifactRecharge();
             if (pendingPassageDepth != -1 && handoffPendingPassage()) return;
@@ -5956,6 +6009,10 @@ public final class RustFpsScene extends PixelScene {
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_HEX_SECONDS], "HEX");
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_DEGRADE_SECONDS], "DEGR");
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_CRIPPLE_SECONDS], "CRIP");
+            if (state[RustFpsBridge.BARRIER_POINTS] > 0f) {
+                if (activeDebuffs.length() > 0) activeDebuffs.append(" / ");
+                activeDebuffs.append("SHIELD ").append((int)state[RustFpsBridge.BARRIER_POINTS]);
+            }
             if (!redMoon && Dungeon.hero != null && Dungeon.hero.tavernStrength() > 0) {
                 if (activeDebuffs.length() > 0) activeDebuffs.append(" / ");
                 activeDebuffs.append(Dungeon.hero.tavernStrength() == 1 ? "ALE " : "WOLF ")

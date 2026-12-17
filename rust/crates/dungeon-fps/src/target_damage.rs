@@ -57,6 +57,7 @@ pub struct FpsTargetState {
     target_id: u64,
     vitals: CharacterVitals,
     shields: Vec<ShieldBuff>,
+    barrier: ShieldBuff,
     invulnerable: bool,
     status_effects: StatusEffects,
 }
@@ -67,6 +68,7 @@ impl FpsTargetState {
             target_id,
             vitals,
             shields: Vec::new(),
+            barrier: ShieldBuff::default(),
             invulnerable: false,
             status_effects: StatusEffects::default(),
         }
@@ -120,6 +122,14 @@ impl FpsTargetState {
         self.shields.push(shield);
     }
 
+    pub(crate) fn barrier(&self) -> i32 {
+        self.barrier.shielding()
+    }
+
+    pub(crate) fn set_barrier(&mut self, points: i32) {
+        self.barrier = ShieldBuff::new(points, 0, false);
+    }
+
     pub const fn is_invulnerable(&self) -> bool {
         self.invulnerable
     }
@@ -164,14 +174,32 @@ impl FpsTargetState {
             });
         }
 
-        Ok(apply_character_damage(
+        // Normal player hits take the allocation-free single-shield path.
+        // If more shields exist, retain the core's priority and tie ordering.
+        let has_barrier = self.barrier() > 0;
+        let mixed = has_barrier && !self.shields.is_empty();
+        let shields = if mixed {
+            self.shields.push(self.barrier);
+            self.shields.as_mut_slice()
+        } else if has_barrier {
+            core::slice::from_mut(&mut self.barrier)
+        } else {
+            self.shields.as_mut_slice()
+        };
+        let result = apply_character_damage(
             &mut self.vitals,
-            &mut self.shields,
+            shields,
             i32::from(damage),
             self.invulnerable,
             false,
             modifiers,
-        ))
+        );
+        if mixed {
+            if let Some(barrier) = self.shields.pop() {
+                self.barrier = barrier;
+            }
+        }
+        Ok(result)
     }
 }
 

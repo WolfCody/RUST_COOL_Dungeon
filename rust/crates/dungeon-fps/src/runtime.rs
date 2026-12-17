@@ -594,6 +594,8 @@ pub struct FpsRuntime {
     barkskin: crate::barkskin::Barkskin,
     barkskin_roll_state: u64,
     arcane_armor: crate::arcane_armor::ArcaneArmor,
+    barrier_tick: f32,
+    barrier_loss: f32,
     potion_timers: [f64; PotionTimer::COUNT],
     wand_recharge: ChargePulseClock,
     artifact_recharge: ChargePulseClock,
@@ -651,6 +653,8 @@ impl FpsRuntime {
             barkskin: self.barkskin,
             barkskin_roll_state: self.barkskin_roll_state,
             arcane_armor: self.arcane_armor,
+            barrier_tick: self.barrier_tick,
+            barrier_loss: self.barrier_loss,
             potion_timers: self.potion_timers,
             wand_recharge: self.wand_recharge,
             artifact_recharge: self.artifact_recharge,
@@ -721,6 +725,8 @@ impl FpsRuntime {
             barkskin_roll_state: (u64::from(player.position().x.to_bits()) << 32)
                 | u64::from(player.position().y.to_bits()),
             arcane_armor: crate::arcane_armor::ArcaneArmor::default(),
+            barrier_tick: 0.0,
+            barrier_loss: 0.0,
             potion_timers: [0.0; PotionTimer::COUNT],
             wand_recharge: ChargePulseClock::default(),
             artifact_recharge: ChargePulseClock::default(),
@@ -812,6 +818,75 @@ impl FpsRuntime {
         }
         self.arcane_armor.refresh(level);
         self.acknowledge_scroll_receipt(token)
+    }
+
+    pub fn barrier(&self) -> i32 {
+        self.player_health.barrier()
+    }
+
+    pub fn barrier_loss(&self) -> f32 {
+        if self.barrier() > 0 {
+            self.barrier_loss
+        } else {
+            0.0
+        }
+    }
+
+    pub fn reconcile_barrier(&mut self, points: i32, partial_loss: f32) -> bool {
+        if points < 0 || !(0.0..1.0).contains(&partial_loss) {
+            return false;
+        }
+        if self.barrier() == 0 || points == 0 {
+            self.barrier_tick = 0.0;
+        }
+        self.player_health.set_barrier(points);
+        self.barrier_loss = if points > 0 { partial_loss } else { 0.0 };
+        true
+    }
+
+    pub fn confirm_shielding(&mut self, token: u64, no_healing: bool, level: u16) -> bool {
+        if !(1..=30).contains(&level)
+            || !self.player_health.vitals().is_alive()
+            || !self
+                .exotic_drink_receipt()
+                .is_some_and(|r| r.token == token && r.kind == ExoticDrinkKind::Shielding)
+        {
+            return false;
+        }
+        if no_healing {
+            if self.cleansing_remaining <= 0.0 {
+                let player_id = self.player_id();
+                if apply_pharmacophobia(self.player_health.status_effects_mut(), player_id, level)
+                    .is_err()
+                {
+                    return false;
+                }
+            }
+        } else {
+            let points = (0.6 * self.player_health.vitals().max_hp() as f32 + 10.0) as i32;
+            if points >= self.barrier() {
+                self.reconcile_barrier(points, 0.0);
+            }
+        }
+        self.acknowledge_scroll_receipt(token)
+    }
+
+    fn advance_barrier(&mut self, delta: f32) {
+        if self.barrier() <= 0 {
+            self.reconcile_barrier(0, 0.0);
+            return;
+        }
+        self.barrier_tick += delta;
+        while self.barrier_tick >= 1.0 {
+            self.barrier_tick -= 1.0;
+            self.barrier_loss += (self.barrier() as f32 / 20.0).min(1.0);
+            if self.barrier_loss >= 1.0 {
+                self.reconcile_barrier(self.barrier() - 1, 0.0);
+                if self.barrier() == 0 {
+                    break;
+                }
+            }
+        }
     }
 
     // The original campaign tracker stays authoritative across levels and modes.
@@ -1000,6 +1075,7 @@ impl FpsRuntime {
             self.magical_sight_remaining = 0.0;
             self.barkskin = crate::barkskin::Barkskin::default();
             self.arcane_armor = Default::default();
+            self.reconcile_barrier(0, 0.0);
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
             self.aquatic_budget = 0;
@@ -1371,7 +1447,8 @@ impl FpsRuntime {
                         | ExoticDrinkKind::FeatherFall
                         | ExoticDrinkKind::Might
                         | ExoticDrinkKind::ArcaneArmor
-                        | ExoticDrinkKind::DivineInspiration => {}
+                        | ExoticDrinkKind::DivineInspiration
+                        | ExoticDrinkKind::Shielding => {}
                         ExoticDrinkKind::Cleansing => self.cleanse_player(),
                         ExoticDrinkKind::EarthenArmor => self.barkskin.drink(pending.hero_level),
                         ExoticDrinkKind::MagicalSight => {
@@ -2199,7 +2276,8 @@ impl FpsRuntime {
     const CLEANSING_EFFECT_SNAPSHOT_WORDS: usize = Self::PRISM_EFFECT_SNAPSHOT_WORDS + 1;
     const MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS: usize = Self::CLEANSING_EFFECT_SNAPSHOT_WORDS + 1;
     const BARKSKIN_EFFECT_SNAPSHOT_WORDS: usize = Self::MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS + 1;
-    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::BARKSKIN_EFFECT_SNAPSHOT_WORDS + 1;
+    const ARCANE_EFFECT_SNAPSHOT_WORDS: usize = Self::BARKSKIN_EFFECT_SNAPSHOT_WORDS + 1;
+    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::ARCANE_EFFECT_SNAPSHOT_WORDS + 2;
 
     pub fn player_effect_snapshot(&self) -> [u64; Self::PLAYER_EFFECT_SNAPSHOT_WORDS] {
         let mut words = [0; Self::PLAYER_EFFECT_SNAPSHOT_WORDS];
@@ -2222,6 +2300,12 @@ impl FpsRuntime {
         words[Self::CLEANSING_EFFECT_SNAPSHOT_WORDS] = self.magical_sight_remaining.to_bits();
         words[Self::MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS] = self.barkskin.snapshot();
         words[Self::BARKSKIN_EFFECT_SNAPSHOT_WORDS] = self.arcane_armor.snapshot();
+        if self.barrier() > 0 {
+            words[Self::ARCANE_EFFECT_SNAPSHOT_WORDS] = self.barrier() as u64;
+            words[Self::ARCANE_EFFECT_SNAPSHOT_WORDS + 1] =
+                (u64::from(self.barrier_tick.to_bits()) << 32)
+                    | u64::from(self.barrier_loss.to_bits());
+        }
         words
     }
 
@@ -2239,6 +2323,7 @@ impl FpsRuntime {
             || len == Self::CLEANSING_EFFECT_SNAPSHOT_WORDS
             || len == Self::MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS
             || len == Self::BARKSKIN_EFFECT_SNAPSHOT_WORDS
+            || len == Self::ARCANE_EFFECT_SNAPSHOT_WORDS
             || len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS
     }
 
@@ -2339,11 +2424,27 @@ impl FpsRuntime {
         } else {
             crate::barkskin::Barkskin::default()
         };
-        let arcane_armor = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+        let arcane_armor = if len >= Self::ARCANE_EFFECT_SNAPSHOT_WORDS {
             crate::arcane_armor::ArcaneArmor::restore(words[Self::BARKSKIN_EFFECT_SNAPSHOT_WORDS])
                 .ok_or(StatusError::InvalidSnapshot)?
         } else {
             Default::default()
+        };
+        let (barrier, barrier_tick, barrier_loss) = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+            let amount = i32::try_from(words[Self::ARCANE_EFFECT_SNAPSHOT_WORDS])
+                .map_err(|_| StatusError::InvalidSnapshot)?;
+            let phases = words[Self::ARCANE_EFFECT_SNAPSHOT_WORDS + 1];
+            let tick = f32::from_bits((phases >> 32) as u32);
+            let loss = f32::from_bits(phases as u32);
+            if !(0.0..1.0).contains(&tick)
+                || !(0.0..1.0).contains(&loss)
+                || (amount == 0 && phases != 0)
+            {
+                return Err(StatusError::InvalidSnapshot);
+            }
+            (amount, tick, loss)
+        } else {
+            (0, 0.0, 0.0)
         };
         let status = words[..status_len]
             .try_into()
@@ -2366,6 +2467,9 @@ impl FpsRuntime {
             self.magical_sight_remaining = magical_sight;
             self.barkskin = barkskin;
             self.arcane_armor = arcane_armor;
+            self.player_health.set_barrier(barrier);
+            self.barrier_tick = barrier_tick;
+            self.barrier_loss = barrier_loss;
         }
         Ok(())
     }
@@ -2651,6 +2755,7 @@ impl FpsRuntime {
             (self.magical_sight_remaining - f64::from(input.delta_seconds)).max(0.0);
         self.barkskin.advance(input.delta_seconds);
         self.arcane_armor.advance(input.delta_seconds);
+        self.advance_barrier(input.delta_seconds);
         self.wand_recharge.advance(input.delta_seconds);
         self.artifact_recharge.advance(input.delta_seconds);
         self.scanner_remaining = (self.scanner_remaining - f64::from(input.delta_seconds)).max(0.0);
@@ -2684,6 +2789,7 @@ impl FpsRuntime {
             self.magical_sight_remaining = 0.0;
             self.barkskin = crate::barkskin::Barkskin::default();
             self.arcane_armor = Default::default();
+            self.reconcile_barrier(0, 0.0);
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
             self.aquatic_budget = 0;
@@ -3468,6 +3574,7 @@ impl FpsRuntime {
             self.magical_sight_remaining = 0.0;
             self.barkskin = crate::barkskin::Barkskin::default();
             self.arcane_armor = Default::default();
+            self.reconcile_barrier(0, 0.0);
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
             self.aquatic_budget = 0;
@@ -6157,6 +6264,62 @@ mod tests {
         assert!(frame.weapon.shot.is_some());
         assert_eq!(game.enemies()[0].brain.mode(), EnemyMode::Investigating);
         assert!(frame.damage.is_empty());
+    }
+
+    #[test]
+    fn shielding_is_single_use_absorbs_hits_and_round_trips_decay() {
+        let mut game = runtime(Vec2::new(10.0, 13.0));
+        let collision_tiles = open_collision();
+        let collision = GridCollision::new(20, 20, &collision_tiles).unwrap();
+        let token = game
+            .start_exotic_drink(ExoticDrinkKind::Shielding, 2, 2)
+            .unwrap();
+        assert!(!game.confirm_shielding(token, false, 1));
+        let senses: Vec<_> = game
+            .enemies()
+            .iter()
+            .map(|enemy| FpsEnemySense {
+                enemy_id: enemy.id(),
+                player_visible: false,
+                magic_bolt_path_clear: false,
+                noise: None,
+            })
+            .collect();
+        for _ in 0..64 {
+            game.step(input(STEP, false, &senses, None), collision)
+                .unwrap();
+        }
+        assert!(game.confirm_shielding(token, false, 1));
+        assert!(!game.confirm_shielding(token, false, 1));
+        let base = (0.6 * game.player_health.vitals().max_hp() as f32 + 10.0) as i32;
+        assert_eq!(game.barrier(), base);
+        let result = game
+            .player_health
+            .apply_damage_event(
+                FpsDamageEvent {
+                    source_id: 7,
+                    target_id: 1,
+                    damage: 8,
+                    kind: FpsDamageKind::EnemyProjectile,
+                },
+                DamageModifiers::neutral(),
+            )
+            .unwrap();
+        assert_eq!(result.damage_absorbed, 8);
+        assert_eq!(result.hp_before, result.hp_after);
+        game.advance_barrier(0.75);
+        let saved = game.player_effect_snapshot();
+        let mut restored = runtime(Vec2::new(10.0, 13.0));
+        restored.restore_player_effect_snapshot(&saved).unwrap();
+        restored.advance_barrier(0.25);
+        assert_eq!(restored.barrier(), base - 9);
+        assert!(restored
+            .restore_player_effect_snapshot(&saved[..FpsRuntime::ARCANE_EFFECT_SNAPSHOT_WORDS])
+            .is_ok());
+        assert_eq!(restored.barrier(), 0);
+        let mut bad = saved;
+        bad[FpsRuntime::ARCANE_EFFECT_SNAPSHOT_WORDS + 1] = u64::from(f32::NAN.to_bits());
+        assert!(restored.restore_player_effect_snapshot(&bad).is_err());
     }
 
     #[test]
