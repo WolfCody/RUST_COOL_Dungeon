@@ -130,13 +130,54 @@ pub fn fps_only_layout(view: [f32; 6], briefing: bool) -> Option<[f32; PACKET]> 
     Some(out)
 }
 
+/// The production terminal shares the static welcome raster and keeps slot 0
+/// as its only campaign entrance. Slots 4/5/7 are utility actions, never play.
+pub fn terminal_layout(view: [f32; 6], briefing: bool) -> Option<[f32; PACKET]> {
+    let mut out = welcome_layout(view, false)?;
+    let [w, h, l, t, r, b] = view;
+    let l = l.min(w * 0.2);
+    let t = t.min(h * 0.2);
+    let sw = w - l - r.min(w * 0.2);
+    let sh = h - t - b.min(h * 0.2);
+    let mut boxes = [[0.0; 4]; 16];
+    boxes[12] = [0.065, 0.065, 0.87, 0.125];
+    boxes[13] = [0.065, 0.202, 0.87, 0.063];
+    boxes[15] = [0.065, 0.945, 0.87, 0.04];
+    if sw >= sh {
+        boxes[0] = [0.065, 0.718, 0.39, 0.175];
+        if briefing {
+            boxes[14] = [0.065, 0.30, 0.87, 0.38];
+            boxes[7] = [0.48, 0.748, 0.12, 0.135];
+            boxes[4] = [0.615, 0.748, 0.16, 0.135];
+            boxes[5] = [0.79, 0.748, 0.145, 0.135];
+        } else {
+            boxes[14] = [0.065, 0.31, 0.39, 0.30];
+            boxes[7] = [0.705, 0.445, 0.23, 0.135];
+            boxes[4] = [0.705, 0.602, 0.23, 0.135];
+            boxes[5] = [0.705, 0.759, 0.23, 0.135];
+        }
+    } else {
+        boxes[14] = [0.065, 0.29, 0.87, 0.305];
+        boxes[0] = [0.065, 0.625, 0.54, 0.135];
+        boxes[7] = [0.625, 0.625, 0.31, 0.135];
+        boxes[4] = [0.065, 0.785, 0.425, 0.112];
+        boxes[5] = [0.51, 0.785, 0.425, 0.112];
+    }
+    out[..64].fill(0.0);
+    for (dst, [x, y, rw, rh]) in out[..64].chunks_exact_mut(4).zip(boxes) {
+        if rw > 0.0 && rh > 0.0 {
+            dst.copy_from_slice(&[(l + x * sw) / w, (t + y * sh) / h, rw * sw / w, rh * sh / h]);
+        }
+    }
+    Some(out)
+}
+
 fn inside(rect: &[f32], x: f32, y: f32) -> bool {
     x >= rect[0] && x < rect[0] + rect[2] && y >= rect[1] && y < rect[1] + rect[3]
 }
 
 pub fn hit(packet: &[f32; PACKET], x: f32, y: f32, hidden: bool) -> i32 {
-    let count = if packet[64] < 0.0 { 3 } else { ACTIONS };
-    for (i, rect) in packet.chunks_exact(4).take(count).enumerate() {
+    for (i, rect) in packet.chunks_exact(4).take(ACTIONS).enumerate() {
         if (!hidden || i == VIEW) && inside(rect, x, y) {
             return i as i32;
         }
@@ -462,6 +503,48 @@ mod tests {
                 }
                 assert_eq!(hit(&p, p[56] + p[58] / 2.0, p[57] + p[59] / 2.0, false), -1);
                 assert!(p[count * 4..48].iter().all(|v| *v == 0.0));
+            }
+        }
+    }
+
+    #[test]
+    fn terminal_has_one_left_hand_entry_and_three_disjoint_utilities() {
+        for view in [
+            [400., 180., 25., 4., 13., 3.],
+            [180., 400., 8., 28., 7., 20.],
+            [256., 192., 0., 0., 0., 0.],
+            [100., 100., 20., 20., 20., 20.],
+        ] {
+            for briefing in [false, true] {
+                let p = terminal_layout(view, briefing).unwrap();
+                assert!(valid_packet(&p));
+                assert!(p[64] < 0.);
+                assert!(p[0] + p[2] * 0.5 < 0.5);
+                let visible = [0, 4, 5, 7, 12, 13, 14, 15];
+                for i in 0..16 {
+                    let a = &p[i * 4..i * 4 + 4];
+                    if !visible.contains(&i) {
+                        assert_eq!(a, [0.; 4]);
+                        continue;
+                    }
+                    assert!(a[0] >= view[2] / view[0] && a[1] >= view[3] / view[1]);
+                    assert!(a[0] + a[2] <= 1. - view[4] / view[0]);
+                    assert!(a[1] + a[3] <= 1. - view[5] / view[1]);
+                    let x = a[0] + a[2] / 2.;
+                    let y = a[1] + a[3] / 2.;
+                    assert_eq!(
+                        hit(&p, x, y, false),
+                        if i < ACTIONS { i as i32 } else { -1 }
+                    );
+                    for b in p.chunks_exact(4).skip(i + 1).filter(|b| b[2] != 0.) {
+                        assert!(
+                            a[0] + a[2] <= b[0]
+                                || b[0] + b[2] <= a[0]
+                                || a[1] + a[3] <= b[1]
+                                || b[1] + b[3] <= a[1]
+                        );
+                    }
+                }
             }
         }
     }

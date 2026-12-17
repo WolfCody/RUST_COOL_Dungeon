@@ -47,6 +47,14 @@ public final class WolfDevSettingsTest {
     public static void main(String[] args) throws Exception {
         Map<String, Boolean> stored = new HashMap<>();
         GameSettings.set(preferences(stored));
+        check(SPDSettings.wolfLive() && SPDSettings.wolfProfiler() && !SPDSettings.wolfDevConsole(),
+                "fresh LAB defaults must enable live gameplay and profiling, not DEV");
+        SPDSettings.wolfLive(false);
+        SPDSettings.wolfProfiler(false);
+        GameSettings.set(preferences(stored));
+        check(!SPDSettings.wolfLive() && !SPDSettings.wolfProfiler(),
+                "new defaults overrode a player's saved opt-outs");
+        SPDSettings.wolfLive(true);
         Method gate = RustFpsScene.class.getDeclaredMethod("devAvailable");
         gate.setAccessible(true);
         RustFpsScene scene = new RustFpsScene();

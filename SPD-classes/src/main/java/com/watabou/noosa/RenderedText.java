@@ -110,15 +110,21 @@ public class RenderedText extends Image {
 			visible = true;
 		}
 		
-		font = Game.platform.getFont(size, text, true, true);
-
-		if (renderOverlapping) {
-			overlayFont = Game.platform.getFont(size, text, true, false);
+		GlyphLayout glyphs = null;
+		try {
+			font = Game.platform.getFont(size, text, true, true);
+			if (renderOverlapping) {
+				overlayFont = Game.platform.getFont(size, text, true, false);
+			}
+			if (font != null) {
+				glyphs = new GlyphLayout(font, text);
+			}
+		} finally {
+			// FreeType's incremental atlas can bind a LibGDX texture while
+			// measuring a new string, outside Noosa's texture binding cache.
+			com.watabou.glwrap.Texture.clear();
 		}
-		
-		if (font != null){
-			GlyphLayout glyphs = new GlyphLayout( font, text);
-			
+		if (glyphs != null) {
 			for (char c : text.toCharArray()) {
 				BitmapFont.Glyph g = font.getData().getGlyph(c);
 				if (g == null || (g.id != c)){
