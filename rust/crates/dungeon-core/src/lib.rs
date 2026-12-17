@@ -12,6 +12,7 @@ pub mod bool_array;
 pub mod buffs;
 pub mod burning;
 pub mod cave_decoration;
+pub mod caves_arena;
 pub mod character_damage;
 pub mod combat_math;
 pub mod cone_aoe;
