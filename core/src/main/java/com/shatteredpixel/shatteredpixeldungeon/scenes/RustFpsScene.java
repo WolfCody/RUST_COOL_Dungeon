@@ -130,6 +130,9 @@ import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfEnc
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndTitledMessage;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
+import com.shatteredpixel.shatteredpixeldungeon.actors.blobs.CorrosiveGas;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Corrosion;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfCorrosiveGas;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Dread;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Terror;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfDread;
@@ -2555,6 +2558,12 @@ public final class RustFpsScene extends PixelScene {
                     valid = ownsReservedConsumable() && setIcyTouchPolicy(tacticalScrollToken);
                     if (valid) mirrorIcyTouchToCampaign();
                 }
+                if (valid && exoticCode == FpsExoticPotionCatalog.CORROSIVE_GAS) {
+                    valid = ownsReservedConsumable() && activeLevelSnapshot != null
+                            && activeLevelSnapshot.isCurrentFloor() && Dungeon.hero != null && Dungeon.hero.isAlive()
+                            && bridge.confirmCorrosiveDrink(tacticalScrollToken, Dungeon.scalingDepth(), corrosiveImmunity());
+                    if (valid) com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.GAS);
+                }
                 if (valid && exoticCode == FpsExoticPotionCatalog.FEATHER_FALL) {
                     valid = Dungeon.hero != null && Dungeon.hero.isAlive() && ownsReservedConsumable();
                     if (valid) ElixirOfFeatherFall.applyProtection(Dungeon.hero);
@@ -4517,15 +4526,32 @@ public final class RustFpsScene extends PixelScene {
         showFpsHudFeedback("SHELVES RESTORED");
     }
 
+    private long corrosiveImmunity() {
+        long immune = excludesCorrosion(Dungeon.hero) ? 1L : 0L;
+        Mob[] roster = activeLevelSnapshot.enemyRefs;
+        for (int i = 0; i < roster.length; i++) {
+            if (excludesCorrosion(roster[i])) immune |= 1L << (i + 1);
+        }
+        return immune;
+    }
+
+    private static boolean excludesCorrosion(Char actor) {
+        return actor == null || actor.isImmune(CorrosiveGas.class) || actor.isImmune(Corrosion.class);
+    }
+
     private void requestPotionThrow(Item item) {
+        boolean corrosive = item instanceof PotionOfCorrosiveGas;
+        int appearance = corrosive ? FpsExoticPotionCatalog.visualLabel(item) : tacticalAppearance(item);
         if (!(item instanceof Potion) || !tacticalInputAvailable() || !isCampaignItemOwned(item)
                 || tacticalScrollSource != null || tacticalScrollToken != 0
-                || bridge.throwVisible() || tacticalAppearance(item) < 0) {
+                || bridge.throwVisible() || appearance < 0
+                || corrosive && (activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor())) {
             showFpsHudFeedback("POTION THROW UNAVAILABLE");
             return;
         }
-        int token = bridge.reservePotionThrow(Potion.fpsMapping(), Scroll.fpsMapping(),
-                tacticalAppearance(item), item.quantity());
+        int token = corrosive
+                ? bridge.reserveCorrosiveThrow(appearance, item.quantity(), Dungeon.scalingDepth(), corrosiveImmunity())
+                : bridge.reservePotionThrow(Potion.fpsMapping(), Scroll.fpsMapping(), appearance, item.quantity());
         if (token <= 0) {
             showFpsHudFeedback("THIS POTION CANNOT BE THROWN IN FPS YET");
             return;
@@ -4822,7 +4848,12 @@ public final class RustFpsScene extends PixelScene {
             float[] state = bridge.state();
             if (bridge.pollThrowSound()) {
                 if (pendingThrownPotion != null) {
-                    if (bridge.potionImpactReveals()) pendingThrownPotion.setKnown();
+                    if (bridge.potionImpactReveals()) {
+                        pendingThrownPotion.setKnown();
+                        if (pendingThrownPotion instanceof PotionOfCorrosiveGas) {
+                            com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.GAS);
+                        }
+                    }
                     pendingThrownPotion = null;
                     int cells = bridge.pollPotionPurity(purityImpactCells);
                     FpsPotionCampaignReceipt.clearBlobs(Dungeon.level, purityImpactCells, cells);

@@ -25,6 +25,7 @@ pub enum FpsDamageKind {
     PlayerPulse,
     Burning,
     Poison,
+    Corrosion,
 }
 
 /// A target-addressed damage event emitted by any real-time gameplay source.

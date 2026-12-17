@@ -11,6 +11,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.armor.Armor;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.Weapon;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.SpiritBow;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.ExoticPotion;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfCorrosiveGas;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfStamina;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfShielding;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfIcyTouch;
@@ -42,7 +43,10 @@ final class FpsExoticPotionCatalog {
         return item instanceof ExoticPotion || item instanceof Elixir;
     }
 
+    static final int CORROSIVE_GAS = 13;
+
     static int code(Item item) {
+        if (item instanceof PotionOfCorrosiveGas) return CORROSIVE_GAS;
         if (item == null) return 0;
         if (item.getClass() == PotionOfStamina.class) return STAMINA;
         if (item.getClass() == PotionOfMastery.class) return MASTERY;

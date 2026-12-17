@@ -107,6 +107,7 @@ impl Catalog {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ExoticDrinkKind {
+    CorrosiveGas = 13,
     Stamina = 1,
     Mastery = 2,
     AquaticRejuvenation = 3,
@@ -139,6 +140,7 @@ impl TryFrom<u8> for ExoticDrinkKind {
             10 => Ok(Self::ArcaneArmor),
             11 => Ok(Self::DivineInspiration),
             12 => Ok(Self::Shielding),
+            13 => Ok(Self::CorrosiveGas),
             14 => Ok(Self::IcyTouch),
             _ => Err(UseError::Unsupported),
         }
@@ -199,10 +201,11 @@ pub(crate) fn drink_effect(identity: Identity) -> Option<DrinkEffect> {
     })
 }
 
-/// Supported ordinary throwable potions. Resolve from the saved identity,
-/// never from the randomized bottle color.
+/// Throwable payloads. Ordinary ones resolve from the saved identity, never
+/// from the randomized bottle color. Corrosive uses its disjoint typed entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PotionImpact {
+    Corrosive,
     Frost,
     Flame,
     Toxic,
@@ -237,7 +240,7 @@ impl PotionImpact {
             Self::Toxic => Status(StatusKind::Poison, 4.0, 2),
             Self::Confusion => Timer(PotionTimer::Confusion, 3.0),
             Self::Paralysis => Timer(PotionTimer::Paralysis, 2.5),
-            Self::Splash | Self::Purity => return None,
+            Self::Splash | Self::Purity | Self::Corrosive => return None,
         })
     }
 
@@ -246,6 +249,7 @@ impl PotionImpact {
             Self::Frost => 1.7,
             Self::Flame => 1.8,
             Self::Toxic => 2.3,
+            Self::Corrosive => 2.0,
             Self::Confusion | Self::Paralysis => 2.1,
             Self::Purity => 3.0,
             Self::Splash => 0.65,
@@ -258,7 +262,7 @@ impl PotionImpact {
             Self::Flame => 180,
             Self::Toxic => 360,
             Self::Confusion | Self::Paralysis => 360,
-            Self::Purity | Self::Splash => 24,
+            Self::Purity | Self::Splash | Self::Corrosive => 24,
         }
     }
 
@@ -267,6 +271,7 @@ impl PotionImpact {
             Self::Frost => [0.52, 0.83, 1.0],
             Self::Flame => [1.0, 0.35, 0.08],
             Self::Toxic => [0.43, 0.72, 0.25],
+            Self::Corrosive => [0.92, 0.52, 0.18],
             Self::Confusion => [0.64, 0.38, 0.83],
             Self::Paralysis => [0.95, 0.77, 0.23],
             Self::Purity => [0.63, 0.90, 0.97],

@@ -148,6 +148,24 @@ pub fn potion_cloud(
     Ok(())
 }
 
+pub fn corrosion_motes(
+    out: &mut Vec<f32>,
+    [x, y, z]: [f32; 3],
+    density: f32,
+) -> Result<(), WorldMeshError> {
+    let size = (0.035 + density * 0.06).min(0.12);
+    for [dx, dy, dz] in [[-0.18, 0.12, 0.21], [0.19, -0.12, 0.43]] {
+        let p = [x + dx, y + dy, z + dz];
+        append_solid_box(
+            out,
+            p.map(|v| v - size),
+            p.map(|v| v + size),
+            [0.91, 0.50, 0.17, 1.],
+        )?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

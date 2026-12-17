@@ -177,11 +177,20 @@ These checks do not replace Android playtesting.
   use the current 3D simulation; this does not reproduce 2D tile pathfinding
   or apply to neutral NPCs excluded from the native hostile roster.
 
+- **Corrosive Gas:** throwing the exotic bottle or deliberately drinking it
+  releases corrosive gas at impact or at the player's tile. Its disjoint
+  receipt uses the original Rust blob diffusion and Corrosion ramp, including
+  depth-scaled strength, instead of Poison. Walls block diffusion, captured
+  campaign gas/corrosion immunities apply, and Purity can clear reachable gas.
+  The native cloud and damage-over-time are session-local; this does not
+  import legacy blobs, persist native gas/Corrosion through mode changes,
+  or run legacy trap/Well/pit and talent hooks for thrown potions.
+
 ## Separate catalog still to port
 
 | Family | Items |
 | --- | --- |
-| 5 exotic potions | Corrosive Gas, Dragon's Breath, Shrouding Fog, Snap Freeze, Storm Clouds |
+| 4 exotic potions | Dragon's Breath, Shrouding Fog, Snap Freeze, Storm Clouds |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
 | 2 elixirs | Dragon's Blood, Toxic Essence |
 
