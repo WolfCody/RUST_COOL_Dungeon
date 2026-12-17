@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Wolf Haven bottle transactions and the Howling Wolf's three-dart game.
+//! Wolf Haven bottle transactions and the Howling Wolf's 3D darts game.
 //! The campaign owns stacks and coins; the scene holds a round only while open.
 
 use dungeon_core::surface_town::{surface_car_row, WIDTH};
@@ -146,51 +146,97 @@ fn score(x: f32, y: f32) -> u8 {
     SECTORS[index] * multiplier
 }
 
-// Private, transient scene buffer. 0 phase (horizontal, vertical, complete),
-// 1 number thrown, 2 total, 3 last score, 4..6 sight, 6..12 impacts, 12 time,
-// 13..33 sector labels, 33..39 ring radii. No campaign rewards or state.
-const FRAME: usize = 39;
+// A bounded modal state: phase, streak, total gold, last score,
+// sight X/Y, shot target X/Y, phase time, 3D flight XYZ, roll, gold event,
+// then immutable sector/ring data. Only phase 2 → result can emit gold.
+const FRAME: usize = 41;
+const FLIGHT: f32 = 0.43;
+const SWEEP_PERIOD: f32 = 1.6;
+const BULL: f32 = 0.031;
 fn advance(state: &mut [f32; FRAME], dt: f32, press: bool) {
+    state[13] = 0.0;
     if !dt.is_finite() || dt < 0.0 || state[..13].iter().any(|v| !v.is_finite()) {
         return;
     }
-    let thrown = state[1] as usize;
-    if thrown >= 3 {
-        if !press {
-            return;
-        }
-        state[..13].fill(0.0);
-    } else if press {
-        // Sample the last displayed sight, not a future frame after a long tap.
-        state[12] = 0.0;
-        if state[0] == 0.0 {
-            state[0] = 1.0;
-        } else {
-            let hit = score(state[4], state[5]);
-            state[6 + 2 * thrown] = state[4];
-            state[7 + 2 * thrown] = state[5];
-            state[3] = f32::from(hit);
-            state[2] += state[3];
-            state[1] += 1.0;
-            if thrown == 2 {
-                state[0] = 2.0;
+    let delta = dt.min(0.1);
+    let phase = state[0] as u8;
+    if !matches!(phase, 0..=4) || !(0.0..=7.0).contains(&state[1]) {
+        return;
+    }
+    if press {
+        match phase {
+            0 => {
+                state[0] = 1.0;
+                state[8] = 0.0;
+                state[5] = 1.12;
                 return;
             }
-            state[0] = 0.0;
+            1 => {
+                state[0] = 2.0;
+                state[6] = state[4];
+                state[7] = state[5];
+                state[8] = 0.0;
+                state[9..13].copy_from_slice(&[0.58, -0.65, 2.2, 0.0]);
+                return;
+            }
+            3 => {
+                state[0] = 0.0;
+                state[8] = 0.0;
+                state[4] = -1.12;
+                state[5] = 0.0;
+                return;
+            }
+            // At seven bulls the set is over until the player leaves.
+            _ => {}
         }
     }
-    state[12] = (state[12] + dt.min(0.1)).rem_euclid(2.0);
-    let sweep = (state[12] * std::f32::consts::PI).cos() * 1.06;
-    if state[0] == 0.0 {
-        state[4] = -sweep;
-        state[5] = 0.0;
-    } else {
-        state[5] = sweep;
+    match phase {
+        0 | 1 => {
+            state[8] = (state[8] + delta).rem_euclid(SWEEP_PERIOD);
+            let speed = std::f32::consts::TAU / SWEEP_PERIOD;
+            let sweep = 1.12 * (state[8] * speed).cos();
+            if phase == 0 {
+                state[4] = -sweep;
+            } else {
+                state[5] = sweep;
+            }
+        }
+        2 => {
+            state[8] = (state[8] + delta).min(FLIGHT);
+            let t = state[8] / FLIGHT;
+            state[9] = 0.58 + (state[6] - 0.58) * t;
+            state[10] = -0.65 + (state[7] + 0.65) * t + 0.58 * t * (1.0 - t);
+            // Misses embed in the rim or the wooden mounting plate, not in air.
+            let impact_radius = state[6].hypot(state[7]);
+            let depth = if impact_radius <= 1.0 {
+                0.025
+            } else if impact_radius <= 1.2 {
+                -0.015
+            } else {
+                -0.072
+            };
+            state[11] = 2.2 * (1.0 - t) + depth;
+            state[12] = t * 900.0;
+            if state[8] >= FLIGHT {
+                state[3] = f32::from(score(state[6], state[7]));
+                if state[6].hypot(state[7]) <= BULL && state[1] < 7.0 {
+                    let gold = 1u8 << state[1] as u32;
+                    state[13] = f32::from(gold);
+                    state[2] += state[13];
+                    state[1] += 1.0;
+                } else {
+                    state[1] = 0.0;
+                }
+                state[0] = if state[1] == 7.0 { 4.0 } else { 3.0 };
+            }
+        }
+        _ => {}
     }
-    for (dst, value) in state[13..33].iter_mut().zip(SECTORS) {
+    for (dst, value) in state[14..34].iter_mut().zip(SECTORS) {
         *dst = f32::from(value);
     }
-    state[33..].copy_from_slice(&RADII);
+    state[34..40].copy_from_slice(&RADII);
+    state[40] = BULL;
 }
 
 #[allow(unsafe_code)]
@@ -265,30 +311,74 @@ mod tests {
         assert_eq!(score(f32::NAN, 0.0), 0);
     }
 
-    #[test]
-    fn three_throws_lock_each_axis_and_restart_without_carrying_hits() {
-        for hz in [60, 90, 120] {
-            let mut frame = [0.0; FRAME];
-            for n in 1..=3 {
-                for _ in 0..hz / 2 {
-                    advance(&mut frame, 1.0 / hz as f32, false);
-                }
-                advance(&mut frame, 0.0, true);
-                assert_eq!(frame[0], 1.0);
-                let locked = frame[4];
-                for _ in 0..hz / 2 {
-                    advance(&mut frame, 1.0 / hz as f32, false);
-                }
-                assert_eq!(frame[4], locked);
-                advance(&mut frame, 0.0, true);
-                assert_eq!(frame[2], 50.0 * n as f32);
-            }
-            assert_eq!(frame[0], 2.0);
-            let done = frame;
-            advance(&mut frame, 0.02, false);
-            assert_eq!(done, frame);
-            advance(&mut frame, 0.0, true);
-            assert_eq!(&frame[..4], &[0.0; 4]);
+    fn launch(frame: &mut [f32; FRAME], x: f32, y: f32) {
+        frame[4] = x;
+        advance(frame, 0.0, true);
+        assert_eq!(frame[0], 1.0);
+        frame[5] = y;
+        advance(frame, 0.0, true);
+        assert_eq!(frame[0], 2.0);
+        assert_eq!(frame[13], 0.0);
+    }
+
+    fn finish(frame: &mut [f32; FRAME]) -> f32 {
+        for _ in 0..4 {
+            advance(frame, 0.1, true);
+            assert_eq!(frame[13], 0.0);
         }
+        advance(frame, 0.1, false);
+        frame[13]
+    }
+
+    #[test]
+    fn flight_credits_once_and_seven_bulls_end_the_set() {
+        let mut frame = [0.0; FRAME];
+        for i in 0..7 {
+            launch(&mut frame, 0.0, 0.0);
+            assert_eq!(finish(&mut frame), f32::from(1u8 << i));
+            assert_eq!(frame[1], (i + 1) as f32);
+            advance(&mut frame, 0.1, true);
+            assert_eq!(frame[13], 0.0);
+        }
+        assert_eq!(frame[0], 4.0);
+        assert_eq!(frame[2], 127.0);
+        assert_eq!(frame[11], 0.025);
+        advance(&mut frame, 1.0, true);
+        assert_eq!(frame[2], 127.0);
+    }
+
+    #[test]
+    fn displayed_sights_can_hit_a_bull_at_common_fixed_frame_rates() {
+        for hz in [20, 24, 25, 30, 45, 50, 60, 90, 100, 120, 144] {
+            let mut frame = [0.0; FRAME];
+            let dt = 1.0 / hz as f32;
+            advance(&mut frame, 0.0, false);
+            for axis in 4..=5 {
+                for _ in 0..hz * 2 {
+                    if frame[axis].abs() <= BULL * 0.707 {
+                        break;
+                    }
+                    advance(&mut frame, dt, false);
+                }
+                assert!(frame[axis].abs() <= BULL * 0.707, "{hz}Hz axis {axis}");
+                advance(&mut frame, 0.0, true);
+            }
+            assert_eq!(finish(&mut frame), 1.0, "{hz}Hz");
+        }
+    }
+
+    #[test]
+    fn outer_part_of_regular_bull_resets_reward_and_keeps_score() {
+        let mut frame = [0.0; FRAME];
+        launch(&mut frame, 0.0, 0.0);
+        assert_eq!(finish(&mut frame), 1.0);
+        advance(&mut frame, 0.0, true);
+        launch(&mut frame, BULL * 2.0, 0.0);
+        assert_eq!(finish(&mut frame), 0.0);
+        assert_eq!(frame[1], 0.0);
+        assert_eq!(frame[3], 50.0);
+        advance(&mut frame, 0.0, true);
+        launch(&mut frame, 0.0, 0.0);
+        assert_eq!(finish(&mut frame), 1.0);
     }
 }
