@@ -58,6 +58,31 @@ def campaignChecks = tasks.register('testCampaignJni') {
     campaignChecks.configure { dependsOn comparison }
 }
 
+// JVM-only dependencies: never enter the core or Android runtime classpath.
+def fpsHarnessFiles = configurations.create('fpsHarnessClasspath') {
+    canBeConsumed = false
+    canBeResolved = true
+}
+dependencies {
+    fpsHarnessClasspath "com.badlogicgames.gdx:gdx:$gdxVersion"
+    fpsHarnessClasspath "com.badlogicgames.gdx-controllers:gdx-controllers-core:$gdxControllersVersion"
+    fpsHarnessClasspath "com.badlogicgames.gdx:gdx-freetype:$gdxVersion"
+    fpsHarnessClasspath "com.badlogicgames.gdx:gdx-backend-headless:$gdxVersion"
+    fpsHarnessClasspath "com.badlogicgames.gdx:gdx-platform:$gdxVersion:natives-desktop"
+    fpsHarnessClasspath 'org.json:json:20170516'
+}
+
+def fpsConsumables = tasks.register('testFpsConsumables', Exec) {
+    group = 'verification'
+    description = 'Exercise 3D consumables through the campaign scene and production JNI.'
+    workingDir rootProject.projectDir
+    commandLine 'bash', 'tools/test_fps_consumables.sh'
+    doFirst {
+        environment 'FPS_TEST_CLASSPATH', fpsHarnessFiles.asPath
+    }
+}
+campaignChecks.configure { dependsOn fpsConsumables }
+
 // Run after cargo build --manifest-path rust/Cargo.toml --release -p dungeon-android
 tasks.register('benchCampaignGeneration', JavaExec) {
     dependsOn testClasses

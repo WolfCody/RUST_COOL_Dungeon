@@ -68,7 +68,7 @@ public final class FpsExoticStaminaTest {
             int[] mapping = Potion.fpsMapping();
             sync.invoke(fps, x, y);
             step(bridge);
-            check(bridge.reserveExoticDrink(4, 3, 1) == 0, "unknown direct code accepted");
+            check(bridge.reserveExoticDrink(255, 3, 1) == 0, "unknown direct code accepted");
             check((boolean)use.invoke(fps, unsupported) && token.getLong(fps) == 0
                     && Dungeon.hero.belongings.backpack.contains(unsupported), "unsupported item consumed");
             check((boolean)use.invoke(fps, exotic), "exotic interaction not handled");

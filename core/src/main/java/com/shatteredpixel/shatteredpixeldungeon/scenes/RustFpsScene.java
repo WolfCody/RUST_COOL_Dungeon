@@ -23,6 +23,7 @@ import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.items.Gold;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfFeatherFall;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.Potion;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ExoticScroll;
@@ -1645,6 +1646,10 @@ public final class RustFpsScene extends PixelScene {
                             && validTacticalTarget(tacticalScrollSource, tacticalScrollTarget)
                             && FpsExoticPotionCatalog.applyMastery(tacticalScrollTarget);
                 }
+                if (valid && exoticCode == FpsExoticPotionCatalog.FEATHER_FALL) {
+                    valid = Dungeon.hero != null && Dungeon.hero.isAlive() && ownsReservedConsumable();
+                    if (valid) ElixirOfFeatherFall.applyProtection(Dungeon.hero);
+                }
                 if (valid) {
                     revealTacticalItem(tacticalScrollSource);
                     debitTacticalItem(tacticalScrollSource);
@@ -2254,6 +2259,14 @@ public final class RustFpsScene extends PixelScene {
         Foresight buff = Dungeon.hero.buff(Foresight.class);
         if (buff != null) buff.advanceForFps(fixedSteps);
         if (Dungeon.hero.buff(Foresight.class) == null) lastForesightCell = -1;
+    }
+
+    private void advanceFeatherFall(int fixedSteps) {
+        if (fixedSteps <= 0 || !live || redMoon || Dungeon.hero == null
+                || Dungeon.hero.buff(ElixirOfFeatherFall.FeatherBuff.class) == null) return;
+        for (var protection : Dungeon.hero.buffs(ElixirOfFeatherFall.FeatherBuff.class)) {
+            protection.advanceForFps(fixedSteps);
+        }
     }
 
     private boolean canFallThroughCampaignChasm() {
@@ -3673,7 +3686,9 @@ public final class RustFpsScene extends PixelScene {
                     lookDeltaX, lookDeltaY, leanAxis, sprint, fire, reload,
                     flashlightToggle, weaponSwitch, jump, canFallThroughCampaignChasm(), parry, lift, shelf,
                     playerDefenseSkill, playerDefenseRollMultiplier, enemyAttackRollMultipliers);
-            advanceForesight((int)bridge.state()[RustFpsBridge.FIXED_STEPS]);
+            int fixedSteps = (int)bridge.state()[RustFpsBridge.FIXED_STEPS];
+            advanceForesight(fixedSteps);
+            advanceFeatherFall(fixedSteps);
             finishTacticalScroll();
             pumpWandRecharge();
             pumpArtifactRecharge();
