@@ -3727,11 +3727,23 @@ impl AndroidFpsSession {
             bolt_cycle,
             muzzle_flash,
         };
+        // Scrolls and drinks replace skinned weapons with the regular hand rig.
+        // Use that rig's scale/offset as well; Jack's 1.84x scale would otherwise
+        // push the operator's consumables and sleeve through the near plane.
+        let visible_rig = if self.avatar == ViewmodelAvatar::BlackWolfDzek
+            && self.active_weapon.skinned()
+            && viewmodel_pose.reload_progress <= 0.0
+            && (self.runtime.rune_fx().is_some() || self.runtime.drink_fx().is_some())
+        {
+            ViewmodelKind::Ak102
+        } else {
+            self.active_weapon
+        };
         if let Ok(transform) = bodycam_viewmodel_transform_for(
             render_camera.pose,
             render_camera.roll_radians,
             render_camera.offset_x,
-            self.active_weapon,
+            visible_rig,
             viewmodel_pose,
             render_camera.viewmodel_lag,
         ) {
@@ -10430,6 +10442,43 @@ mod tests {
         assert_eq!(EXTRA_AUDIO_FLAGS_INDEX, 3_048);
         assert_eq!(DEBRIS_COUNT, 3_049);
         assert_eq!(OUTPUT_FLOATS, 3_226);
+    }
+
+    #[test]
+    fn dzek_consumables_use_the_hand_rig_scale_instead_of_the_skinned_weapon() {
+        let scale = |session: &AndroidFpsSession| {
+            let state = session.state_snapshot();
+            state[VIEWMODEL_MATRIX_START..VIEWMODEL_MATRIX_START + 3]
+                .iter()
+                .map(|v| v * v)
+                .sum::<f32>()
+                .sqrt()
+        };
+        for (kind, expected) in [
+            (ViewmodelKind::JackTheRipper, 1.84),
+            (ViewmodelKind::Berserk, 1.35),
+        ] {
+            for avatar in [ViewmodelAvatar::Standard, ViewmodelAvatar::BlackWolfDzek] {
+                let mut session = test_session();
+                session.avatar = avatar;
+                session.select_weapon(kind);
+                assert!((scale(&session) - expected).abs() < 0.0001);
+                assert!(session
+                    .runtime
+                    .start_rune_fx(5, dungeon_fps::rune_fx::RuneTint::Gold));
+                let casting = if avatar == ViewmodelAvatar::BlackWolfDzek {
+                    0.78
+                } else {
+                    expected
+                };
+                assert!((scale(&session) - casting).abs() < 0.0001);
+                for _ in 0..180 {
+                    input(&mut session, 0, 1.0 / 120.0);
+                }
+                assert!(session.runtime.rune_fx().is_none());
+                assert!((scale(&session) - expected).abs() < 0.0001);
+            }
+        }
     }
 
     #[test]

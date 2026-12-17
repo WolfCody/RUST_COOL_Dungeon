@@ -916,7 +916,8 @@ public final class RustFpsScene extends PixelScene {
                 activeLevelSnapshot = FpsLevelSnapshot.captureCurrentFloor();
             }
             bridge = new RustFpsBridge(activeLevelSnapshot, redMoon,
-                    Dungeon.hero != null && Dungeon.hero.heroClass == HeroClass.WOLF_OPERATOR);
+                    activeLevelSnapshot != null && !redMoon && Dungeon.hero != null
+                            && Dungeon.hero.heroClass == HeroClass.WOLF_OPERATOR);
             fieldHudStandard = FpsHudLayout.nativeOnFoot(false, RustFpsBridge.fieldHudLayout(false));
             fieldHudBlade = FpsHudLayout.nativeOnFoot(true, RustFpsBridge.fieldHudLayout(true));
             refreshClawHud();
