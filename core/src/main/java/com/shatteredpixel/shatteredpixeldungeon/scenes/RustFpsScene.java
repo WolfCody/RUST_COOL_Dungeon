@@ -6133,6 +6133,7 @@ public final class RustFpsScene extends PixelScene {
                 }
 
                 // Compose the HUD after the world lens pass, at native resolution.
+                boolean showDevProfile = false;
                 setupHudProjection(width, height);
                 Gdx.gl.glEnable(GL20.GL_BLEND);
                 Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
@@ -6197,8 +6198,13 @@ public final class RustFpsScene extends PixelScene {
                     drawQuickSlots(width, height);
                     drawTacticalQuick(width, height);
                     if (devAvailable() && !tacticalWheelOpen) drawDevButton(width, height);
+                    showDevProfile = !tacticalWheelOpen && bridge.profileLine() != null;
                 }
-                if (stats != null) stats.finish(System.nanoTime());
+                if (stats != null) {
+                    long hudEnd = System.nanoTime();
+                    if (showDevProfile) drawDevProfile(width, height, uiScale);
+                    stats.finish(hudEnd, showDevProfile ? System.nanoTime() : hudEnd);
+                }
             } finally {
                 // FpsGpuRenderer and the LibGDX HUD share Noosa's EGL context.
                 // Restore the complete 2D baseline after the final overlay draw.
@@ -6528,6 +6534,37 @@ public final class RustFpsScene extends PixelScene {
             }
         }
 
+        private int lastProfileWidth = -1, lastProfileHeight = -1;
+
+        private void drawDevProfile(float width, float height, float uiScale) {
+            int fps = Gdx.graphics.getFramesPerSecond();
+            int renderWidth = gpuRenderer.internalWidth(), renderHeight = gpuRenderer.internalHeight();
+            if (lastFps != fps || lastProfileWidth != renderWidth || lastProfileHeight != renderHeight) {
+                lastFps = fps;
+                lastProfileWidth = renderWidth;
+                lastProfileHeight = renderHeight;
+                fpsText = fps + " FPS   3D " + renderWidth + "×" + renderHeight;
+            }
+            batch.begin();
+            font.setColor(0.55f, 1f, 0.84f, 1f);
+            font.getData().setScale(uiScale * .64f);
+            float x = width * .024f, lane = width * .49f;
+            float y = height * (controls().blade ? .72f : .75f), step = height * .031f;
+            drawLabel(batch, font, fpsText, x, y, lane, Align.left);
+            drawLabel(batch, font, bridge.profileLine(), x, y - step, lane, Align.left);
+            if (bridge.nativeLine() != null)
+                drawLabel(batch, font, bridge.nativeLine(), x, y - 2f * step, lane, Align.left);
+            if (bridge.renderLine() != null) {
+                drawLabel(batch, font, bridge.renderLine(), x, y - 3f * step, lane, Align.left);
+                drawLabel(batch, font, bridge.meshLine(), x, y - 4f * step, lane, Align.left);
+            }
+            if (bridge.memoryLine() != null)
+                drawLabel(batch, font, bridge.memoryLine(), x, y - 5f * step, lane, Align.left);
+            batch.end();
+            font.getData().setScale(uiScale);
+            font.setColor(0.96f, 0.86f, 0.65f, 1f);
+        }
+
         private void drawHud(float width, float height, float[] state,
                 int transitionCell, boolean interaction) {
             FpsHudLayout.Controls pads = controls();
@@ -6751,27 +6788,6 @@ public final class RustFpsScene extends PixelScene {
                 drawLabel(batch, font, "JUMP", pads.jump, width, height);
             }
 
-            if (bridge.profileLine() != null) {
-                int fps = Gdx.graphics.getFramesPerSecond();
-                if (lastFps != fps) {
-                    lastFps = fps;
-                    fpsText = fps + " FPS";
-                }
-                font.setColor(0.55f, 1f, 0.84f, 1f);
-                float offset = blade ? .062f : 0f;
-                font.getData().setScale(uiScale * (blade ? .66f : .76f));
-                drawLabel(batch, font, fpsText, width * .024f, height * (.74f - offset), width * .32f, Align.left);
-                drawLabel(batch, font, bridge.profileLine(), width * .024f, height * (.70f - offset), width * 0.36f, Align.left);
-                if (bridge.nativeLine() != null) {
-                    drawLabel(batch, font, bridge.nativeLine(), width * .024f, height * (.66f - offset), width * 0.36f, Align.left);
-                }
-                if (bridge.renderLine() != null) {
-                    drawLabel(batch, font, bridge.renderLine(), width * .024f, height * (.62f - offset), width * 0.43f, Align.left);
-                    drawLabel(batch, font, bridge.meshLine(), width * .024f, height * (.58f - offset), width * 0.43f, Align.left);
-                }
-                font.getData().setScale(uiScale);
-                font.setColor(0.96f, 0.86f, 0.65f, 1.0f);
-            }
             drawThreatCompass(batch, font, state, width, height, uiScale);
 
             // Boss warnings, item feedback and reload messages share one lane.

@@ -691,6 +691,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private int itemVertexCount;
     private int sceneWidth = -1;
     private int sceneHeight = -1;
+
+    int internalWidth() { return sceneWidth; }
+    int internalHeight() { return sceneHeight; }
     private float postTime;
     private boolean firstRenderCompleted;
     private float[] uploadedWeaponVertices;

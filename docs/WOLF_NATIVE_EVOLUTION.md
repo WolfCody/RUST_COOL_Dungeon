@@ -17,7 +17,11 @@ own clock and is excluded. Resume and leaving the car clear both windows.
 | HUD field | Unit and scope |
 | --- | --- |
 | CPU P95 3D | ms on the calling thread from scene preparation through the final lens pass, including driver waits |
-| HUD | P95 ms from the end of the 3D pass through HUD submission, before restoring Noosa state |
+| HUD | P95 ms from the end of the 3D pass through ordinary HUD submission; excludes the separate performance overlay |
+| DEV | P95 ms for the performance overlay's own formatting-on-change and draw submission; zero on frames with no overlay |
+| FPS · 3D | Reported FPS and the internal 3D render target dimensions (not the physical display size) |
+| Java heap | Used/committed managed heap (MiB), sampled once per report; excludes Rust/native and GPU memory |
+| render frames | Number of valid render samples contributing to this report (up to 240) |
 | Static | Mean fraction of static world vertices submitted, including gaps merged to respect the draw cap |
 | draws | Mean static world submissions per frame, 0 to 3. Excludes the car, doors, actors, effects and HUD |
 | Peak | Largest sum of 3D Mesh.setVertices payloads in one frame, KiB. Excludes textures and the HUD |
