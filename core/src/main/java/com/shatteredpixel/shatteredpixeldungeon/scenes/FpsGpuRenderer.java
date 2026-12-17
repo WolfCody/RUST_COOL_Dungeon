@@ -410,6 +410,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform sampler2D u_texture;",
             "uniform float u_shadowPass;",
             "uniform float u_alpha;",
+            "uniform vec3 u_spriteTint;",
             "uniform vec3 u_flashlightPos;",
             "uniform vec3 u_flashlightDirection;",
             "uniform vec3 u_flashlightColor;",
@@ -439,7 +440,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  if (u_dungeonScale.x > 0.0) lit += texel.rgb * dungeonLight(v_worldPos);",
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
-            "  fragColor = vec4(colour, texel.a * u_alpha);",
+            "  fragColor = vec4(colour * u_spriteTint, texel.a * u_alpha);",
             "}"); 
 
     private static final String BEAM_VERTEX = String.join("\n",
@@ -1402,12 +1403,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
             setSceneLight(ratBillboardShader);
             ratBillboardShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
             ratBillboardShader.setUniformf("u_fogDensity", Math.max(0.075f, blindnessFog));
+            ratBillboardShader.setUniformf("u_spriteTint", 1f, 1f, 1f);
             ratBillboardShader.setUniformf("u_alpha", 1.0f);
             ratBillboardShader.setUniformf("u_shadowPass", 0.0f);
             ratBillboardShader.setUniformi("u_texture", 0);
             itemTexture.bind(0);
 
             if (itemSpriteVertexCount > 0) {
+                ratBillboardShader.setUniformf("u_spriteTint", 1f, 1f, 1f);
                 ratBillboardShader.setUniformf("u_alpha", 1.0f);
                 gl.glDisable(GL30.GL_BLEND);
                 gl.glDepthMask(true);
@@ -2428,19 +2431,24 @@ public final class FpsGpuRenderer implements AutoCloseable {
             }
         }
 
-        for (int i = 0; i < RustFpsBridge.MIRROR_COUNT; i++) {
-            int offset = RustFpsBridge.MIRROR_START + i * RustFpsBridge.MIRROR_STRIDE;
+        for (int i = 0; i <= RustFpsBridge.MIRROR_COUNT; i++) {
+            boolean prism = i == RustFpsBridge.MIRROR_COUNT;
+            int offset = prism ? RustFpsBridge.PRISM_START
+                    : RustFpsBridge.MIRROR_START + i * RustFpsBridge.MIRROR_STRIDE;
             if (offset + 3 >= state.length || state[offset + 3] < 0.5f) continue;
             FpsEnemySpriteCatalog.Sheet sheet = FpsEnemySpriteCatalog.mirrorImageSheet();
             if (sheet == null) break;
-            EnemySpriteBatch batch = enemySpriteBatch(sheet);
+            EnemySpriteBatch batch = prism ? enemySpriteBatches.computeIfAbsent(
+                    "prism:" + sheet.texturePath, key -> new EnemySpriteBatch(sheet.texturePath, true))
+                    : enemySpriteBatch(sheet);
             int columns = Math.max(1, batch.texture.getWidth() / sheet.frameWidth);
             int rows = Math.max(1, batch.texture.getHeight() / sheet.frameHeight);
             int tier = Math.max(0, Math.min(rows - 1,
                     com.shatteredpixel.shatteredpixeldungeon.Dungeon.hero.tier()));
             float mx = state[offset], my = state[offset + 1];
             float yaw = (float) Math.atan2(playerX - mx, playerY - my);
-            int pose = RustFpsBridge.MIRROR_POSE_START + i * RustFpsBridge.MIRROR_POSE_STRIDE;
+            int pose = prism ? offset + 4
+                    : RustFpsBridge.MIRROR_POSE_START + i * RustFpsBridge.MIRROR_POSE_STRIDE;
             float animation = pose + 1 < state.length ? state[pose + 1] : 0f;
             int localFrame;
             if (animation > 0f) {
@@ -2554,12 +2562,20 @@ public final class FpsGpuRenderer implements AutoCloseable {
             ratBillboardShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
             ratBillboardShader.setUniformf("u_fogDensity", Math.max(0.075f, blindnessFog));
             ratBillboardShader.setUniformf("u_shadowPass", 0.0f);
+            ratBillboardShader.setUniformf("u_spriteTint", 1f, 1f, 1f);
             ratBillboardShader.setUniformf("u_alpha", 1.0f);
             ratBillboardShader.setUniformi("u_texture", 0);
             gl.glDisable(GL30.GL_BLEND);
             for (EnemySpriteBatch batch : enemySpriteBatches.values()) {
                 if (batch.vertexCount <= 0) {
                     continue;
+                }
+                if (batch.prism) {
+                    float phase = postTime * 2f;
+                    ratBillboardShader.setUniformf("u_spriteTint", 0.8f + 0.3f * (float) Math.sin(phase),
+                            1.2f + 0.25f * (float) Math.sin(phase + 2f), 1.55f);
+                } else {
+                    ratBillboardShader.setUniformf("u_spriteTint", 1f, 1f, 1f);
                 }
                 batch.texture.bind(0);
                 batch.mesh.render(ratBillboardShader, GL20.GL_TRIANGLES,
@@ -2674,6 +2690,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             ratBillboardShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
             ratBillboardShader.setUniformf("u_fogDensity", Math.max(0.075f, blindnessFog));
             ratBillboardShader.setUniformi("u_texture", 0);
+            ratBillboardShader.setUniformf("u_spriteTint", 1f, 1f, 1f);
             ratBillboardShader.setUniformf("u_alpha", 1.0f);
 
             if (ratShadowVertexCount > 0) {
@@ -3640,7 +3657,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float[] vertices = new float[RustFpsBridge.MAX_ENEMIES * 6 * 5];
         int vertexCount;
 
+        final boolean prism;
+
         EnemySpriteBatch(String texturePath) {
+            this(texturePath, false);
+        }
+
+        EnemySpriteBatch(String texturePath, boolean prism) {
+            this.prism = prism;
             texture = new Texture(Gdx.files.internal(texturePath));
             texture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
             texture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);

@@ -12,7 +12,7 @@ tests=(
     FpsMagicMappingTest
     FpsTargetedScrollTest FpsPotionCatalogTest FpsHealingPotionTest
     FpsMightElixirTest FpsHoneyedElixirTest
-    FpsRechargingTest FpsMirrorImageTest FpsExoticStaminaTest FpsMasteryPotionTest
+    FpsRechargingTest FpsMirrorImageTest FpsPrismaticImageTest FpsExoticStaminaTest FpsMasteryPotionTest
     FpsAquaticElixirTest FpsMysticalEnergyTest FpsPassageTest FpsCampaignDialogueTest FpsProximityTest
 )
 find core/src/main/java SPD-classes/src/main/java services \

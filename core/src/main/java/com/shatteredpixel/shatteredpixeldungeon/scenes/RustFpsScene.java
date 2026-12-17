@@ -108,6 +108,10 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.MagicImmune;
 import com.shatteredpixel.shatteredpixeldungeon.items.wands.Wand;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.TormentedSpirit;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfRemoveCurse;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.PrismaticGuard;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.spells.Stasis;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.PrismaticImage;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfPrismaticImage;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.AK102;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
@@ -933,6 +937,7 @@ public final class RustFpsScene extends PixelScene {
             wandRechargeActive = live && activeLevelSnapshot != null;
             artifactRechargeActive = live && activeLevelSnapshot != null;
             if (artifactRechargeActive && activeLevelSnapshot.isCurrentFloor()) take2DArtifactRecharge();
+            take2DPrism();
             if (live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
                     && Dungeon.level instanceof SewerLevel && Dungeon.branch == 0 && Dungeon.depth <= 4) {
                 if (!bridge.restoreFractureData(Dungeon.level.fpsFractureData())) {
@@ -1164,7 +1169,12 @@ public final class RustFpsScene extends PixelScene {
     private final Item[] tacticalItems = new Item[8];
     private final Item[] tacticalScratch = new Item[8];
 
+    private static final int EXOTIC_PRISM = 5;
+
     private static int directExoticScrollCode(Item item) {
+        if (item instanceof ScrollOfPrismaticImage) {
+            return EXOTIC_PRISM;
+        }
         if (item instanceof ScrollOfDivination) return 1;
         if (item instanceof ScrollOfForesight) return 2;
         if (item instanceof ScrollOfPsionicBlast) return 6;
@@ -1457,6 +1467,10 @@ public final class RustFpsScene extends PixelScene {
                 showFpsHudFeedback("CANNOT READ SCROLL");
                 return true;
             }
+            if (exoticScrollCode == EXOTIC_PRISM && !prismCampaignCompatible()) {
+                showFpsHudFeedback("EXISTING PRISMATIC GUARD / SCROLL RETAINED");
+                return true;
+            }
             if (exoticScrollCode != 0) {
                 float[] psionicResistance = source instanceof ScrollOfPsionicBlast
                         && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
@@ -1665,6 +1679,49 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
+    private boolean prismCampaignCompatible() {
+        if (Dungeon.hero == null || Dungeon.level == null) return false;
+        var dormant = Dungeon.hero.buff(PrismaticGuard.class);
+        if (dormant != null && dormant.isEmpowered()) return false;
+        if (Stasis.getStasisAlly()
+                instanceof PrismaticImage) return false;
+        return Dungeon.level.mobs.stream().noneMatch(
+                mob -> mob instanceof PrismaticImage);
+    }
+
+    private boolean canMovePrismBetweenModes() {
+        return live && bridge != null && activeLevelSnapshot != null
+                && activeLevelSnapshot.isCurrentFloor() && Dungeon.hero != null && Dungeon.hero.isAlive();
+    }
+
+    private void take2DPrism() {
+        if (!canMovePrismBetweenModes() || !prismCampaignCompatible()) return;
+        var reserve = Dungeon.hero.buff(PrismaticGuard.class);
+        if (reserve == null) return;
+        long[] words = bridge.realtimeStatus();
+        if (words == null) return;
+        int at = RustFpsBridge.PRISM_RESERVE_WORD;
+        float old = Float.intBitsToFloat((int) words[at]);
+        float hp = Math.min(reserve.maxHP(), Math.max(old, reserve.healthForFps()));
+        words[at] = ((long) Dungeon.hero.lvl << 32) | Integer.toUnsignedLong(Float.floatToRawIntBits(hp));
+        if (bridge.restoreRealtimeStatus(words)) reserve.detach();
+    }
+
+    private void returnPrismTo2D() {
+        if (!canMovePrismBetweenModes() || !prismCampaignCompatible()) return;
+        long[] words = bridge.realtimeStatus();
+        if (words == null) return;
+        int at = RustFpsBridge.PRISM_RESERVE_WORD;
+        int hp = (int) Float.intBitsToFloat((int) words[at]);
+        if (hp <= 0) return;
+        words[at] = 0;
+        if (bridge.restoreRealtimeStatus(words)) {
+            var guard = Buff.affect(Dungeon.hero,
+                    PrismaticGuard.class);
+            guard.set(Math.max(hp, (int) guard.healthForFps()));
+        }
+    }
+
     private void finishTacticalScroll() {
         if (tacticalScrollToken == 0 || bridge == null) return;
         int status = bridge.tacticalScroll(tacticalScrollToken, 0);
@@ -1738,6 +1795,11 @@ public final class RustFpsScene extends PixelScene {
                     valid = valid && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
                             && Dungeon.hero.isAlive() && bridge.state()[RustFpsBridge.PLAYER_ALIVE] > 0.5f;
                 }
+                if (valid && exoticScrollCode == EXOTIC_PRISM) {
+                    valid = prismCampaignCompatible()
+                            && Dungeon.hero != null && Dungeon.hero.isAlive()
+                            && bridge.renewPrism(tacticalScrollToken, Dungeon.hero.lvl);
+                }
                 if (valid) {
                     Item source = tacticalScrollSource;
                     debitTacticalItem(source);
@@ -1751,6 +1813,9 @@ public final class RustFpsScene extends PixelScene {
                         artifactRechargeActive = true;
                         com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.CHARGEUP);
                         showFpsHudFeedback("ARTIFACTS / RECHARGING");
+                    } else if (exoticScrollCode == EXOTIC_PRISM) {
+                        revealTacticalItem(source);
+                        showFpsHudFeedback("PRISMATIC GUARD / READY");
                     } else if (source instanceof ScrollOfPsionicBlast) {
                         revealTacticalItem(source);
                         com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.BLAST);
@@ -3585,6 +3650,7 @@ public final class RustFpsScene extends PixelScene {
         clearInputState();
         finishTacticalScroll();
         returnArtifactRechargeTo2D();
+        returnPrismTo2D();
         syncCampaignStateBack();
         RustGameModeBridge.leaveFpsMode();
         if (activeLevelSnapshot != null) {

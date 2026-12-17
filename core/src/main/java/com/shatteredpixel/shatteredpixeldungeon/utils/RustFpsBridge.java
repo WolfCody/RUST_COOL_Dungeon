@@ -144,7 +144,9 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int AQUATIC_HEALING_BUDGET = MIRROR_START + MIRROR_COUNT * MIRROR_STRIDE;
     public static final int MIRROR_POSE_START = AQUATIC_HEALING_BUDGET + 1;
     public static final int MIRROR_POSE_STRIDE = 2;
-    public static final int STATE_FLOATS = MIRROR_POSE_START + MIRROR_COUNT * MIRROR_POSE_STRIDE;
+    public static final int PRISM_START = MIRROR_POSE_START + MIRROR_COUNT * MIRROR_POSE_STRIDE;
+    public static final int PRISM_HEALTH = PRISM_START + 6;
+    public static final int STATE_FLOATS = PRISM_HEALTH + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -514,6 +516,12 @@ public final class RustFpsBridge implements AutoCloseable {
         return nativeReserveExoticScroll(handle, directCode, visualLabel, quantity, psionicResistance);
     }
 
+    public boolean renewPrism(long token, int level) {
+        return handle != 0 && nativeRenewPrism(handle, token, level);
+    }
+
+    private static native boolean nativeRenewPrism(long handle, long token, int level);
+
     private static native long nativeReserveExoticScroll(long handle, int directCode,
                                                         int visualLabel, int quantity, float[] psionicResistance);
 
@@ -566,7 +574,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int LEGACY_REALTIME_STATUS_WORDS = 21;
     // Original status, lullaby, potion timers, blindness, wand recharge, stamina and aquatic budget.
     public static final int ARTIFACT_RECHARGE_START = LEGACY_REALTIME_STATUS_WORDS + 1 + 5 + 1 + 2 + 1 + 2;
-    public static final int REALTIME_STATUS_WORDS = ARTIFACT_RECHARGE_START + 2;
+    public static final int PRISM_RESERVE_WORD = ARTIFACT_RECHARGE_START + 2;
+    public static final int REALTIME_STATUS_WORDS = PRISM_RESERVE_WORD + 1;
 
     public long[] realtimeStatus() {
         requireOpen();

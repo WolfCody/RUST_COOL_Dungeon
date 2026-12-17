@@ -9,6 +9,7 @@ pub enum ExoticScrollKind {
     Foresight = 2,
     Passage = 3,
     MysticalEnergy = 4,
+    PrismaticImage = 5,
     PsionicBlast = 6,
 }
 
@@ -21,6 +22,7 @@ impl TryFrom<u8> for ExoticScrollKind {
             2 => Ok(Self::Foresight),
             3 => Ok(Self::Passage),
             4 => Ok(Self::MysticalEnergy),
+            5 => Ok(Self::PrismaticImage),
             6 => Ok(Self::PsionicBlast),
             _ => Err(UseError::Unsupported),
         }

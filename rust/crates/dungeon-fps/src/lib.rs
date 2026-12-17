@@ -21,6 +21,7 @@ pub mod hud_layout;
 pub mod identification;
 mod mirror;
 pub mod navigation;
+mod prism;
 pub mod projectile;
 pub mod ray;
 pub mod rune_fx;

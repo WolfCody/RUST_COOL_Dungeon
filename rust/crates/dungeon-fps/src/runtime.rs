@@ -586,7 +586,8 @@ pub struct FpsRuntime {
     rune_fx: Option<RuneFx>,
     lullaby: Lullaby,
     scanner_remaining: f64,
-    mirrors: [Option<crate::mirror::Image>; crate::mirror::COUNT],
+    mirrors: [Option<crate::mirror::Image>; crate::mirror::SLOTS],
+    prism: crate::prism::Guard,
     player_blindness_remaining: f32,
     potion_timers: [f64; PotionTimer::COUNT],
     wand_recharge: ChargePulseClock,
@@ -638,6 +639,7 @@ impl FpsRuntime {
             lullaby: self.lullaby,
             scanner_remaining: self.scanner_remaining,
             mirrors: self.mirrors,
+            prism: self.prism,
             player_blindness_remaining: self.player_blindness_remaining,
             potion_timers: self.potion_timers,
             wand_recharge: self.wand_recharge,
@@ -700,7 +702,8 @@ impl FpsRuntime {
             rune_fx: None,
             lullaby: Lullaby::default(),
             scanner_remaining: 0.0,
-            mirrors: [None; crate::mirror::COUNT],
+            mirrors: [None; crate::mirror::SLOTS],
+            prism: crate::prism::Guard::default(),
             player_blindness_remaining: 0.0,
             potion_timers: [0.0; PotionTimer::COUNT],
             wand_recharge: ChargePulseClock::default(),
@@ -906,6 +909,7 @@ impl FpsRuntime {
             self.lullaby.wake();
             self.scanner_remaining = 0.0;
             self.mirrors.fill(None);
+            self.prism = crate::prism::Guard::default();
             self.player_blindness_remaining = 0.0;
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
@@ -1582,14 +1586,119 @@ impl FpsRuntime {
     }
 
     pub fn mirror_render_positions(&self) -> [Option<Vec2>; crate::mirror::COUNT] {
-        self.mirrors.map(|slot| slot.map(|image| image.position))
+        std::array::from_fn(|i| self.mirrors[i].map(|image| image.position))
     }
 
     pub fn mirror_render_poses(&self) -> [Option<(f32, f32)>; crate::mirror::COUNT] {
-        self.mirrors
-            .map(|slot| slot.map(crate::mirror::Image::pose))
+        std::array::from_fn(|i| self.mirrors[i].map(crate::mirror::Image::pose))
     }
 
+    pub fn renew_prism(&mut self, token: u64, level: u8) -> bool {
+        if !self.player_health.vitals().is_alive()
+            || !self.exotic_scroll_receipt().is_some_and(|receipt| {
+                receipt.token == token && receipt.kind == ExoticScrollKind::PrismaticImage
+            })
+        {
+            return false;
+        }
+        self.prism.renew(level) && self.acknowledge_scroll_receipt(token)
+    }
+
+    pub fn prism_render(&self) -> (f32, Option<(Vec2, f32, f32)>) {
+        (
+            self.prism.hp(),
+            self.mirrors[crate::mirror::PRISM].map(|image| {
+                let (yaw, anim) = image.pose();
+                (image.position, yaw, anim)
+            }),
+        )
+    }
+
+    fn update_prism(&mut self, delta: f32, collision: GridCollision<'_>) {
+        use crate::amok::Candidate;
+        use crate::enemy::EnemyMode::{Chasing, Recovering, WindingUp};
+        let owner = self.player.position();
+        if let Some(active) = self.mirrors[crate::mirror::PRISM] {
+            let still_engaged = self.enemies.iter().any(|enemy| {
+                let p = enemy.brain.position();
+                enemy.health.vitals().is_alive()
+                    && Vec2::new(p.x - active.position.x, p.y - active.position.y).length() <= 8.0
+                    && Vec2::new(p.x - owner.x, p.y - owner.y).length() <= 10.0
+            });
+            if !still_engaged {
+                self.mirrors[crate::mirror::PRISM] = None;
+            }
+            return;
+        }
+        if self.prism.hp() < 1.0 || !self.player_health.vitals().is_alive() {
+            return;
+        }
+        self.prism.recover(delta);
+        let source = Candidate {
+            id: self.player_id(),
+            position: owner,
+            alive: true,
+        };
+        let danger = self
+            .enemies
+            .iter()
+            .filter_map(|enemy| {
+                if !enemy.health.vitals().is_alive()
+                    || !matches!(enemy.brain.mode(), Chasing | WindingUp | Recovering)
+                {
+                    return None;
+                }
+                let target = Candidate {
+                    id: enemy.id(),
+                    position: enemy.brain.position(),
+                    alive: true,
+                };
+                crate::amok::target(source, 5.0, &[target], collision)
+            })
+            .min_by(|a, b| {
+                let distance = |p: Vec2| Vec2::new(owner.x - p.x, owner.y - p.y).length();
+                distance(a.position)
+                    .total_cmp(&distance(b.position))
+                    .then(a.id.cmp(&b.id))
+            });
+        let Some(danger) = danger else {
+            return;
+        };
+        let center = Vec2::new(owner.x.floor() + 0.5, owner.y.floor() + 0.5);
+        let spawn = [
+            (-1, -1),
+            (0, -1),
+            (1, -1),
+            (-1, 0),
+            (1, 0),
+            (-1, 1),
+            (0, 1),
+            (1, 1),
+        ]
+        .into_iter()
+        .map(|(x, y)| Vec2::new(center.x + x as f32, center.y + y as f32))
+        .filter(|p| {
+            !crate::mirror::overlaps(owner, *p)
+                && collision.safe_mirror_position(*p, owner, crate::mirror::RADIUS)
+                && self
+                    .mirrors
+                    .iter()
+                    .flatten()
+                    .all(|ally| !crate::mirror::overlaps(ally.position, *p))
+                && self.enemies.iter().all(|enemy| {
+                    !enemy.health.vitals().is_alive()
+                        || !crate::mirror::overlaps(enemy.brain.position(), *p)
+                })
+        })
+        .min_by(|a, b| {
+            let distance =
+                |p: Vec2| Vec2::new(danger.position.x - p.x, danger.position.y - p.y).length();
+            distance(*a).total_cmp(&distance(*b))
+        });
+        if let Some(position) = spawn {
+            self.mirrors[crate::mirror::PRISM] = Some(crate::mirror::Image::new(position, true));
+        }
+    }
     fn update_mirrors(
         &mut self,
         delta: f32,
@@ -1597,6 +1706,7 @@ impl FpsRuntime {
         candidates: &mut Vec<crate::amok::Candidate>,
         damage: &mut Vec<FpsDamageFeedback>,
     ) -> Result<(), FpsRuntimeError> {
+        self.update_prism(delta, collision);
         if self.mirrors.iter().all(Option::is_none) {
             return Ok(());
         }
@@ -1637,7 +1747,11 @@ impl FpsRuntime {
                     FpsDamageEvent {
                         source_id: self.player_id(),
                         target_id,
-                        damage: 2,
+                        damage: if index == crate::mirror::PRISM {
+                            self.prism.damage()
+                        } else {
+                            2
+                        },
                         kind: FpsDamageKind::PlayerMelee,
                     },
                     damage,
@@ -1660,7 +1774,10 @@ impl FpsRuntime {
         damage: &mut Vec<FpsDamageFeedback>,
     ) -> Result<(), FpsRuntimeError> {
         if let Some(index) = crate::mirror::slot(event.target_id) {
-            if event.damage != 0 {
+            if index == crate::mirror::PRISM {
+                self.prism.hurt(event.damage);
+            }
+            if event.damage != 0 && (index != crate::mirror::PRISM || self.prism.hp() == 0.0) {
                 self.mirrors[index] = None;
             }
             return Ok(());
@@ -1839,7 +1956,9 @@ impl FpsRuntime {
                             || !crate::mirror::overlaps(position, enemy.brain.position())
                     })
                 },
-                &mut self.mirrors,
+                (&mut self.mirrors[..crate::mirror::COUNT])
+                    .try_into()
+                    .expect("ordinary ally prefix"),
             );
         } else if pending.identity.code == 4 {
             self.wand_recharge.refresh();
@@ -1913,7 +2032,8 @@ impl FpsRuntime {
     const WAND_EFFECT_SNAPSHOT_WORDS: usize = Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS + 2;
     const STAMINA_EFFECT_SNAPSHOT_WORDS: usize = Self::WAND_EFFECT_SNAPSHOT_WORDS + 1;
     const AQUATIC_EFFECT_SNAPSHOT_WORDS: usize = Self::STAMINA_EFFECT_SNAPSHOT_WORDS + 2;
-    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::AQUATIC_EFFECT_SNAPSHOT_WORDS + 2;
+    const ARTIFACT_EFFECT_SNAPSHOT_WORDS: usize = Self::AQUATIC_EFFECT_SNAPSHOT_WORDS + 2;
+    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::ARTIFACT_EFFECT_SNAPSHOT_WORDS + 1;
 
     pub fn player_effect_snapshot(&self) -> [u64; Self::PLAYER_EFFECT_SNAPSHOT_WORDS] {
         let mut words = [0; Self::PLAYER_EFFECT_SNAPSHOT_WORDS];
@@ -1929,8 +2049,9 @@ impl FpsRuntime {
         words[Self::WAND_EFFECT_SNAPSHOT_WORDS] = self.exotic_stamina_remaining.to_bits();
         words[Self::STAMINA_EFFECT_SNAPSHOT_WORDS] = self.aquatic_budget as u64;
         words[Self::STAMINA_EFFECT_SNAPSHOT_WORDS + 1] = self.aquatic_fraction.to_bits();
-        words[Self::AQUATIC_EFFECT_SNAPSHOT_WORDS..]
+        words[Self::AQUATIC_EFFECT_SNAPSHOT_WORDS..Self::ARTIFACT_EFFECT_SNAPSHOT_WORDS]
             .copy_from_slice(&self.artifact_recharge.snapshot());
+        words[Self::ARTIFACT_EFFECT_SNAPSHOT_WORDS] = self.prism.snapshot();
         words
     }
 
@@ -1943,6 +2064,7 @@ impl FpsRuntime {
             || len == Self::WAND_EFFECT_SNAPSHOT_WORDS
             || len == Self::STAMINA_EFFECT_SNAPSHOT_WORDS
             || len == Self::AQUATIC_EFFECT_SNAPSHOT_WORDS
+            || len == Self::ARTIFACT_EFFECT_SNAPSHOT_WORDS
             || len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS
     }
 
@@ -2005,11 +2127,19 @@ impl FpsRuntime {
         } else {
             (0, 0.0)
         };
-        let artifact_recharge = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
-            ChargePulseClock::restore(&words[Self::AQUATIC_EFFECT_SNAPSHOT_WORDS..])
-                .ok_or(StatusError::InvalidSnapshot)?
+        let artifact_recharge = if len >= Self::ARTIFACT_EFFECT_SNAPSHOT_WORDS {
+            ChargePulseClock::restore(
+                &words[Self::AQUATIC_EFFECT_SNAPSHOT_WORDS..Self::ARTIFACT_EFFECT_SNAPSHOT_WORDS],
+            )
+            .ok_or(StatusError::InvalidSnapshot)?
         } else {
             ChargePulseClock::default()
+        };
+        let prism = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+            crate::prism::Guard::restore(words[Self::ARTIFACT_EFFECT_SNAPSHOT_WORDS])
+                .ok_or(StatusError::InvalidSnapshot)?
+        } else {
+            crate::prism::Guard::default()
         };
         let status = words[..status_len]
             .try_into()
@@ -2024,6 +2154,10 @@ impl FpsRuntime {
             self.player_blindness_remaining = blindness;
             self.wand_recharge = recharge;
             self.artifact_recharge = artifact_recharge;
+            self.prism = prism;
+            if prism.hp() < 1.0 {
+                self.mirrors[crate::mirror::PRISM] = None;
+            }
         }
         Ok(())
     }
@@ -2319,6 +2453,7 @@ impl FpsRuntime {
             self.lullaby.wake();
             self.scanner_remaining = 0.0;
             self.mirrors.fill(None);
+            self.prism = crate::prism::Guard::default();
             self.player_blindness_remaining = 0.0;
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
@@ -2820,7 +2955,7 @@ impl FpsRuntime {
             &mut buffers.amok_candidates,
             damage,
         )?;
-        let mirror_candidates = std::array::from_fn::<_, { crate::mirror::COUNT }, _>(|index| {
+        let mirror_candidates = std::array::from_fn::<_, { crate::mirror::SLOTS }, _>(|index| {
             let image = self.mirrors[index].filter(|image| image.revealed);
             crate::amok::Candidate {
                 id: crate::mirror::id(index),
@@ -2892,6 +3027,24 @@ impl FpsRuntime {
                 let mut sight = enemy.brain.config().sight_range;
                 if enemy.blindness_remaining > 0.0 {
                     sight = sight.min(BLIND_SIGHT_DISTANCE_SQUARED.sqrt());
+                }
+                // A visible engaged Prismatic guard actively intercepts threats
+                // around the hero without forcing aggro through walls.
+                let guard = mirror_candidates[crate::mirror::PRISM];
+                if guard.alive
+                    && perception.player_visible
+                    && Vec2::new(
+                        guard.position.x - player_position.x,
+                        guard.position.y - player_position.y,
+                    )
+                    .length()
+                        <= 4.0
+                {
+                    if let Some(protector) =
+                        crate::amok::target(source, sight.min(5.0), &[guard], collision)
+                    {
+                        return Some(protector);
+                    }
                 }
                 if perception.player_visible && !enemy.amok.active() {
                     sight = sight.min(
@@ -3057,6 +3210,7 @@ impl FpsRuntime {
             self.lullaby.wake();
             self.scanner_remaining = 0.0;
             self.mirrors.fill(None);
+            self.prism = crate::prism::Guard::default();
             self.player_blindness_remaining = 0.0;
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
@@ -4318,6 +4472,44 @@ mod tests {
     }
 
     #[test]
+    fn prism_typed_marker_unlocks_a_saved_dormant_multi_hit_reserve() {
+        let mut game = runtime(Vec2::new(12.5, 14.5));
+        game.player
+            .sync_campaign_position(Vec2::new(2.5, 2.5))
+            .unwrap();
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let token = game
+            .start_exotic_scroll(ExoticScrollKind::PrismaticImage, 16, 1, 5)
+            .unwrap();
+        for _ in 0..53 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+            assert!(!game.renew_prism(token, 6));
+        }
+        game.step(input(STEP, false, &[], None), collision).unwrap();
+        assert!(game.renew_prism(token, 6));
+        assert!(!game.renew_prism(token, 6));
+        assert_eq!(game.prism_render(), (25.0, None));
+        let event = FpsDamageEvent {
+            source_id: 7,
+            target_id: crate::mirror::id(crate::mirror::PRISM),
+            damage: 3,
+            kind: FpsDamageKind::EnemyMelee,
+        };
+        game.mirrors[crate::mirror::PRISM] =
+            Some(crate::mirror::Image::new(Vec2::new(3.5, 2.5), true));
+        game.apply_hostile_hit(event, &mut Vec::new()).unwrap();
+        assert_eq!(game.prism.hp(), 22.0);
+        assert!(game.mirrors[crate::mirror::PRISM].is_some());
+        let mut restored = runtime(Vec2::new(12.5, 14.5));
+        restored
+            .restore_player_effect_snapshot(&game.player_effect_snapshot())
+            .unwrap();
+        assert_eq!(restored.prism_render(), (22.0, None));
+        assert_eq!(restored.mirror_render_positions(), [None; 2]);
+    }
+
+    #[test]
     fn mirror_cast_spawns_two_real_allies_whose_strike_draws_hostile_damage() {
         use crate::tactical_slot::{Item, ItemKind};
         let map = open_collision();
@@ -4377,10 +4569,10 @@ mod tests {
             }
             game.step(input(STEP, false, &[], None), collision).unwrap();
             assert_eq!(game.scroll_receipt().unwrap().token, token);
-            assert!(game
-                .mirrors
+            assert!(game.mirrors[..crate::mirror::COUNT]
                 .iter()
                 .all(|image| image.is_some_and(|image| !image.revealed)));
+            assert!(game.mirrors[crate::mirror::PRISM].is_none());
             // Put one of the spawned allies into striking distance. Their other
             // real spawn still occupies its original slot and must survive.
             game.mirrors[0].as_mut().unwrap().position = Vec2::new(13.25, 14.5);

@@ -5,12 +5,14 @@ use crate::amok::{self, Candidate};
 use crate::controller::{GridCollision, Vec2};
 
 pub(crate) const COUNT: usize = 2;
+pub(crate) const PRISM: usize = COUNT;
+pub(crate) const SLOTS: usize = COUNT + 1;
 pub(crate) const RADIUS: f32 = 0.29;
 const REACH: f32 = 0.98;
 const WALK_SPEED: f32 = 2.5;
 const ATTACK_POSE: f32 = 4.0 / 15.0;
 const FOLLOW_DISTANCE: f32 = 2.25;
-const BASE_ID: u64 = u64::MAX - COUNT as u64 + 1;
+const BASE_ID: u64 = u64::MAX - SLOTS as u64 + 1;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Image {
@@ -69,20 +71,26 @@ pub(crate) fn spawn(
                 .flatten()
                 .all(|image| !overlaps(position, image.position))
         {
-            images[slot] = Some(Image {
-                position,
-                revealed: false,
-                cooldown: 0.0,
-                retarget_in: 0.0,
-                target_id: None,
-                last_seen: None,
-                waypoint: None,
-                route_delay: 0.0,
-                yaw: 0.0,
-                walk_time: 0.0,
-                attack_time: 0.0,
-                moving: false,
-            });
+            images[slot] = Some(Image::new(position, false));
+        }
+    }
+}
+
+impl Image {
+    pub(crate) fn new(position: Vec2, revealed: bool) -> Self {
+        Self {
+            position,
+            revealed,
+            cooldown: 0.0,
+            retarget_in: 0.0,
+            target_id: None,
+            last_seen: None,
+            waypoint: None,
+            route_delay: 0.0,
+            yaw: 0.0,
+            walk_time: 0.0,
+            attack_time: 0.0,
+            moving: false,
         }
     }
 }

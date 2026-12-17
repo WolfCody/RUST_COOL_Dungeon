@@ -70,6 +70,16 @@ These checks do not replace Android playtesting.
 - **Read:** Foresight uses the original saved 400-turn buff and circular
   radius-eight search on cast and movement, revealing hidden doors/traps
   and mapping nearby cells. Its duration uses the 3D fixed-step clock.
+- **Read:** Prismatic Image primes one durable reserve at the original
+  level-based maximum HP. It projects only for nearby engaged enemies,
+  prioritizes interception around the hero, chases and strikes through Rust,
+  and takes real melee, bolt and projectile damage. When pressure subsides it
+  returns its remaining HP to reserve. Reading another scroll replenishes
+  the same reserve; no ordinary Mirror slot is used. Remaining HP survives
+  save/floor changes and ordinary 2D reserve handoff. Active, empowered or
+  Stasis-bound legacy 2D guardians are not converted or duplicated; casting
+  is blocked with the scroll retained. Its deterministic native strike and
+  defense do not execute 2D rings, armor glyphs, or the original death fade.
 - **Read:** Mystical Energy restores charges to uncursed equipped artifacts
   for 30 pulses, not to wands or firearms. Pending pulses are saved; a mode
   switch carries the remaining whole pulses through the original buff.
@@ -87,7 +97,7 @@ These checks do not replace Android playtesting.
 | Family | Items |
 | --- | --- |
 | 10 exotic potions | Cleansing, Corrosive Gas, Divine Inspiration, Dragon's Breath, Earthen Armor, Magical Sight, Shielding, Shrouding Fog, Snap Freeze, Storm Clouds |
-| 8 exotic scrolls | Anti-Magic, Challenge, Dread, Enchantment, Metamorphosis, Prismatic Image, Psionic Blast, Siren's Song |
+| 7 exotic scrolls | Anti-Magic, Challenge, Dread, Enchantment, Metamorphosis, Psionic Blast, Siren's Song |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
 | 4 elixirs | Arcane Armor, Dragon's Blood, Icy Touch, Toxic Essence |
 

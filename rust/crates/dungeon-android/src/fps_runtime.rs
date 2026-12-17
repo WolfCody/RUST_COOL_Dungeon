@@ -352,6 +352,7 @@ const EXOTIC_OUTPUT_FLOATS: usize = RAGE_OUTPUT_FLOATS + 1;
 const MIRROR_OUTPUT_FLOATS: usize = EXOTIC_OUTPUT_FLOATS + 2 * 4;
 const AQUATIC_OUTPUT_FLOATS: usize = MIRROR_OUTPUT_FLOATS + 1;
 const MIRROR_POSE_OUTPUT_FLOATS: usize = AQUATIC_OUTPUT_FLOATS + 2 * 2;
+const PRISM_OUTPUT_FLOATS: usize = MIRROR_POSE_OUTPUT_FLOATS + 7;
 
 fn nearby_secret_door(tiles: &[i32], width: usize, height: usize, pos: Vec2) -> Option<usize> {
     const SECRET_DOOR: i32 = 16; // Legacy campaign Terrain.SECRET_DOOR.
@@ -410,13 +411,12 @@ fn valid_output_len(len: usize) -> bool {
         || len == MIRROR_OUTPUT_FLOATS
         || len == AQUATIC_OUTPUT_FLOATS
         || len == MIRROR_POSE_OUTPUT_FLOATS
+        || len == PRISM_OUTPUT_FLOATS
 }
 
-fn effect_hud_tail(
-    session: &AndroidFpsSession,
-) -> [f32; MIRROR_POSE_OUTPUT_FLOATS - OUTPUT_FLOATS] {
+fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; PRISM_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    let mut tail = [0.0; MIRROR_POSE_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    let mut tail = [0.0; PRISM_OUTPUT_FLOATS - OUTPUT_FLOATS];
     tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
         session
             .runtime
@@ -509,6 +509,16 @@ fn effect_hud_tail(
         if let Some((yaw, animation)) = pose {
             words.copy_from_slice(&[yaw, animation]);
         }
+    }
+    let (health, prism) = session.runtime.prism_render();
+    let prism_words = &mut tail[MIRROR_POSE_OUTPUT_FLOATS - OUTPUT_FLOATS..];
+    prism_words[6] = health;
+    if let Some((position, yaw, animation)) = prism {
+        let height = session
+            .height_field
+            .floor_at(position.x, position.y)
+            .map_or(0.0, |sample| sample.height);
+        prism_words[..6].copy_from_slice(&[position.x, position.y, height, 1.0, yaw, animation]);
     }
     tail
 }
@@ -6620,6 +6630,26 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Err(dungeon_fps::consumable::UseError::TargetRequired) => -1,
         Err(_) => 0,
     }
+}
+
+/// Activate a prismatic reserve only after Java checks the committed item stack.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeRenewPrism(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    token: jlong,
+    level: jint,
+) -> jboolean {
+    let (Ok(token), Ok(level)) = (u64::try_from(token), u8::try_from(level)) else {
+        return 0;
+    };
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    u8::from(session.live && session.runtime.renew_prism(token, level))
 }
 
 /// Direct exotic codes are deliberately not looked up in the standard map.
