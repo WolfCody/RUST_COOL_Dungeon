@@ -153,6 +153,12 @@ These checks do not replace Android playtesting.
   off-roster mobs, and actor types outside the active native roster are not
   available as 3D targets; the ordinary 2D selection remains unchanged.
 
+- **Read:** Challenge beckons hostiles to the caster and marks the original
+  passable/avoid arena footprint in red. Rust applies the 0.67× damage
+  factor before armor, and tracks 100 active seconds while the player
+  remains inside. Saving on the same floor preserves the arena; leaving
+  it or changing floors ends it. Cancelled/stale casts do not start an arena.
+
 - **Throw:** No exotic throw effects are enabled. Unsupported items stay
   in the inventory and cannot resolve as the ordinary ingredient.
 
@@ -171,7 +177,6 @@ These checks do not replace Android playtesting.
 | Family | Items |
 | --- | --- |
 | 5 exotic potions | Corrosive Gas, Dragon's Breath, Shrouding Fog, Snap Freeze, Storm Clouds |
-| 1 exotic scroll | Challenge |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
 | 3 elixirs | Dragon's Blood, Icy Touch, Toxic Essence |
 

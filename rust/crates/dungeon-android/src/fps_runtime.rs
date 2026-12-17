@@ -2426,6 +2426,8 @@ impl AndroidFpsSession {
         // Actual campaign corrections must not blend the pre-teleport camera
         // across geometry, even when the relocation is shorter than one tile.
         if relocated {
+            let cell = player_position.y as usize * self.width + player_position.x as usize;
+            self.runtime.reconcile_challenge_position(cell);
             if let Some(floor) = collision.floor_height_at(player_position) {
                 self.runtime
                     .sync_player_floor_height(floor)
@@ -7912,6 +7914,196 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             .runtime
             .reconcile_campaign_cripple(remaining)
             .is_ok(),
+    )
+}
+
+fn challenge_mesh(session: &AndroidFpsSession) -> Vec<f32> {
+    let cells = session.runtime.challenge_cells();
+    let mut vertices = Vec::with_capacity(cells.len().saturating_mul(42));
+    for &cell in cells {
+        if session.tile_types[cell] == 0 || session.solid[cell] {
+            continue;
+        }
+        let (x, y) = (cell % session.width, cell / session.width);
+        let x1 = x as f32 + 0.025;
+        let y1 = y as f32 + 0.025;
+        let x2 = x as f32 + 0.975;
+        let y2 = y as f32 + 0.975;
+        for (neighbor, ax, ay, bx, by) in [
+            ((x > 0).then(|| cell - 1), x1, y1, x1, y2),
+            ((x + 1 < session.width).then_some(cell + 1), x2, y1, x2, y2),
+            ((y > 0).then(|| cell - session.width), x1, y1, x2, y1),
+            (
+                (y + 1 < session.height).then_some(cell + session.width),
+                x1,
+                y2,
+                x2,
+                y2,
+            ),
+        ] {
+            if neighbor.is_some_and(|n| {
+                cells.binary_search(&n).is_ok() && !session.solid[n] && session.tile_types[n] != 0
+            }) {
+                continue;
+            }
+            let (Some(a), Some(b)) = (
+                session.height_field.floor_at(ax, ay),
+                session.height_field.floor_at(bx, by),
+            ) else {
+                continue;
+            };
+            let mut point =
+                |x, y, z, alpha| vertices.extend_from_slice(&[x, y, z, 1.0, 0.10, 0.035, alpha]);
+            let az = a.height + 0.035;
+            let bz = b.height + 0.035;
+            point(ax, ay, az, 0.74);
+            point(bx, by, bz, 0.74);
+            point(bx, by, bz + 0.37, 0.03);
+            point(ax, ay, az, 0.74);
+            point(bx, by, bz + 0.37, 0.03);
+            point(ax, ay, az + 0.37, 0.03);
+        }
+    }
+    vertices
+}
+
+/// Cold Rust-produced boundary; reuse the same GL mesh until the next cast.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeChallengeMesh(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jfloatArray {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return std::ptr::null_mut();
+    };
+    let vertices = challenge_mesh(session);
+    let Ok(out) = env.new_float_array(vertices.len() as i32) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_float_array_region(&out, 0, &vertices).is_err() {
+        return std::ptr::null_mut();
+    }
+    out.into_raw()
+}
+
+/// Commit only after the legacy backpack still owns the exact scroll.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeConfirmChallenge(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    token: jlong,
+    blocking: JBooleanArray<'_>,
+) -> jboolean {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    let Ok(grid) = dungeon_core::grid::Grid::new(session.width, session.height) else {
+        return 0;
+    };
+    if token <= 0 || env.get_array_length(&blocking).ok() != Some(grid.area() as i32) {
+        return 0;
+    }
+    let mut raw = vec![0; grid.area()];
+    if env
+        .get_boolean_array_region(&blocking, 0, &mut raw)
+        .is_err()
+    {
+        return 0;
+    }
+    let los: Vec<bool> = raw.into_iter().map(|cell| cell != 0).collect();
+    u8::from(session.runtime.confirm_challenge(
+        token as u64,
+        dungeon_fps::runtime::ChallengeTerrain {
+            grid,
+            depth: session.depth,
+            blocking: &los,
+            passable: &session.ballistica_passable,
+            avoid: &session.ballistica_avoid,
+        },
+    ))
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeChallengeStatus(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    cell: jint,
+) -> jfloat {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0.0;
+    };
+    if cell >= 0 && !session.runtime.challenge_protects(cell as usize) {
+        return 0.0;
+    }
+    session.runtime.challenge_remaining()
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeChallengeSnapshot(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jintArray {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return std::ptr::null_mut();
+    };
+    if session.runtime.challenge_remaining() <= 0.0 {
+        return std::ptr::null_mut();
+    }
+    let cells = session.runtime.challenge_cells();
+    let mut packet = Vec::with_capacity(cells.len() + 1);
+    packet.push(session.runtime.challenge_remaining().to_bits() as i32);
+    packet.extend(cells.iter().map(|&cell| cell as i32));
+    let Ok(out) = env.new_int_array(packet.len() as i32) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_int_array_region(&out, 0, &packet).is_err() {
+        return std::ptr::null_mut();
+    }
+    out.into_raw()
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeRestoreChallenge(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    packet: JIntArray<'_>,
+) -> jboolean {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    let Ok(grid) = dungeon_core::grid::Grid::new(session.width, session.height) else {
+        return 0;
+    };
+    let Ok(len) = env.get_array_length(&packet) else {
+        return 0;
+    };
+    if len < 2 || len as usize > grid.area() + 1 {
+        return 0;
+    }
+    let mut data = vec![0; len as usize];
+    if env.get_int_array_region(&packet, 0, &mut data).is_err() {
+        return 0;
+    }
+    let cells = data[1..].iter().map(|&cell| cell as usize).collect();
+    u8::from(
+        session
+            .runtime
+            .restore_challenge(grid, f32::from_bits(data[0] as u32), cells),
     )
 }
 

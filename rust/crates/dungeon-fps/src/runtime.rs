@@ -8,6 +8,8 @@
 
 mod berserk;
 pub use berserk::{BladeEvent, BERSERK_HEAVY_REACH};
+mod challenge;
+pub use challenge::ChallengeTerrain;
 mod exotic_scroll;
 use exotic_scroll::PendingExoticScroll;
 pub use exotic_scroll::{ExoticScrollKind, ExoticScrollReceipt};
@@ -606,6 +608,8 @@ pub struct FpsRuntime {
     pending_scroll: Option<PendingScroll>,
     pending_exotic_scroll: Option<PendingExoticScroll>,
     exotic_scroll_receipt: Option<ExoticScrollReceipt>,
+    challenge: challenge::Arena,
+    challenge_receipt_used: bool,
     pending_drink: Option<PendingDrink>,
     drink_fx: Option<DrinkFx>,
     scroll_receipt: Option<ScrollReceipt>,
@@ -666,6 +670,8 @@ impl FpsRuntime {
             pending_scroll: self.pending_scroll,
             pending_exotic_scroll: self.pending_exotic_scroll,
             exotic_scroll_receipt: self.exotic_scroll_receipt,
+            challenge: self.challenge.clone(),
+            challenge_receipt_used: self.challenge_receipt_used,
             pending_drink: self.pending_drink,
             drink_fx: self.drink_fx,
             scroll_receipt: self.scroll_receipt,
@@ -737,6 +743,8 @@ impl FpsRuntime {
             pending_scroll: None,
             pending_exotic_scroll: None,
             exotic_scroll_receipt: None,
+            challenge: Default::default(),
+            challenge_receipt_used: false,
             pending_drink: None,
             drink_fx: None,
             scroll_receipt: None,
@@ -1317,6 +1325,7 @@ impl FpsRuntime {
             self.anti_magic_remaining = 0.0;
             self.barkskin = crate::barkskin::Barkskin::default();
             self.arcane_armor = Default::default();
+            self.challenge = Default::default();
             self.reconcile_barrier(0, 0.0);
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
@@ -2346,6 +2355,7 @@ impl FpsRuntime {
                     event,
                     DamageModifiers {
                         post_champion_reductions: &reductions,
+                        pre_resistance_multipliers: self.challenge_damage_multipliers(),
                         ..DamageModifiers::neutral()
                     },
                 )
@@ -3017,6 +3027,10 @@ impl FpsRuntime {
             (self.anti_magic_remaining - f64::from(input.delta_seconds)).max(0.0);
         self.barkskin.advance(input.delta_seconds);
         self.arcane_armor.advance(input.delta_seconds);
+        self.advance_challenge(
+            input.delta_seconds,
+            collision.cell_at(self.player.position()),
+        );
         self.advance_barrier(input.delta_seconds);
         self.wand_recharge.advance(input.delta_seconds);
         self.artifact_recharge.advance(input.delta_seconds);
@@ -3052,6 +3066,7 @@ impl FpsRuntime {
             self.anti_magic_remaining = 0.0;
             self.barkskin = crate::barkskin::Barkskin::default();
             self.arcane_armor = Default::default();
+            self.challenge = Default::default();
             self.reconcile_barrier(0, 0.0);
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
@@ -3326,10 +3341,18 @@ impl FpsRuntime {
         }
 
         let player_id = self.player_id();
-        advance_realtime_status(&mut self.player_health, input.delta_seconds, damage)?;
+        self.advance_challenge(0.0, collision.cell_at(self.player.position()));
+        let environmental = self.challenge_damage_multipliers();
+        advance_realtime_status(
+            &mut self.player_health,
+            input.delta_seconds,
+            environmental,
+            damage,
+        )?;
         for enemy in &mut self.enemies {
             let hp_before = enemy.health.vitals().hp();
-            let died = advance_realtime_status(&mut enemy.health, input.delta_seconds, damage)?;
+            let died =
+                advance_realtime_status(&mut enemy.health, input.delta_seconds, &[], damage)?;
             if enemy.health.vitals().hp() < hp_before {
                 enemy.brain.wake_from_lullaby();
             }
@@ -3455,15 +3478,15 @@ impl FpsRuntime {
                 damage: impact.damage,
                 kind: FpsDamageKind::EnemyProjectile,
             };
-            let vulnerable_multiplier = [1.33_f32];
             let post_armor_multipliers: &[f32] = if self.player_status_effects.is_vulnerable() {
-                &vulnerable_multiplier
+                &[1.33]
             } else {
                 &[]
             };
             let reduction = [self.physical_armor_reduction(event)];
             let modifiers = DamageModifiers {
                 post_champion_reductions: &reduction,
+                pre_resistance_multipliers: self.challenge_damage_multipliers(),
                 post_armor_multipliers,
                 ..DamageModifiers::neutral()
             };
@@ -3915,9 +3938,8 @@ impl FpsRuntime {
             } else {
                 0
             };
-            let vulnerable_multiplier = [1.33_f32];
             let post_armor_multipliers: &[f32] = if self.player_status_effects.is_vulnerable() {
-                &vulnerable_multiplier
+                &[1.33]
             } else {
                 &[]
             };
@@ -3925,6 +3947,7 @@ impl FpsRuntime {
             let modifiers = DamageModifiers {
                 immune,
                 post_champion_reductions: &armor_reductions,
+                pre_resistance_multipliers: self.challenge_damage_multipliers(),
                 post_armor_multipliers,
                 ..DamageModifiers::neutral()
             };
@@ -3987,6 +4010,7 @@ impl FpsRuntime {
             self.anti_magic_remaining = 0.0;
             self.barkskin = crate::barkskin::Barkskin::default();
             self.arcane_armor = Default::default();
+            self.challenge = Default::default();
             self.reconcile_barrier(0, 0.0);
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
@@ -4012,6 +4036,9 @@ impl FpsRuntime {
         let player_teleported = teleport_cast
             && self.player_health.vitals().is_alive()
             && self.finish_scroll(input.enemy_senses, collision);
+        if player_teleported {
+            self.advance_challenge(0.0, collision.cell_at(self.player.position()));
+        }
         let aim_ray = if player_teleported {
             self.player.aim_ray().map_err(FpsRuntimeError::Controller)?
         } else {
@@ -4051,6 +4078,7 @@ impl FpsRuntime {
 fn advance_realtime_status(
     target: &mut FpsTargetState,
     delta_seconds: f32,
+    pre_resistance_multipliers: &[f32],
     damage: &mut Vec<FpsDamageFeedback>,
 ) -> Result<Option<u64>, FpsRuntimeError> {
     if !target.vitals().is_alive() {
@@ -4072,7 +4100,13 @@ fn advance_realtime_status(
             },
         };
         let resolution = target
-            .apply_damage_event(event, DamageModifiers::neutral())
+            .apply_damage_event(
+                event,
+                DamageModifiers {
+                    pre_resistance_multipliers,
+                    ..DamageModifiers::neutral()
+                },
+            )
             .map_err(FpsRuntimeError::Damage)?;
         damage.push(FpsDamageFeedback::from_resolution(event, resolution));
         if resolution.target_died {
@@ -7979,6 +8013,75 @@ mod tests {
         }
         armored.barkskin.advance(600.0);
         assert_eq!(armored.barkskin_level(), 0);
+    }
+
+    #[test]
+    fn challenge_confirmation_protects_native_hits_and_expires_outside() {
+        let map = open_collision();
+        let grid = dungeon_core::grid::Grid::new(20, 20).unwrap();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let passable: Vec<_> = map.iter().map(|&wall| !wall).collect();
+        let avoid = [false; 400];
+        let terrain = || ChallengeTerrain {
+            grid,
+            depth: 5,
+            blocking: &map,
+            passable: &passable,
+            avoid: &avoid,
+        };
+        let mut game = runtime(Vec2::new(10.5, 10.0));
+        let canceled = game
+            .start_exotic_scroll(ExoticScrollKind::Challenge, 14, 2, 10)
+            .unwrap();
+        assert!(!game.confirm_challenge(canceled, terrain()));
+        assert!(game.cancel_identify_scroll(canceled));
+        assert!(!game.confirm_challenge(canceled, terrain()));
+        let token = game
+            .start_exotic_scroll(ExoticScrollKind::Challenge, 14, 2, 10)
+            .unwrap();
+        for _ in 0..60 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+        }
+        assert!(game.exotic_scroll_receipt().is_some());
+        assert_eq!(game.challenge_remaining(), 0.0);
+        let mut control = game.clone();
+        assert!(game.confirm_challenge(token, terrain()));
+        let origin = collision.cell_at(game.player.position()).unwrap();
+        assert!(game.challenge_protects(origin));
+        assert_eq!(game.challenge_cells().len(), 9);
+        assert_eq!(
+            game.enemies[0].brain.last_known_target(),
+            Some(game.player.position())
+        );
+        assert!(!game.confirm_challenge(token, terrain()));
+        assert_eq!(game.challenge_remaining(), 100.0);
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            magic_bolt_path_clear: true,
+            noise: None,
+        }];
+        // Re-share an identical damage roll and attack pose between the
+        // protected and control fixtures; only the arena differs on contact.
+        control.enemies = game.enemies.clone();
+        for subject in [&mut game, &mut control] {
+            subject
+                .step(input(0.01, false, &senses, None), collision)
+                .unwrap();
+        }
+        let protected = game
+            .step(input(0.25, false, &senses, None), collision)
+            .unwrap();
+        let unprotected = control
+            .step(input(0.25, false, &senses, None), collision)
+            .unwrap();
+        assert!(protected.player_hp > unprotected.player_hp);
+        assert_eq!(protected.damage[0].event.kind, FpsDamageKind::EnemyMelee);
+        assert_eq!(unprotected.damage[0].event.kind, FpsDamageKind::EnemyMelee);
+        assert!(!game.challenge_protects(0));
+        game.reconcile_challenge_position(0);
+        assert_eq!(game.challenge_remaining(), 0.0);
+        assert!(game.challenge_cells().is_empty());
     }
 
     #[test]

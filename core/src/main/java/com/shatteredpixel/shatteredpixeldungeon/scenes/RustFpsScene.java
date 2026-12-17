@@ -32,6 +32,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfMagicMappi
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.AllyBuff;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfSirensSong;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ExoticScroll;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfChallenge;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfDivination;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfPassage;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfForesight;
@@ -973,6 +974,7 @@ public final class RustFpsScene extends PixelScene {
             take2DBarkskin();
             take2DArcaneArmor();
             take2DAntiMagic();
+            restoreCampaignChallenge();
             importCampaignBarrier();
             wandRechargeActive = live && activeLevelSnapshot != null;
             artifactRechargeActive = live && activeLevelSnapshot != null;
@@ -1214,6 +1216,7 @@ public final class RustFpsScene extends PixelScene {
     private static final int EXOTIC_DREAD = 8;
     private static final float DREAD_ESCAPED = -1024f;
     private final boolean[] mirroredDread = new boolean[RustFpsBridge.MAX_ENEMIES];
+    private static final int EXOTIC_CHALLENGE = 11;
 
     private static int directExoticScrollCode(Item item) {
         if (item instanceof ScrollOfDread) return EXOTIC_DREAD;
@@ -1229,6 +1232,7 @@ public final class RustFpsScene extends PixelScene {
         if (item instanceof ScrollOfPassage) return EXOTIC_PASSAGE;
         if (item instanceof ScrollOfMysticalEnergy) return 4;
         if (item instanceof ScrollOfEnchantment) return EXOTIC_ENCHANTMENT;
+        if (item instanceof ScrollOfChallenge) return EXOTIC_CHALLENGE;
         return 0;
     }
 
@@ -2416,6 +2420,27 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
+    private void restoreCampaignChallenge() {
+        if (!live || bridge == null || activeLevelSnapshot == null
+                || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) return;
+        Hero hero = Dungeon.hero;
+        int[] saved = hero.fpsChallengeArena();
+        hero.fpsChallengeArena(null);
+        if (saved != null && saved.length >= 4 && saved[0] == Dungeon.depth && saved[1] == Dungeon.branch) {
+            bridge.restoreChallenge(java.util.Arrays.copyOfRange(saved, 2, saved.length));
+        }
+        ScrollOfChallenge.ChallengeArena classic = hero.buff(ScrollOfChallenge.ChallengeArena.class);
+        if (classic != null && bridge.restoreChallenge(classic.fpsSnapshot())) classic.detach();
+    }
+
+    public static boolean campaignChallengeProtects(Char target) {
+        if (target == null || target != Dungeon.hero || Game.instance == null
+                || !(Game.scene() instanceof RustFpsScene)) return false;
+        RustFpsScene fps = (RustFpsScene)Game.scene();
+        return fps.live && fps.bridge != null && fps.activeLevelSnapshot != null
+                && fps.activeLevelSnapshot.isCurrentFloor() && fps.bridge.challengeProtects(target.pos);
+    }
+
     private void finishTacticalScroll() {
         if (tacticalScrollToken == 0 || bridge == null) return;
         int status = bridge.tacticalScroll(tacticalScrollToken, 0);
@@ -2551,6 +2576,11 @@ public final class RustFpsScene extends PixelScene {
                                     () -> tacticalMetamorphosis.apply(Dungeon.hero));
                     if (valid) refreshTacticalCampaignWorld = true;
                 }
+                if (valid && exoticScrollCode == EXOTIC_CHALLENGE) {
+                    valid = activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+                            && Dungeon.hero != null && Dungeon.hero.isAlive()
+                            && bridge.confirmChallenge(tacticalScrollToken, Dungeon.level.losBlocking);
+                }
                 if (valid) {
                     Item source = tacticalScrollSource;
                     debitTacticalItem(source);
@@ -2592,6 +2622,10 @@ public final class RustFpsScene extends PixelScene {
                         com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.CHARMS);
                         com.watabou.noosa.audio.Sample.INSTANCE.playDelayed(Assets.Sounds.LULLABY, 0.1f);
                         showFpsHudFeedback("SIREN'S SONG");
+                    } else if (exoticScrollCode == EXOTIC_CHALLENGE) {
+                        revealTacticalItem(source);
+                        com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.CHALLENGE);
+                        showFpsHudFeedback("CHALLENGE / STAY IN THE ARENA");
                     } else if (source instanceof ScrollOfForesight) {
                         ((ScrollOfForesight)source).applyForFps(Dungeon.hero);
                         lastForesightCell = Dungeon.hero.pos;
@@ -2784,6 +2818,16 @@ public final class RustFpsScene extends PixelScene {
                 && scene.activeLevelSnapshot != null && scene.activeLevelSnapshot.isCurrentFloor()) {
             long[] words = scene.bridge.realtimeStatus();
             if (words != null) owner.fpsRealtimeStatus(words);
+            int[] challenge = scene.bridge.challengeSnapshot();
+            if (challenge == null) {
+                owner.fpsChallengeArena(null);
+            } else {
+                int[] saved = new int[challenge.length + 2];
+                saved[0] = Dungeon.depth;
+                saved[1] = Dungeon.branch;
+                System.arraycopy(challenge, 0, saved, 2, challenge.length);
+                owner.fpsChallengeArena(saved);
+            }
         }
     }
 
@@ -6491,6 +6535,10 @@ public final class RustFpsScene extends PixelScene {
             boolean harmful = realtimeEffects.length() != 0;
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.MAGICAL_SIGHT_SECONDS], "MAGICAL SIGHT");
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.ANTI_MAGIC_SECONDS], "ANTI-MAGIC");
+            if (bridge.challengeSeconds() > 0f) {
+                if (realtimeEffects.length() > 0) realtimeEffects.append("  ");
+                realtimeEffects.append("CHALLENGE ").append((int)Math.ceil(bridge.challengeSeconds()));
+            }
             int barkskin = (int)state[RustFpsBridge.BARKSKIN_LEVEL];
             if (barkskin > 0) {
                 if (realtimeEffects.length() > 0) realtimeEffects.append("  ");

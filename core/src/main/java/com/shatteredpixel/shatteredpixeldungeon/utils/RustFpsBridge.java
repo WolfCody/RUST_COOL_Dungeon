@@ -969,6 +969,7 @@ public final class RustFpsBridge implements AutoCloseable {
         if (doorVersion < 0L) {
             throw new IllegalStateException("Rust FPS simulation step failed");
         }
+        updateChallengeReadout((int)state[FIXED_STEPS]);
         if (checkpoint) {
             RuntimeDiagnostics.mark("RustFpsBridge: nativeStep " + diagnosticStep + " complete");
         }
@@ -1122,6 +1123,60 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     private static native boolean nativeReconcileCampaignCripple(long handle, float remaining);
+
+    private static final float[] NO_CHALLENGE_MESH = new float[0];
+    private float[] challengeMesh = NO_CHALLENGE_MESH;
+    private float challengeSeconds;
+    private int challengeReadoutSteps;
+
+    public boolean confirmChallenge(long token, boolean[] losBlocking) {
+        if (handle == 0 || !nativeConfirmChallenge(handle, token, losBlocking)) return false;
+        loadChallengeReadout();
+        return true;
+    }
+
+    public int[] challengeSnapshot() {
+        return handle == 0 || challengeSeconds <= 0f ? null : nativeChallengeSnapshot(handle);
+    }
+
+    public boolean restoreChallenge(int[] packet) {
+        if (handle == 0 || packet == null || !nativeRestoreChallenge(handle, packet)) return false;
+        loadChallengeReadout();
+        return true;
+    }
+
+    public float challengeSeconds() { return challengeSeconds; }
+    public float[] challengeMesh() { return challengeMesh; }
+    public boolean challengeProtects(int cell) {
+        // Cold original Java damage/hunger callbacks, not frame updates.
+        return handle != 0 && cell >= 0 && challengeSeconds > 0f
+                && nativeChallengeStatus(handle, cell) > 0f;
+    }
+
+    private void loadChallengeReadout() {
+        challengeSeconds = nativeChallengeStatus(handle, -1);
+        float[] vertices = nativeChallengeMesh(handle);
+        challengeMesh = vertices == null ? NO_CHALLENGE_MESH : vertices;
+        challengeReadoutSteps = 0;
+    }
+
+    private void updateChallengeReadout(int steps) {
+        if (challengeSeconds <= 0f || steps <= 0) return;
+        challengeReadoutSteps += steps;
+        if (challengeReadoutSteps >= 12) {
+            // Presentation polls only while active (~10Hz); Rust timers and
+            // mitigation never depend on this cached HUD/mesh readout.
+            challengeSeconds = nativeChallengeStatus(handle, -1);
+            challengeReadoutSteps = 0;
+            if (challengeSeconds <= 0f) challengeMesh = NO_CHALLENGE_MESH;
+        }
+    }
+
+    private static native boolean nativeConfirmChallenge(long handle, long token, boolean[] losBlocking);
+    private static native boolean nativeRestoreChallenge(long handle, int[] packet);
+    private static native float nativeChallengeStatus(long handle, int cell);
+    private static native int[] nativeChallengeSnapshot(long handle);
+    private static native float[] nativeChallengeMesh(long handle);
 
     public String backpackNameForId(int instanceId) {
         int index = instanceId - 1;
