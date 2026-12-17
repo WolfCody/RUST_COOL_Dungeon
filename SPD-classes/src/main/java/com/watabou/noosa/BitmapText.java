@@ -346,13 +346,13 @@ public class BitmapText extends Visual {
 		
 		public static Font colorMarked( SmartTexture tex, int color, String chars ) {
 			Font font = new Font( tex );
-			font.splitBy( tex.bitmap, tex.height, color, chars );
+			font.splitBy( tex.pixelMap(), tex.height, color, chars );
 			return font;
 		}
 		 
 		public static Font colorMarked( SmartTexture tex, int height, int color, String chars ) {
 			Font font = new Font( tex );
-			font.splitBy( tex.bitmap, height, color, chars );
+			font.splitBy( tex.pixelMap(), height, color, chars );
 			return font;
 		}
 		

@@ -887,6 +887,8 @@ public final class RustFpsScene extends PixelScene {
     public void create() {
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: begin");
         super.create();
+        // No need to keep decoded copies of classic assets during FPS rendering.
+        com.watabou.gltextures.TextureCache.trimFilePixels();
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: after super.create");
 
         // Combat FPS retains its world-only audio. In town, the speaker

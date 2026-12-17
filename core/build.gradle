@@ -52,7 +52,8 @@ def campaignChecks = tasks.register('testCampaignJni') {
     LootDeckParity: 'items.LootDeckParityTest',
     MobRotationParity: 'actors.mobs.MobRotationParityTest',
     MobNavigation: 'actors.mobs.MobNavigationTest',
-    WolfDevSettings: 'scenes.WolfDevSettingsTest'
+    WolfDevSettings: 'scenes.WolfDevSettingsTest',
+    TextureMemory: 'scenes.TextureMemoryTest'
 ].each { label, testClass ->
     def comparison = tasks.register("test${label}", JavaExec) {
         dependsOn testClasses, hostLibrary

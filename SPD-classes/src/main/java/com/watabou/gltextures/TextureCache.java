@@ -27,6 +27,7 @@ import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.utils.GdxRuntimeException;
 import com.watabou.glwrap.Texture;
 
+import java.util.Arrays;
 import java.util.HashMap;
 
 public class TextureCache {
@@ -56,7 +57,7 @@ public class TextureCache {
 	
 	public synchronized static SmartTexture createGradient( int... colors ) {
 		
-		final String key = "" + colors;
+		final String key = "gradient:" + Arrays.toString(colors);
 		
 		if (all.containsKey( key )) {
 			
@@ -121,7 +122,9 @@ public class TextureCache {
 			
 		} else {
 
-			SmartTexture tx = new SmartTexture( getBitmap( src ) );
+			SmartTexture tx = src instanceof String
+					? new SmartTexture((String) src, getBitmap(src))
+					: new SmartTexture(getBitmap(src));
 			all.put( src, tx );
 			return tx;
 		}
@@ -137,7 +140,21 @@ public class TextureCache {
 		
 	}
 	
+	/** Drop only reproducible native pixel storage; keep texture objects and mutable data. */
+	public synchronized static long trimFilePixels() {
+		long bytes = 0;
+		for (SmartTexture tx : all.values()) bytes += tx.releaseFilePixels();
+		return bytes;
+	}
+
+	public synchronized static long residentPixmapBytes() {
+		long bytes = 0;
+		for (SmartTexture tx : all.values()) bytes += tx.residentPixelBytes();
+		return bytes;
+	}
+
 	public synchronized static void reload() {
+		Texture.clear();
 		for (SmartTexture tx : all.values()) {
 			tx.reload();
 		}

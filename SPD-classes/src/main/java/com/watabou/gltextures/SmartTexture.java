@@ -37,7 +37,15 @@ public class SmartTexture extends Texture {
 	public int wModeH;
 	public int wModeV;
 	
+	// Mutable textures keep their pixels. File-backed textures may release this
+	// native allocation; use pixelMap() when reading an asset on the CPU.
 	public Pixmap bitmap;
+	private String assetPath;
+
+	SmartTexture(String assetPath, Pixmap bitmap) {
+		this(bitmap);
+		this.assetPath = assetPath;
+	}
 	
 	public Atlas atlas;
 
@@ -62,11 +70,13 @@ public class SmartTexture extends Texture {
 	}
 
 	@Override
-	protected void generate() {
+	protected synchronized void generate() {
+		Pixmap pixels = pixelMap();
 		super.generate();
-		bitmap( bitmap );
+		super.bitmap( pixels );
 		filter( fModeMin, fModeMax );
 		wrap( wModeH, wModeV );
+		releaseFilePixels();
 	}
 
 	@Override
@@ -86,29 +96,58 @@ public class SmartTexture extends Texture {
 	}
 	
 	@Override
-	public void bitmap( Pixmap bitmap ) {
-		super.bitmap( bitmap );
-		
+	public synchronized void bitmap( Pixmap bitmap ) {
+		// Explicit pixel updates turn this into a mutable texture. They cannot
+		// be reconstructed from an asset on context loss.
+		assetPath = null;
 		this.bitmap = bitmap;
 		width = bitmap.getWidth();
 		height = bitmap.getHeight();
+		if (id == -1) bind();
+		else super.bitmap(bitmap);
+	}
+
+	/** Borrow the decoded pixels on the render thread; do not retain or dispose them. */
+	public synchronized Pixmap pixelMap() {
+		if (bitmap == null && assetPath != null) {
+			bitmap = TextureCache.getBitmap(assetPath);
+		}
+		if (bitmap == null) throw new GdxRuntimeException("Texture pixels have been deleted");
+		return bitmap;
+	}
+
+	/** Native pixel-storage bytes, not Java object or GPU overhead. */
+	synchronized long residentPixelBytes() {
+		return bitmap == null ? 0 : bitmap.getPixels().capacity();
+	}
+
+	synchronized long releaseFilePixels() {
+		if (assetPath == null || bitmap == null) return 0;
+		long bytes = residentPixelBytes();
+		bitmap.dispose();
+		bitmap = null;
+		return bytes;
 	}
 	
-	public int getPixel( int x, int y ){
-		int color = bitmap.getPixel(x, y);
+	public synchronized int getPixel( int x, int y ){
+		int color = pixelMap().getPixel(x, y);
 		// convert from libGdx RGBA to Noosa ARGB
 		return ( (color << 24) | (color >>> 8) );
 	}
 	
 	public void reload() {
 		id = -1;
-		generate();
+		// File textures are restored on first bind, not all at once after EGL loss.
+		if (assetPath != null) releaseFilePixels();
+		else generate();
 	}
 	
 	@Override
-	public void delete() {
+	public synchronized void delete() {
 		
-		super.delete();
+		if (id != -1) super.delete();
+		id = -1;
+		assetPath = null;
 
 		if (bitmap != null)
 			bitmap.dispose();
