@@ -46,7 +46,8 @@ through the Java scene and Rust JNI, checking the animation marker, the exact
 debit and identification. The dedicated upgrade regression also checks
 equipped armor, wands, rings, canceled or removed stacks, and a real save
 round-trip. Specific effect suites cover behavior beyond the catalog smoke
-test. These checks do not replace Android playtesting.
+test. Android CI runs the same suite through `:core:testCampaignJni`.
+These checks do not replace Android playtesting.
 
 ## Direct exotic catalog
 
