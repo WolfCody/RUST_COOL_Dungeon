@@ -45,6 +45,11 @@ public class ElixirOfHoneyedHealing extends Elixir {
 	public void apply(Hero hero) {
 		PotionOfHealing.cure(hero);
 		PotionOfHealing.heal(hero);
+		nourish(hero);
+	}
+
+	/** Shared persistent food effects; no inventory spend or visual side effects. */
+	public void nourish(Hero hero) {
 		Buff.affect(hero, Hunger.class).satisfy(Hunger.HUNGRY/2f);
 		Talent.onFoodEaten(hero, Hunger.HUNGRY/2f, this);
 	}

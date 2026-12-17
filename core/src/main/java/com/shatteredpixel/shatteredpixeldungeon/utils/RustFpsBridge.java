@@ -539,6 +539,14 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native long nativeReserveAquaticElixir(long handle, int quantity,
                                                            boolean noHealing, int heroLevel);
 
+    public long reserveHoneyedElixir(int quantity, boolean noHealing, int heroLevel) {
+        requireOpen();
+        return nativeReserveHoneyedElixir(handle, quantity, noHealing, heroLevel);
+    }
+
+    private static native long nativeReserveHoneyedElixir(long handle, int quantity,
+                                                           boolean noHealing, int heroLevel);
+
     public int tacticalScroll(long token, int action) {
         requireOpen();
         return nativeTacticalScroll(handle, token, action);

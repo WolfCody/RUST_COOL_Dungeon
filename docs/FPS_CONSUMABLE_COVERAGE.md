@@ -73,6 +73,7 @@ These checks do not replace Android playtesting.
   maximum-health boost, which decays over the next five level-ups. Current
   and maximum HP synchronize with Rust at the typed drink marker.
 - **Crafted drink:** Feather Fall grants the original saved 50-turn protection. It ticks with the Rust simulation in 3D and the original landing spends 10 turns instead of applying chasm damage, bleeding or cripple.
+- **Crafted drink:** Honeyed Healing cures and heals (or poisons under NO_HEALING), restores the original half-ration hunger value, and triggers food talents. Throwing it to tame a bee is still unsupported.
 - **Throw:** No exotic throw effects are enabled. Unsupported items stay
   in the inventory and cannot resolve as the ordinary ingredient.
 
@@ -83,7 +84,7 @@ These checks do not replace Android playtesting.
 | 10 exotic potions | Cleansing, Corrosive Gas, Divine Inspiration, Dragon's Breath, Earthen Armor, Magical Sight, Shielding, Shrouding Fog, Snap Freeze, Storm Clouds |
 | 8 exotic scrolls | Anti-Magic, Challenge, Dread, Enchantment, Metamorphosis, Prismatic Image, Psionic Blast, Siren's Song |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
-| 5 elixirs | Arcane Armor, Dragon's Blood, Honeyed Healing, Icy Touch, Toxic Essence |
+| 4 elixirs | Arcane Armor, Dragon's Blood, Icy Touch, Toxic Essence |
 
 For each exotic effect, extend
 the disjoint direct catalog and check ordinary appearance, identification

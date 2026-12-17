@@ -24,6 +24,7 @@ import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.items.Gold;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfFeatherFall;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfHoneyedHealing;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.Potion;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ExoticScroll;
@@ -1506,6 +1507,8 @@ public final class RustFpsScene extends PixelScene {
         long token;
         if (exoticCode == FpsExoticPotionCatalog.AQUATIC_REJUVENATION) {
             token = bridge.reserveAquaticElixir(item.quantity(), noHealing, Dungeon.hero.lvl);
+        } else if (exoticCode == FpsExoticPotionCatalog.HONEYED_HEALING) {
+            token = bridge.reserveHoneyedElixir(item.quantity(), noHealing, Dungeon.hero.lvl);
         } else if (exoticCode > 0) {
             token = bridge.reserveExoticDrink(exoticCode, appearance, item.quantity());
         } else {
@@ -1677,6 +1680,15 @@ public final class RustFpsScene extends PixelScene {
                 if (valid && exoticCode == FpsExoticPotionCatalog.MIGHT) {
                     valid = ownsReservedConsumable()
                             && FpsPotionCampaignReceipt.applyMight(Dungeon.hero, bridge);
+                }
+                if (valid && exoticCode == FpsExoticPotionCatalog.HONEYED_HEALING
+                        && Dungeon.hero != null && Dungeon.hero.isAlive()
+                        && bridge.state()[RustFpsBridge.PLAYER_ALIVE] > 0.5f) {
+                    Hero hero = Dungeon.hero;
+                    hero.HP = Math.min(hero.HT, Math.max(1, (int)bridge.state()[RustFpsBridge.PLAYER_HP]));
+                    com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfHealing.cure(hero);
+                    ((ElixirOfHoneyedHealing)tacticalScrollSource).nourish(hero);
+                    bridge.syncPotionVitals(hero.HP, hero.HT);
                 }
                 if (valid) {
                     revealTacticalItem(tacticalScrollSource);
