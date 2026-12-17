@@ -1789,10 +1789,18 @@ impl AndroidFpsSession {
         (0.01..=1.86).contains(&relative_z).then_some(cell)
     }
 
+    /// Positive campaign depths include side branches. Depth zero is the
+    /// surface town (and non-campaign previews), not a fracturable dungeon floor.
+    fn supports_door_fracture(&self) -> bool {
+        self.live && self.depth > 0
+    }
+
     /// Only an unclaimed heavy impact can hit scenery. Use the existing
     /// campaign rules for eligible shelves, door panels and blocked rays.
     fn blade_surface_impact(&mut self, ray: AimRay) -> Result<(), String> {
-        if !self.live || self.branch != 0 || !(0..=4).contains(&self.depth) {
+        let can_hit_shelf = self.live && self.branch == 0 && self.depth == 0;
+        let can_hit_door = self.supports_door_fracture() && self.fracture_enabled;
+        if !(can_hit_shelf || can_hit_door) {
             return Ok(());
         }
         let Some(distance) = world_surface_distance_with_fractures(
@@ -1838,11 +1846,7 @@ impl AndroidFpsSession {
     /// An intact door reports its tile boundary first. Limit the actual
     /// inset panel contact to the blade's reach as well as the grid query.
     fn damage_door_in_range(&mut self, ray: AimRay, distance: f32, limit: f32) {
-        if !self.fracture_enabled
-            || !self.live
-            || !(1..=4).contains(&self.depth)
-            || self.branch != 0
-        {
+        if !self.fracture_enabled || !self.supports_door_fracture() {
             return;
         }
         let d = distance + 0.0001;
@@ -1954,7 +1958,7 @@ impl AndroidFpsSession {
     }
 
     fn restore_fracture_data(&mut self, data: &[i32]) -> bool {
-        if !self.live || !(1..=4).contains(&self.depth) || self.branch != 0 {
+        if !self.supports_door_fracture() {
             return data.is_empty();
         }
         let Some(records) = decode_fracture_records(data) else {
@@ -3102,7 +3106,8 @@ impl AndroidFpsSession {
                     self.damage_shelf(cell);
                 }
             }
-            if self.live && (1..=4).contains(&self.depth) && frame.weapon.shot.is_some() {
+            if self.fracture_enabled && self.supports_door_fracture() && frame.weapon.shot.is_some()
+            {
                 // Use the actual world contact, not the muzzle tracer origin.
                 // A volley uses one confirmed panel contact for this first slice.
                 let contact = if jack {
@@ -8684,6 +8689,51 @@ mod tests {
         session.tile_types[cell] = DOOR_TILE;
         session.blade_surface_impact(ray(2.)).unwrap();
         assert_eq!(session.fracture_revision, 1);
+    }
+
+    #[test]
+    fn heavy_door_fracture_uses_the_same_scope_as_restore() {
+        for (depth, branch, live, expected) in [
+            (1, 0, true, true),
+            (6, 0, true, true),
+            (11, 1, true, true),
+            (18, 1, true, true),
+            (24, 0, true, true),
+            (26, 0, true, true),
+            (0, 0, true, false),
+            (11, 0, false, false),
+        ] {
+            let mut session = test_session();
+            (session.depth, session.branch, session.live) = (depth, branch, live);
+            let cell = 6 * session.width + 6;
+            session.solid[cell] = true;
+            session.tile_types[cell] = DOOR_TILE;
+            session.rebuild_world_mesh().unwrap();
+            let panel = session.world_mesh.door_panels[0];
+            let (dx, dy) = if panel.along_y {
+                (1.0, 0.0)
+            } else {
+                (0.0, 1.0)
+            };
+            let ray = AimRay {
+                origin: Vec3::new(6.5 - 1.4 * dx, 6.5 - 1.4 * dy, panel.floor + 0.9),
+                direction: Vec3::new(dx, dy, 0.0),
+            };
+            session.blade_surface_impact(ray).unwrap();
+            assert_eq!(
+                session.fractured_doors.contains_key(&cell),
+                expected,
+                "heavy contact at depth {depth}, branch {branch}, live {live}"
+            );
+            let mut clearance = [0xaaaaaaaa_u32 as i32; FRACTURE_RECORD_WORDS];
+            clearance[0] = cell as i32;
+            assert_eq!(session.restore_fracture_data(&clearance), expected);
+            assert_eq!(session.solid[cell], !expected);
+            assert_eq!(
+                session.tile_types[cell],
+                if expected { OPEN_DOOR_TILE } else { DOOR_TILE }
+            );
+        }
     }
 
     #[test]

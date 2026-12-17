@@ -945,13 +945,7 @@ public final class RustFpsScene extends PixelScene {
             artifactRechargeActive = live && activeLevelSnapshot != null;
             if (artifactRechargeActive && activeLevelSnapshot.isCurrentFloor()) take2DArtifactRecharge();
             take2DPrism();
-            if (live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
-                    && Dungeon.level instanceof SewerLevel && Dungeon.branch == 0 && Dungeon.depth <= 4) {
-                if (!bridge.restoreFractureData(Dungeon.level.fpsFractureData())) {
-                    fractureRestoreFailed = true;
-                    if (Gdx.app != null) Gdx.app.error("WolfFracture", "Saved door damage rejected; preserving the floor record");
-                }
-            }
+            restoreCampaignFractures();
         }
         if (activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()) {
             loadoutOwner = Dungeon.hero;
@@ -2090,13 +2084,24 @@ public final class RustFpsScene extends PixelScene {
     private int[] lastFractureSaveData;
     private boolean fractureRestoreFailed;
 
+    // Mirrors the scope of the native door-fracture session. Depth zero is
+    // the original surface town; the mode does not change its doors or shelves.
+    private boolean campaignFracturesAvailable() {
+        return live && bridge != null && activeLevelSnapshot != null
+                && activeLevelSnapshot.depth > 0 && activeLevelSnapshot.isCurrentFloor();
+    }
+
+    private void restoreCampaignFractures() {
+        if (campaignFracturesAvailable() && !bridge.restoreFractureData(Dungeon.level.fpsFractureData())) {
+            fractureRestoreFailed = true;
+            if (Gdx.app != null) Gdx.app.error("WolfFracture", "Saved door damage rejected; preserving the floor record");
+        }
+    }
+
     // Called after simulation and before legacy floor transitions. Full
     // destruction opens the original tile; partial holes remain an FPS overlay.
     private boolean syncFractureToCampaign() {
-        if (fractureRestoreFailed || !live || bridge == null || activeLevelSnapshot == null
-                || !activeLevelSnapshot.isCurrentFloor()
-                || !(Dungeon.level instanceof SewerLevel) || Dungeon.branch != 0
-                || Dungeon.depth > 4) return false;
+        if (fractureRestoreFailed || !campaignFracturesAvailable()) return false;
         int[] data = bridge.fractureSaveData();
         if (data == lastFractureSaveData) return false;
         lastFractureSaveData = data;
