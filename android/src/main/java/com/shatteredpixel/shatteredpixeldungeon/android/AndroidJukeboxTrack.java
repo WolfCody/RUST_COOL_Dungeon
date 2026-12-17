@@ -75,6 +75,8 @@ final class AndroidJukeboxTrack implements SpatialTrack {
     private boolean ready, playing;
     private int duration;
     private float lastLeft = -1f, lastRight = -1f;
+    private final JukeboxVolumeRamp volume = new JukeboxVolumeRamp();
+    private final Runnable mixTick = this::advanceVolume;
     private final Runnable sample = this::samplePosition;
     private final Runnable timeout = this::fail;
 
@@ -198,24 +200,43 @@ final class AndroidJukeboxTrack implements SpatialTrack {
                 if (playing) {
                     player.pause();
                     playing = false;
+                    AUDIO.removeCallbacks(mixTick);
+                    volume.reset();
                     AUDIO.removeCallbacks(sample);
                     position = new Position(player.getCurrentPosition(), duration, 0L);
                 }
                 return;
             }
-            // Panning never amplifies either channel.
-            float left = mix.gain * (1f - Math.max(0f, mix.pan));
-            float right = mix.gain * (1f + Math.min(0f, mix.pan));
-            if (left != lastLeft || right != lastRight) {
-                player.setVolume(left, right);
-                lastLeft = left;
-                lastRight = right;
-            }
+            // Retarget from the current level rather than sending abrupt
+            // stereo steps each time the render thread turns or moves.
+            volume.target(mix.gain, mix.pan, SystemClock.uptimeMillis());
+            AUDIO.removeCallbacks(mixTick);
+            boolean ramping = writeVolume();
+            if (ramping) AUDIO.postDelayed(mixTick, 12L);
             if (!playing) {
                 player.start();
                 playing = true;
                 samplePosition();
             }
+        } catch (RuntimeException unavailable) {
+            fail();
+        }
+    }
+
+    private boolean writeVolume() {
+        boolean ramping = volume.advance(SystemClock.uptimeMillis());
+        if (volume.left != lastLeft || volume.right != lastRight) {
+            player.setVolume(volume.left, volume.right);
+            lastLeft = volume.left;
+            lastRight = volume.right;
+        }
+        return ramping;
+    }
+
+    private void advanceVolume() {
+        if (closed || !playing || player == null) return;
+        try {
+            if (writeVolume()) AUDIO.postDelayed(mixTick, 12L);
         } catch (RuntimeException unavailable) {
             fail();
         }
@@ -248,6 +269,7 @@ final class AndroidJukeboxTrack implements SpatialTrack {
         ready = false;
         playing = false;
         position = new Position(duration, duration, 0L);
+        AUDIO.removeCallbacks(mixTick);
         AUDIO.removeCallbacks(sample);
         app.postRunnable(() -> { if (!closed) events.finished(this); });
     }
@@ -268,6 +290,7 @@ final class AndroidJukeboxTrack implements SpatialTrack {
 
     private void releaseOnWorker() {
         AUDIO.removeCallbacks(timeout);
+        AUDIO.removeCallbacks(mixTick);
         AUDIO.removeCallbacks(sample);
         ready = false;
         playing = false;
