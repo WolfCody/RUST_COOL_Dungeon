@@ -48,6 +48,15 @@ public class CavesPainter extends RegularPainter {
 			}
 		}
 
+		// The mining level and mods override generateGold. Preserve that callback
+		// after the map, trap removals and RNG have all been published.
+		boolean standardGold = getClass() == CavesPainter.class;
+		if (map == level.map && w == level.width() && l == level.length()
+				&& CaveTerrain.paint(level, rooms, standardGold)) {
+			if (!standardGold) generateGold(level, rooms);
+			return;
+		}
+
 		for (Room room : rooms) {
 			if (!(room instanceof StandardRoom) || room instanceof BlacksmithRoom) {
 				continue;

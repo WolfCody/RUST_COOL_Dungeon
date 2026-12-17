@@ -146,3 +146,7 @@
 -keep class com.shatteredpixel.shatteredpixeldungeon.levels.painters.MineGold {
     native <methods>;
 }
+
+-keep class com.shatteredpixel.shatteredpixeldungeon.levels.painters.CaveTerrain {
+    native <methods>;
+}

@@ -14,6 +14,8 @@ use std::cell::RefCell;
 struct Scratch {
     map: Vec<i32>,
     input: Vec<i32>,
+    flags: Vec<i32>,
+    removed: Vec<i32>,
 }
 thread_local! {static SCRATCH:RefCell<Scratch>=RefCell::new(Scratch::default());}
 
@@ -45,7 +47,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_pain
 ) -> jlong {
     let run = |cell: &RefCell<Scratch>| -> Option<i64> {
         let mut scratch = cell.try_borrow_mut().ok()?;
-        let Scratch { map, input } = &mut *scratch;
+        let Scratch { map, input, .. } = &mut *scratch;
         if terrain.is_null() {
             return None;
         }
@@ -61,6 +63,70 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_pain
         };
         let mut rng = JavaRandom::after_draws(seed, draws.try_into().ok()?);
         decorate(map, width.try_into().ok()?, region, &mut rng)?;
+        env.set_int_array_region(&terrain, 0, map).ok()?;
+        Some(rng.resume_seed())
+    };
+    SCRATCH.with(run).unwrap_or(-1)
+}
+
+#[allow(unsafe_code, clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_painters_CaveTerrain_nativeDecorate(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    seed: jlong,
+    draws: jlong,
+    width: jint,
+    terrain: JIntArray<'_>,
+    room_data: JIntArray<'_>,
+    used: jint,
+    terrain_flags: JIntArray<'_>,
+    gold: jni::sys::jboolean,
+    mask: jlong,
+) -> jlong {
+    let run = |cell: &RefCell<Scratch>| -> Option<i64> {
+        if terrain.is_null()
+            || room_data.is_null()
+            || terrain_flags.is_null()
+            || env.get_array_length(&room_data).ok()? < 1
+        {
+            return None;
+        }
+        let mut scratch = cell.try_borrow_mut().ok()?;
+        let Scratch {
+            map,
+            input,
+            flags,
+            removed,
+        } = &mut *scratch;
+        read(
+            &env,
+            &terrain,
+            env.get_array_length(&terrain).ok()? as usize,
+            map,
+        )?;
+        read(&env, &room_data, used.try_into().ok()?, input)?;
+        read(
+            &env,
+            &terrain_flags,
+            env.get_array_length(&terrain_flags).ok()? as usize,
+            flags,
+        )?;
+        let pass = dungeon_core::cave_decoration::CavePass {
+            width: width.try_into().ok()?,
+            rooms: input,
+            flags,
+            floors: (gold != 0).then_some(mask as u64),
+        };
+        let mut rng = JavaRandom::after_draws(seed, draws.try_into().ok()?);
+        pass.decorate(map, &mut rng, removed)?;
+        // Every room record has at least five integers and produces at most
+        // four removals. Reuse the private input array for the result.
+        env.set_int_array_region(&room_data, 0, &[removed.len() as i32])
+            .ok()?;
+        if !removed.is_empty() {
+            env.set_int_array_region(&room_data, 1, removed).ok()?;
+        }
         env.set_int_array_region(&terrain, 0, map).ok()?;
         Some(rng.resume_seed())
     };
