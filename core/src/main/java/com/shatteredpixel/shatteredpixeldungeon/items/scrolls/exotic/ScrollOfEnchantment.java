@@ -71,6 +71,23 @@ public class ScrollOfEnchantment extends ExoticScroll {
 				&& (item.isUpgradable() || item instanceof SpiritBow);
 	}
 
+    /** The original item rules also own the candidates for the 3D picker. */
+    public static Weapon.Enchantment[] weaponOffers(Weapon item) {
+        var existing = item.enchantment == null ? null : item.enchantment.getClass();
+        var common = Weapon.Enchantment.randomCommon(existing);
+        var uncommon = Weapon.Enchantment.randomUncommon(existing);
+        return new Weapon.Enchantment[]{common, uncommon,
+                Weapon.Enchantment.random(existing, common.getClass(), uncommon.getClass())};
+    }
+
+    public static Armor.Glyph[] armorOffers(Armor item) {
+        var existing = item.glyph == null ? null : item.glyph.getClass();
+        var common = Armor.Glyph.randomCommon(existing);
+        var uncommon = Armor.Glyph.randomUncommon(existing);
+        return new Armor.Glyph[]{common, uncommon,
+                Armor.Glyph.random(existing, common.getClass(), uncommon.getClass())};
+    }
+
 	private void confirmCancelation() {
 		GameScene.show( new WndOptions(new ItemSprite(this),
 				Messages.titleCase(name()),
@@ -119,12 +136,7 @@ public class ScrollOfEnchantment extends ExoticScroll {
 				}
 				identifiedByUse = false;
 				
-				final Weapon.Enchantment enchants[] = new Weapon.Enchantment[3];
-				
-				Class<? extends Weapon.Enchantment> existing = ((Weapon) item).enchantment != null ? ((Weapon) item).enchantment.getClass() : null;
-				enchants[0] = Weapon.Enchantment.randomCommon( existing );
-				enchants[1] = Weapon.Enchantment.randomUncommon( existing );
-				enchants[2] = Weapon.Enchantment.random( existing, enchants[0].getClass(), enchants[1].getClass());
+				final Weapon.Enchantment[] enchants = weaponOffers((Weapon)item);
 
 				GameScene.show(new WndEnchantSelect((Weapon) item, enchants[0], enchants[1], enchants[2]));
 			
@@ -134,13 +146,8 @@ public class ScrollOfEnchantment extends ExoticScroll {
 				}
 				identifiedByUse = false;
 				
-				final Armor.Glyph glyphs[] = new Armor.Glyph[3];
-				
-				Class<? extends Armor.Glyph> existing = ((Armor) item).glyph != null ? ((Armor) item).glyph.getClass() : null;
-				glyphs[0] = Armor.Glyph.randomCommon( existing );
-				glyphs[1] = Armor.Glyph.randomUncommon( existing );
-				glyphs[2] = Armor.Glyph.random( existing, glyphs[0].getClass(), glyphs[1].getClass());
-				
+				final Armor.Glyph[] glyphs = armorOffers((Armor)item);
+
 				GameScene.show(new WndGlyphSelect((Armor) item, glyphs[0], glyphs[1], glyphs[2]));
 			} else if (identifiedByUse){
 				((ScrollOfEnchantment)curItem).confirmCancelation();

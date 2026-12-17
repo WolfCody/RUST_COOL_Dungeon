@@ -51,6 +51,9 @@ import com.shatteredpixel.shatteredpixeldungeon.items.F1;
 import com.shatteredpixel.shatteredpixeldungeon.items.TavernBottle;
 import com.shatteredpixel.shatteredpixeldungeon.items.EquipableItem;
 import com.shatteredpixel.shatteredpixeldungeon.items.KindOfWeapon;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Belongings;
+import com.shatteredpixel.shatteredpixeldungeon.items.weapon.Weapon;
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndBag;
 import com.shatteredpixel.shatteredpixeldungeon.items.KindofMisc;
 import com.shatteredpixel.shatteredpixeldungeon.items.armor.Armor;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
@@ -117,6 +120,9 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.PrismaticGuard;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.spells.Stasis;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.PrismaticImage;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfPrismaticImage;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfEnchantment;
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndTitledMessage;
+import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.ArcaneArmor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Barrier;
@@ -1187,6 +1193,8 @@ public final class RustFpsScene extends PixelScene {
     private final Item[] tacticalScratch = new Item[8];
 
     private static final int EXOTIC_PRISM = 5;
+    private static final int EXOTIC_ENCHANTMENT = 9;
+    private EnchantmentOffer pendingEnchantment;
 
     private static int directExoticScrollCode(Item item) {
         if (item instanceof ScrollOfPrismaticImage) {
@@ -1197,6 +1205,7 @@ public final class RustFpsScene extends PixelScene {
         if (item instanceof ScrollOfPsionicBlast) return 6;
         if (item instanceof ScrollOfPassage) return EXOTIC_PASSAGE;
         if (item instanceof ScrollOfMysticalEnergy) return 4;
+        if (item instanceof ScrollOfEnchantment) return EXOTIC_ENCHANTMENT;
         return 0;
     }
 
@@ -1497,6 +1506,9 @@ public final class RustFpsScene extends PixelScene {
                 showFpsHudFeedback("EXISTING PRISMATIC GUARD / SCROLL RETAINED");
                 return true;
             }
+            if (exoticScrollCode == EXOTIC_ENCHANTMENT) {
+                return openEnchantmentPicker((ScrollOfEnchantment)source, appearance);
+            }
             if (exoticScrollCode != 0) {
                 float[] psionicResistance = source instanceof ScrollOfPsionicBlast
                         && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
@@ -1584,6 +1596,7 @@ public final class RustFpsScene extends PixelScene {
         tacticalSpiritTarget = null;
         tacticalScrollQuantity = 0;
         tacticalDivineTier = 0;
+        pendingEnchantment = null;
     }
 
     private static int divineBoostedTiers(Hero hero) {
@@ -1644,6 +1657,113 @@ public final class RustFpsScene extends PixelScene {
         return true;
     }
 
+    private static final class EnchantmentOffer {
+        final String name;
+        final String description;
+        final Runnable apply;
+        final Object original;
+
+        EnchantmentOffer(String name, String description, Runnable apply, Object original) {
+            this.name = name;
+            this.description = description;
+            this.apply = apply;
+            this.original = original;
+        }
+    }
+
+    private static Object inscription(Item item) {
+        if (item instanceof Weapon) return ((Weapon)item).enchantment;
+        if (item instanceof Armor) return ((Armor)item).glyph;
+        return null;
+    }
+
+    private boolean validEnchantmentSource(Hero owner, ScrollOfEnchantment source, int quantity) {
+        return activeCampaignScene == this && Game.scene() == this && !Game.switchingScene()
+                && Dungeon.hero == owner && owner.isAlive() && source.canReadForFps(owner)
+                && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+                && isCampaignItemOwned(source) && source.quantity() == quantity;
+    }
+
+    private boolean openEnchantmentPicker(ScrollOfEnchantment source, int appearance) {
+        Hero owner = Dungeon.hero;
+        int quantity = source.quantity();
+        if (campaignDialogue || !validEnchantmentSource(owner, source, quantity)) return true;
+        if (inventoryOpen) setInventoryOpen(false);
+        clearInputState();
+        positionInteractionLabel(null);
+        campaignDialogue = campaignDialogueReady = true;
+        campaignDialogueQuietFrame = false;
+        GameScene.selectItem(new WndBag.ItemSelector() {
+            @Override public String textPrompt() {
+                return Messages.get(ScrollOfEnchantment.class, "inv_title");
+            }
+
+            @Override public Class<? extends Bag> preferredBag() {
+                return Belongings.Backpack.class;
+            }
+
+            @Override public boolean itemSelectable(Item item) {
+                return ScrollOfEnchantment.enchantable(item);
+            }
+
+            @Override public void onSelect(Item target) {
+                if (target == null || !validEnchantmentSource(owner, source, quantity)
+                        || !isCampaignItemOwned(target) || !itemSelectable(target)) return;
+                EnchantmentOffer[] offers = new EnchantmentOffer[3];
+                boolean weaponTarget = target instanceof Weapon;
+                Object original = inscription(target);
+                if (weaponTarget) {
+                    Weapon weapon = (Weapon)target;
+                    Weapon.Enchantment[] choices = ScrollOfEnchantment.weaponOffers(weapon);
+                    for (int i = 0; i < offers.length; i++) {
+                        Weapon.Enchantment choice = choices[i];
+                        offers[i] = new EnchantmentOffer(choice.name(), choice.desc(), () -> weapon.enchant(choice), original);
+                    }
+                } else {
+                    Armor armor = (Armor)target;
+                    Armor.Glyph[] choices = ScrollOfEnchantment.armorOffers(armor);
+                    for (int i = 0; i < offers.length; i++) {
+                        Armor.Glyph choice = choices[i];
+                        offers[i] = new EnchantmentOffer(choice.name(), choice.desc(), () -> armor.inscribe(choice), original);
+                    }
+                }
+                showCampaignWindow(new WndOptions(Messages.titleCase(source.name()),
+                        Messages.get(ScrollOfEnchantment.class, weaponTarget ? "weapon" : "armor"),
+                        offers[0].name, offers[1].name, offers[2].name,
+                        Messages.get(ScrollOfEnchantment.class, "cancel")) {
+                    @Override protected boolean hasInfo(int index) {
+                        return index < offers.length;
+                    }
+
+                    @Override protected void onInfo(int index) {
+                        EnchantmentOffer offer = offers[index];
+                        showCampaignWindow(new WndTitledMessage(Icons.get(Icons.INFO),
+                                Messages.titleCase(offer.name), offer.description));
+                    }
+
+                    @Override protected void onSelect(int index) {
+                        if (index < 0 || index >= offers.length || tacticalScrollToken != 0
+                                || !validEnchantmentSource(owner, source, quantity)
+                                || !isCampaignItemOwned(target) || !ScrollOfEnchantment.enchantable(target)
+                                || inscription(target) != original) return;
+                        long token = bridge.reserveExoticScroll(EXOTIC_ENCHANTMENT, appearance, quantity, null);
+                        if (token <= 0) {
+                            showFpsHudFeedback("SCROLL ACTION UNAVAILABLE");
+                            return;
+                        }
+                        tacticalScrollSource = source;
+                        tacticalScrollToken = token;
+                        tacticalScrollTarget = target;
+                        tacticalScrollQuantity = quantity;
+                        pendingEnchantment = offers[index];
+                        showFpsHudFeedback("READING SCROLL");
+                    }
+                });
+            }
+        });
+        return true;
+    }
+
     private boolean selectMasteryTarget(Item target) {
         Item source = tacticalScrollSource;
         if (target == source || target == null || !isCampaignItemOwned(source) || source.quantity() <= 0) {
@@ -1673,6 +1793,10 @@ public final class RustFpsScene extends PixelScene {
 
     private boolean validTacticalTarget(Item source, Item target) {
         if (!isCampaignItemOwned(target)) return false;
+        if (source instanceof ScrollOfEnchantment) {
+            return pendingEnchantment != null && ScrollOfEnchantment.enchantable(target)
+                    && inscription(target) == pendingEnchantment.original;
+        }
         if (FpsExoticPotionCatalog.code(source) == FpsExoticPotionCatalog.MASTERY) {
             return FpsExoticPotionCatalog.acceptsMastery(target);
         }
@@ -2136,6 +2260,12 @@ public final class RustFpsScene extends PixelScene {
                 boolean valid = bridge.tacticalScroll(tacticalScrollToken, 7) == exoticScrollCode
                         && isCampaignItemOwned(tacticalScrollSource)
                         && tacticalScrollSource.quantity() == tacticalScrollQuantity;
+                if (exoticScrollCode == EXOTIC_ENCHANTMENT) {
+                    valid = valid && Dungeon.hero != null && Dungeon.hero.isAlive()
+                            && ((Scroll)tacticalScrollSource).canReadForFps(Dungeon.hero)
+                            && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+                            && validTacticalTarget(tacticalScrollSource, tacticalScrollTarget);
+                }
                 if (exoticScrollCode == 2) {
                     valid = valid && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
                             && Dungeon.hero.isAlive() && bridge.state()[RustFpsBridge.PLAYER_ALIVE] > 0.5f;
@@ -2165,6 +2295,11 @@ public final class RustFpsScene extends PixelScene {
                         revealTacticalItem(source);
                         com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.BLAST);
                         showFpsHudFeedback("PSIONIC BLAST");
+                    } else if (exoticScrollCode == EXOTIC_ENCHANTMENT) {
+                        revealTacticalItem(source);
+                        pendingEnchantment.apply.run();
+                        Item.updateQuickslot();
+                        showFpsHudFeedback(pendingEnchantment.name);
                     } else if (source instanceof ScrollOfForesight) {
                         ((ScrollOfForesight)source).applyForFps(Dungeon.hero);
                         lastForesightCell = Dungeon.hero.pos;
