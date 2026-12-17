@@ -151,6 +151,7 @@ fn score(x: f32, y: f32) -> u8 {
 // then immutable sector/ring data. Only phase 2 → result can emit gold.
 const FRAME: usize = 41;
 const FLIGHT: f32 = 0.43;
+const SWEEP_PERIOD: f32 = 1.6;
 const BULL: f32 = 0.031;
 fn advance(state: &mut [f32; FRAME], dt: f32, press: bool) {
     state[13] = 0.0;
@@ -191,8 +192,8 @@ fn advance(state: &mut [f32; FRAME], dt: f32, press: bool) {
     }
     match phase {
         0 | 1 => {
-            state[8] = (state[8] + delta).rem_euclid(1.42);
-            let speed = std::f32::consts::TAU / 1.42;
+            state[8] = (state[8] + delta).rem_euclid(SWEEP_PERIOD);
+            let speed = std::f32::consts::TAU / SWEEP_PERIOD;
             let sweep = 1.12 * (state[8] * speed).cos();
             if phase == 0 {
                 state[4] = -sweep;
@@ -205,7 +206,16 @@ fn advance(state: &mut [f32; FRAME], dt: f32, press: bool) {
             let t = state[8] / FLIGHT;
             state[9] = 0.58 + (state[6] - 0.58) * t;
             state[10] = -0.65 + (state[7] + 0.65) * t + 0.58 * t * (1.0 - t);
-            state[11] = 2.2 * (1.0 - t) + 0.025;
+            // Misses embed in the rim or the wooden mounting plate, not in air.
+            let impact_radius = state[6].hypot(state[7]);
+            let depth = if impact_radius <= 1.0 {
+                0.025
+            } else if impact_radius <= 1.2 {
+                -0.015
+            } else {
+                -0.072
+            };
+            state[11] = 2.2 * (1.0 - t) + depth;
             state[12] = t * 900.0;
             if state[8] >= FLIGHT {
                 state[3] = f32::from(score(state[6], state[7]));
@@ -335,6 +345,26 @@ mod tests {
         assert_eq!(frame[11], 0.025);
         advance(&mut frame, 1.0, true);
         assert_eq!(frame[2], 127.0);
+    }
+
+    #[test]
+    fn displayed_sights_can_hit_a_bull_at_common_fixed_frame_rates() {
+        for hz in [20, 24, 25, 30, 45, 50, 60, 90, 100, 120, 144] {
+            let mut frame = [0.0; FRAME];
+            let dt = 1.0 / hz as f32;
+            advance(&mut frame, 0.0, false);
+            for axis in 4..=5 {
+                for _ in 0..hz * 2 {
+                    if frame[axis].abs() <= BULL * 0.707 {
+                        break;
+                    }
+                    advance(&mut frame, dt, false);
+                }
+                assert!(frame[axis].abs() <= BULL * 0.707, "{hz}Hz axis {axis}");
+                advance(&mut frame, 0.0, true);
+            }
+            assert_eq!(finish(&mut frame), 1.0, "{hz}Hz");
+        }
     }
 
     #[test]
