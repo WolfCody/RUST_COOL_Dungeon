@@ -232,11 +232,12 @@ public final class RustFpsBridge implements AutoCloseable {
     private final boolean showProfile = SPDSettings.wolfProfiler();
     private final FpsRenderStats renderStats = profileFrames || showProfile ? new FpsRenderStats() : null;
     private final float[] profile = renderStats == null ? null : renderStats.buffer;
-    private String renderLine, meshLine;
+    private String renderLine, meshLine, memoryLine;
 
     public FpsRenderStats renderStats() { return renderStats; }
     public String renderLine() { return renderLine; }
     public String meshLine() { return meshLine; }
+    public String memoryLine() { return memoryLine; }
     private String profileLine = showProfile ? "P50 / P95 / P99   ..." : null;
     private String nativeLine;
 
@@ -1016,16 +1017,21 @@ public final class RustFpsBridge implements AutoCloseable {
         refreshDoorPanelData(doorVersion);
         refreshFractureDebris();
         if (profile != null && profile[0] > 0f) {
+            float devP95 = renderStats.devP95();
             if (showProfile) {
                 profileLine = String.format(java.util.Locale.ROOT, "P50/95/99  %.1f / %.1f / %.1f ms",
                         profile[0], profile[1], profile[2]);
                 nativeLine = String.format(java.util.Locale.ROOT, "Rust P95 %.2f ms   drop %.1f ms",
                         profile[4], profile[7]);
                 renderLine = profile[15] > 0 ? String.format(java.util.Locale.ROOT,
-                        "CPU P95  3D %.2f  HUD %.2f ms", profile[9], profile[10]) : null;
+                        "CPU P95 (ms)  3D %.2f  HUD %.2f  DEV %.2f", profile[9], profile[10], devP95) : null;
                 meshLine = profile[15] > 0 ? String.format(java.util.Locale.ROOT,
-                        "Static %.0f%%  %.1f draws  Peak %.0f KiB",
+                        "Static %.0f%%  %.1f draws  Mesh peak %.0f KiB",
                         profile[11], profile[12], profile[13] / 1024f) : null;
+                Runtime vm = Runtime.getRuntime();
+                long committed = vm.totalMemory();
+                memoryLine = String.format(java.util.Locale.ROOT, "Java heap %d/%d MiB · %d render frames",
+                        (committed - vm.freeMemory()) >> 20, committed >> 20, (int)profile[15]);
             }
             if (profileFrames) Gdx.app.log("WolfFrame", "240 intervals p50/p95/p99 ms "
                     + profile[0] + "/" + profile[1] + "/" + profile[2]
@@ -1033,7 +1039,7 @@ public final class RustFpsBridge implements AutoCloseable {
                     + " ticks " + (int)profile[6] + " dropped ms " + profile[7]
                     + " step payload bytes " + (long)profile[8]
                     + " render frames " + (int)profile[15]
-                    + " CPU 3D/HUD p95 ms " + profile[9] + "/" + profile[10]
+                    + " CPU 3D/HUD/DEV p95 ms " + profile[9] + "/" + profile[10] + "/" + devP95
                     + " static submitted % " + profile[11] + " draws/frame " + profile[12]
                     + " mesh write peak/mean bytes " + (long)profile[13] + "/" + (long)profile[14]);
             renderStats.reset();
@@ -1223,7 +1229,7 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public void resetClock() {
         if (renderStats != null) renderStats.reset();
-        renderLine = meshLine = null;
+        renderLine = meshLine = memoryLine = null;
         if (showProfile) {
             profileLine = "P50 / P95 / P99   ...";
             nativeLine = null;
