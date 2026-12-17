@@ -1480,16 +1480,14 @@ impl FpsRuntime {
     }
 
     /// Clear native Degrade only after the campaign has applied the committed
-    /// Remove Curse to its owned item or adjacent spirit. A rejected target can
+    /// Upgrade to its owned target or Remove Curse to its target or spirit.
+    /// A rejected target can
     /// discard the receipt through the ordinary acknowledgement without curing.
     pub fn confirm_campaign_cleanse(&mut self, token: u64) -> bool {
         if !self.scroll_receipt.is_some_and(|receipt| {
             receipt.token == token
-                && receipt.consumed.identity
-                    == (Identity {
-                        family: Family::Scroll,
-                        code: 2,
-                    })
+                && receipt.consumed.identity.family == Family::Scroll
+                && matches!(receipt.consumed.identity.code, 0 | 2)
         }) {
             return false;
         }
@@ -3981,50 +3979,52 @@ mod tests {
     }
 
     #[test]
-    fn remove_curse_clears_native_degrade_only_on_confirmed_campaign_cleanse() {
+    fn upgrade_and_remove_curse_clear_native_degrade_only_on_campaign_confirmation() {
         use crate::tactical_slot::{Item, ItemKind};
-        let book = IdentificationBook::seeded(12);
-        let appearance = book
-            .appearance(Identity {
-                family: Family::Scroll,
-                code: 2,
-            })
-            .unwrap();
-        let entry = Entry {
-            item: Item {
-                id: 36,
-                kind: ItemKind::Scroll,
-                count: 1,
-            },
-            appearance,
-        };
-        let map = open_collision();
-        let collision = GridCollision::new(20, 20, &map).unwrap();
-        for accepted in [false, true] {
-            let mut game = runtime(Vec2::new(18.0, 18.0));
-            game.player_status_effects.apply(EnemyStatusEffect::Degrade);
-            game.player_status_effects.apply(EnemyStatusEffect::Hex);
-            game.bind_consumables(book, &[entry]).unwrap();
-            let token = game.start_campaign_target_scroll(7).unwrap();
-            assert!(!game.confirm_campaign_cleanse(token));
-            for _ in 0..54 {
-                game.step(input(STEP, false, &[], None), collision).unwrap();
-            }
-            assert!(game.has_committed_consumable(token));
-            assert!(!game.confirm_campaign_cleanse(token + 1));
-            assert!(game.player_status_effect_remaining(EnemyStatusEffect::Degrade) > 0.0);
-            if accepted {
-                assert!(game.confirm_campaign_cleanse(token));
-                assert_eq!(
-                    game.player_status_effect_remaining(EnemyStatusEffect::Degrade),
-                    0.0
-                );
-            } else {
-                assert!(game.acknowledge_scroll_receipt(token));
+        for identity in [0, 2] {
+            let book = IdentificationBook::seeded(12);
+            let appearance = book
+                .appearance(Identity {
+                    family: Family::Scroll,
+                    code: identity,
+                })
+                .unwrap();
+            let entry = Entry {
+                item: Item {
+                    id: 36,
+                    kind: ItemKind::Scroll,
+                    count: 1,
+                },
+                appearance,
+            };
+            let map = open_collision();
+            let collision = GridCollision::new(20, 20, &map).unwrap();
+            for accepted in [false, true] {
+                let mut game = runtime(Vec2::new(18.0, 18.0));
+                game.player_status_effects.apply(EnemyStatusEffect::Degrade);
+                game.player_status_effects.apply(EnemyStatusEffect::Hex);
+                game.bind_consumables(book, &[entry]).unwrap();
+                let token = game.start_campaign_target_scroll(7).unwrap();
+                assert!(!game.confirm_campaign_cleanse(token));
+                for _ in 0..54 {
+                    game.step(input(STEP, false, &[], None), collision).unwrap();
+                }
+                assert!(game.has_committed_consumable(token));
+                assert!(!game.confirm_campaign_cleanse(token + 1));
                 assert!(game.player_status_effect_remaining(EnemyStatusEffect::Degrade) > 0.0);
+                if accepted {
+                    assert!(game.confirm_campaign_cleanse(token));
+                    assert_eq!(
+                        game.player_status_effect_remaining(EnemyStatusEffect::Degrade),
+                        0.0
+                    );
+                } else {
+                    assert!(game.acknowledge_scroll_receipt(token));
+                    assert!(game.player_status_effect_remaining(EnemyStatusEffect::Degrade) > 0.0);
+                }
+                assert!(!game.confirm_campaign_cleanse(token));
+                assert!(game.player_status_effect_remaining(EnemyStatusEffect::Hex) > 0.0);
             }
-            assert!(!game.confirm_campaign_cleanse(token));
-            assert!(game.player_status_effect_remaining(EnemyStatusEffect::Hex) > 0.0);
         }
     }
 

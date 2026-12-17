@@ -6,8 +6,10 @@ import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.Statistics;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Degrade;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.TormentedSpirit;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Warlock;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.armor.LeatherArmor;
@@ -20,6 +22,8 @@ import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfRemoveCurs
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfTransmutation;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfUpgrade;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.melee.Shortsword;
+import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
+import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 import com.watabou.noosa.Game;
 import com.watabou.utils.PathFinder;
@@ -102,6 +106,71 @@ public final class FpsTargetedScrollTest {
         check(Statistics.upgradesUsed == upgrades + 3, "upgrade statistics double counted");
         check(bridge.state()[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.BERSERK,
                 "gear scroll altered the active 3D weapon");
+    }
+
+    private static void upgradeClearsDegrade() throws Exception {
+        var floor = Dungeon.level;
+        for (Mob mob : floor.mobs.toArray(new Mob[0])) mob.destroy();
+        floor.mobs.clear();
+        var hero = Dungeon.hero;
+        hero.HP = hero.HT = 1000;
+        int x = floor.width() / 2;
+        int y = floor.height() / 2;
+        for (int dy = -2; dy <= 2; dy++) {
+            for (int dx = -3; dx <= 3; dx++) {
+                int cell = (y + dy) * floor.width() + x + dx;
+                Level.set(cell, Terrain.EMPTY, floor);
+            }
+        }
+        hero.pos = y * floor.width() + x;
+        Warlock warlock = new Warlock();
+        warlock.pos = hero.pos + 3;
+        floor.mobs.add(warlock);
+        int level = hero.belongings.armor.level();
+        ScrollOfUpgrade upgrade = new ScrollOfUpgrade();
+        check(upgrade.collect(hero.belongings.backpack), "missing Degrade fixture scroll");
+
+        RustFpsScene scene = new RustFpsScene();
+        field(Game.class, "scene").set(field(Game.class, "instance").get(null), scene);
+        field(RustFpsScene.class, "live").setBoolean(scene, true);
+        FpsLevelSnapshot snapshot = FpsLevelSnapshot.captureCurrentFloor();
+        field(RustFpsScene.class, "activeLevelSnapshot").set(scene, snapshot);
+        Field token = field(RustFpsScene.class, "tacticalScrollToken");
+        Method use = method("useTacticalItem", Item.class);
+        Method finish = method("finishTacticalScroll");
+        var statuses = method("applyFpsStatusEffects", hero.getClass(), float[].class);
+
+        try (RustFpsBridge bridge = new RustFpsBridge(snapshot)) {
+            field(RustFpsScene.class, "bridge").set(scene, bridge);
+            for (int n = 0; n < 500
+                    && bridge.state()[RustFpsBridge.STATUS_DEGRADE_SECONDS] <= 0f; n++) step(bridge);
+            check(bridge.state()[RustFpsBridge.STATUS_DEGRADE_SECONDS] > 0f,
+                    "Warlock did not apply native Degrade");
+            statuses.invoke(scene, hero, bridge.state());
+            check(hero.buff(Degrade.class) != null, "did not mirror Degrade to the hero");
+
+            use.invoke(scene, upgrade);
+            use.invoke(scene, hero.belongings.armor);
+            check(token.getLong(scene) > 0, "upgrade while degraded did not reserve");
+            for (int n = 0; n < 6; n++) { step(bridge); finish.invoke(scene); }
+            check(bridge.state()[RustFpsBridge.STATUS_DEGRADE_SECONDS] > 0f
+                            && hero.belongings.armor.level() == level
+                            && hero.belongings.contains(upgrade),
+                    "Upgrade consumed or cured Degrade before the marker");
+            for (int n = 0; n < 16 && token.getLong(scene) > 0; n++) {
+                step(bridge);
+                finish.invoke(scene);
+            }
+            check(token.getLong(scene) == 0 && hero.belongings.armor.level() == level + 1
+                            && !hero.belongings.contains(upgrade),
+                    "Upgrade did not commit exact gear change and debit");
+            check(bridge.state()[RustFpsBridge.STATUS_DEGRADE_SECONDS] == 0f
+                            && hero.buff(Degrade.class) == null,
+                    "Upgrade did not clear Degrade in both modes");
+            step(bridge);
+            statuses.invoke(scene, hero, bridge.state());
+            check(hero.buff(Degrade.class) == null, "native Degrade reappeared after the next frame");
+        }
     }
 
     public static void main(String[] args) throws Exception {
@@ -215,6 +284,8 @@ public final class FpsTargetedScrollTest {
                         && Dungeon.hero.belongings.getItem(RingOfAccuracy.class).level() == 1
                         && Dungeon.hero.belongings.getItem(ScrollOfUpgrade.class) == null,
                 "save/load lost upgraded gear or restored spent scrolls");
+        Dungeon.level = Dungeon.loadLevel(slot);
+        upgradeClearsDegrade();
         System.out.println("PASS 3D equipment scrolls, invalid/stale targets, marker and blade preservation");
     }
 }

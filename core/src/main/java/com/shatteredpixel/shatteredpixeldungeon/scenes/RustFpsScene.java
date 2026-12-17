@@ -1794,7 +1794,7 @@ public final class RustFpsScene extends PixelScene {
                 com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.READ);
             }
             debitTacticalItem(tacticalScrollSource);
-            if (!drink && identity == 3) {
+            if (!drink && (identity == 3 || (identity == 1 && tacticalScrollTarget != null))) {
                 bridge.confirmCampaignCleanse(tacticalScrollToken);
             } else {
                 bridge.tacticalScroll(tacticalScrollToken, 1);
