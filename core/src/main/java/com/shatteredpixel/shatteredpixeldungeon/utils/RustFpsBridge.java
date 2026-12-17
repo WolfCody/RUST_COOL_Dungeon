@@ -147,7 +147,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int PRISM_START = MIRROR_POSE_START + MIRROR_COUNT * MIRROR_POSE_STRIDE;
     public static final int PRISM_HEALTH = PRISM_START + 6;
     public static final int CLEANSING_SECONDS = PRISM_HEALTH + 1;
-    public static final int STATE_FLOATS = CLEANSING_SECONDS + 1;
+    public static final int MAGICAL_SIGHT_SECONDS = CLEANSING_SECONDS + 1;
+    public static final int STATE_FLOATS = MAGICAL_SIGHT_SECONDS + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -586,7 +587,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int ARTIFACT_RECHARGE_START = LEGACY_REALTIME_STATUS_WORDS + 1 + 5 + 1 + 2 + 1 + 2;
     public static final int PRISM_RESERVE_WORD = ARTIFACT_RECHARGE_START + 2;
     public static final int CLEANSING_SAVE_WORD = PRISM_RESERVE_WORD + 1;
-    public static final int REALTIME_STATUS_WORDS = CLEANSING_SAVE_WORD + 1;
+    public static final int MAGICAL_SIGHT_SAVE_WORD = CLEANSING_SAVE_WORD + 1;
+    public static final int REALTIME_STATUS_WORDS = MAGICAL_SIGHT_SAVE_WORD + 1;
 
     public long[] realtimeStatus() {
         requireOpen();
@@ -599,8 +601,17 @@ public final class RustFpsBridge implements AutoCloseable {
         if (words == null || !nativeRealtimeStatus(handle, words, true)) return false;
         state[CLEANSING_SECONDS] = words.length > CLEANSING_SAVE_WORD
                 ? (float)Double.longBitsToDouble(words[CLEANSING_SAVE_WORD]) : 0f;
+        state[MAGICAL_SIGHT_SECONDS] = words.length > MAGICAL_SIGHT_SAVE_WORD
+                ? (float)Double.longBitsToDouble(words[MAGICAL_SIGHT_SAVE_WORD]) : 0f;
         return true;
     }
+
+    public int magicalSightSpans(int cell, int[] spans) {
+        requireOpen();
+        return nativeMagicalSightSpans(handle, cell, spans);
+    }
+
+    private static native int nativeMagicalSightSpans(long handle, int cell, int[] spans);
 
     public void syncPotionVitals(int hp, int maxHp) {
         requireOpen();

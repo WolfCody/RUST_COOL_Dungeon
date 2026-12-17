@@ -354,6 +354,7 @@ const AQUATIC_OUTPUT_FLOATS: usize = MIRROR_OUTPUT_FLOATS + 1;
 const MIRROR_POSE_OUTPUT_FLOATS: usize = AQUATIC_OUTPUT_FLOATS + 2 * 2;
 const PRISM_OUTPUT_FLOATS: usize = MIRROR_POSE_OUTPUT_FLOATS + 7;
 const CLEANSING_OUTPUT_FLOATS: usize = PRISM_OUTPUT_FLOATS + 1;
+const MAGICAL_SIGHT_OUTPUT_FLOATS: usize = CLEANSING_OUTPUT_FLOATS + 1;
 
 fn nearby_secret_door(tiles: &[i32], width: usize, height: usize, pos: Vec2) -> Option<usize> {
     const SECRET_DOOR: i32 = 16; // Legacy campaign Terrain.SECRET_DOOR.
@@ -414,11 +415,14 @@ fn valid_output_len(len: usize) -> bool {
         || len == MIRROR_POSE_OUTPUT_FLOATS
         || len == PRISM_OUTPUT_FLOATS
         || len == CLEANSING_OUTPUT_FLOATS
+        || len == MAGICAL_SIGHT_OUTPUT_FLOATS
 }
 
-fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; CLEANSING_OUTPUT_FLOATS - OUTPUT_FLOATS] {
+fn effect_hud_tail(
+    session: &AndroidFpsSession,
+) -> [f32; MAGICAL_SIGHT_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    let mut tail = [0.0; CLEANSING_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    let mut tail = [0.0; MAGICAL_SIGHT_OUTPUT_FLOATS - OUTPUT_FLOATS];
     tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
         session
             .runtime
@@ -523,6 +527,7 @@ fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; CLEANSING_OUTPUT_FLOATS
         prism_words[..6].copy_from_slice(&[position.x, position.y, height, 1.0, yaw, animation]);
     }
     tail[PRISM_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.cleansing_remaining();
+    tail[CLEANSING_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.magical_sight_remaining();
     tail
 }
 
@@ -7369,6 +7374,57 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             .player_effect_snapshot()
             .map(|word| word as jlong);
         u8::from(env.set_long_array_region(&words, 0, &raw[..len]).is_ok())
+    }
+}
+
+/// Query clipped contiguous map spans only upon entering a different cell.
+/// The campaign retains ownership of the fog/discoverable arrays.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeMagicalSightSpans(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    player_cell: jint,
+    output: JIntArray<'_>,
+) -> jint {
+    const RADIUS: usize = FpsRuntime::MAGICAL_SIGHT_RADIUS;
+    const WORDS: usize = (RADIUS * 2 + 1) * 2;
+    if env.get_array_length(&output).ok() != Some(WORDS as jint) {
+        return 0;
+    }
+    let mut spans = [0; WORDS];
+    let mut used = 0;
+    {
+        let mut guard = sessions();
+        let Ok(session) = get_session_mut(&mut guard, handle) else {
+            return 0;
+        };
+        let Ok(cell) = usize::try_from(player_cell) else {
+            return 0;
+        };
+        if !session.live
+            || session.runtime.magical_sight_remaining() <= 0.0
+            || cell >= session.width * session.height
+        {
+            return 0;
+        }
+        let x = cell % session.width;
+        let y = cell / session.width;
+        for row in y.saturating_sub(RADIUS)..=(y + RADIUS).min(session.height - 1) {
+            let extent =
+                dungeon_core::visibility::discoverable_horizontal_radius(RADIUS, y.abs_diff(row));
+            let left = x.saturating_sub(extent);
+            let right = (x + extent).min(session.width - 1);
+            spans[used] = (row * session.width + left) as jint;
+            spans[used + 1] = (right - left + 1) as jint;
+            used += 2;
+        }
+    }
+    if env.set_int_array_region(&output, 0, &spans[..used]).is_ok() {
+        (used / 2) as jint
+    } else {
+        0
     }
 }
 

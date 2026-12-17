@@ -92,6 +92,10 @@ These checks do not replace Android playtesting.
 - **Drink:** Cleansing removes native and campaign debuffs, satisfies hunger
   and grants five seconds of immunity. The remaining duration carries across
   3D saves and mode changes. Thrown cleansing is still separate.
+- **Drink:** Magical Sight clears blindness and protects against it for 50
+  seconds, marks occluded contacts inside the 12-tile radius, and reveals
+  discoverable campaign fog without uncovering traps or secret doors. The
+  remaining duration survives saves and 2D/3D mode changes.
 - **Read:** Psionic Blast damages visible hostiles using their native current
   and maximum HP, adjusted by the original campaign resistances. Its own
   backlash decreases as more targets are hit, and applies weakness and
@@ -104,7 +108,7 @@ These checks do not replace Android playtesting.
 
 | Family | Items |
 | --- | --- |
-| 9 exotic potions | Corrosive Gas, Divine Inspiration, Dragon's Breath, Earthen Armor, Magical Sight, Shielding, Shrouding Fog, Snap Freeze, Storm Clouds |
+| 8 exotic potions | Corrosive Gas, Divine Inspiration, Dragon's Breath, Earthen Armor, Shielding, Shrouding Fog, Snap Freeze, Storm Clouds |
 | 6 exotic scrolls | Anti-Magic, Challenge, Dread, Enchantment, Metamorphosis, Siren's Song |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
 | 4 elixirs | Arcane Armor, Dragon's Blood, Icy Touch, Toxic Essence |

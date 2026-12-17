@@ -56,6 +56,8 @@ import com.shatteredpixel.shatteredpixeldungeon.items.armor.Armor;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.ArtifactRecharge;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Blindness;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.MagicalSight;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Cripple;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Degrade;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.FlavourBuff;
@@ -353,6 +355,8 @@ public final class RustFpsScene extends PixelScene {
     private TormentedSpirit tacticalSpiritTarget;
     private boolean refreshTacticalCampaignWorld;
     private int lastForesightCell = -1;
+    private int lastMagicalSightCell = -1;
+    private final int[] magicalSightSpans = new int[(MagicalSight.DISTANCE * 2 + 1) * 2];
     private long tacticalScrollToken;
     private int tacticalScrollQuantity;
     private String fpsHudFeedback;
@@ -936,6 +940,7 @@ public final class RustFpsScene extends PixelScene {
                 Dungeon.hero.fpsRealtimeStatus(null);
             }
             take2DCleansing();
+            take2DMagicalSight();
             wandRechargeActive = live && activeLevelSnapshot != null;
             artifactRechargeActive = live && activeLevelSnapshot != null;
             if (artifactRechargeActive && activeLevelSnapshot.isCurrentFloor()) take2DArtifactRecharge();
@@ -1767,6 +1772,68 @@ public final class RustFpsScene extends PixelScene {
         if (bridge.restoreRealtimeStatus(words)) Buff.prolong(Dungeon.hero, PotionOfCleansing.Cleanse.class, remaining);
     }
 
+    public static boolean campaignHeroHasMagicalSight(Char target) {
+        if (target != Dungeon.hero || Game.instance == null || !(Game.scene() instanceof RustFpsScene)) return false;
+        RustFpsScene fps = (RustFpsScene)Game.scene();
+        return fps.live && fps.bridge != null && fps.activeLevelSnapshot != null
+                && fps.activeLevelSnapshot.isCurrentFloor()
+                && fps.bridge.state()[RustFpsBridge.MAGICAL_SIGHT_SECONDS] > 0f;
+    }
+
+    private void take2DMagicalSight() {
+        if (!live || bridge == null || activeLevelSnapshot == null
+                || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) return;
+        MagicalSight sight = Dungeon.hero.buff(MagicalSight.class);
+        if (sight == null) return;
+        long[] words = bridge.realtimeStatus();
+        if (words == null) return;
+        int index = RustFpsBridge.MAGICAL_SIGHT_SAVE_WORD;
+        float remaining = Math.min(MagicalSight.DURATION, sight.cooldown());
+        if (remaining > 0f) {
+            words[index] = Double.doubleToLongBits(Math.max(remaining, Double.longBitsToDouble(words[index])));
+            if (bridge.restoreRealtimeStatus(words)) sight.detach();
+        }
+    }
+
+    private void returnMagicalSightTo2D() {
+        if (!live || bridge == null || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()
+                || Dungeon.hero == null || !Dungeon.hero.isAlive()) return;
+        long[] words = bridge.realtimeStatus();
+        if (words == null) return;
+        int index = RustFpsBridge.MAGICAL_SIGHT_SAVE_WORD;
+        float remaining = (float)Double.longBitsToDouble(words[index]);
+        if (remaining <= 0f) return;
+        words[index] = 0;
+        if (bridge.restoreRealtimeStatus(words)) Buff.prolong(Dungeon.hero, MagicalSight.class, remaining);
+    }
+
+    // A new bounded reveal on cell entry only. Do not mutate doors, traps or heap
+    // identities: visited is the same persistent fog field that 2D observe uses.
+    private void revealMagicalSightTerrain() {
+        if (!live || bridge == null || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()
+                || bridge.state()[RustFpsBridge.MAGICAL_SIGHT_SECONDS] <= 0f) {
+            lastMagicalSightCell = -1;
+            return;
+        }
+        Level level = Dungeon.level;
+        float[] state = bridge.state();
+        int x = (int)Math.floor(state[RustFpsBridge.PLAYER_X]);
+        int y = (int)Math.floor(state[RustFpsBridge.PLAYER_Y]);
+        if (x < 0 || x >= level.width() || y < 0 || y >= level.height()) return;
+        int cell = x + y * level.width();
+        if (cell == lastMagicalSightCell) return;
+        int count = bridge.magicalSightSpans(cell, magicalSightSpans);
+        if (count <= 0) return;
+        lastMagicalSightCell = cell;
+        for (int i = 0; i < count * 2; i += 2) {
+            int start = magicalSightSpans[i];
+            int end = start + magicalSightSpans[i + 1];
+            for (int at = start; at < end; at++) {
+                if (level.discoverable[at]) level.visited[at] = true;
+            }
+        }
+    }
+
     private void finishTacticalScroll() {
         if (tacticalScrollToken == 0 || bridge == null) return;
         int status = bridge.tacticalScroll(tacticalScrollToken, 0);
@@ -1785,6 +1852,10 @@ public final class RustFpsScene extends PixelScene {
                 if (valid && exoticCode == FpsExoticPotionCatalog.FEATHER_FALL) {
                     valid = Dungeon.hero != null && Dungeon.hero.isAlive() && ownsReservedConsumable();
                     if (valid) ElixirOfFeatherFall.applyProtection(Dungeon.hero);
+                }
+                if (valid && exoticCode == FpsExoticPotionCatalog.MAGICAL_SIGHT) {
+                    valid = Dungeon.hero != null && Dungeon.hero.isAlive() && ownsReservedConsumable();
+                    if (valid) Buff.detach(Dungeon.hero, Blindness.class);
                 }
                 if (valid && exoticCode == FpsExoticPotionCatalog.CLEANSING) {
                     valid = Dungeon.hero != null && Dungeon.hero.isAlive() && ownsReservedConsumable();
@@ -3701,6 +3772,7 @@ public final class RustFpsScene extends PixelScene {
         returnArtifactRechargeTo2D();
         returnPrismTo2D();
         returnCleansingTo2D();
+        returnMagicalSightTo2D();
         syncCampaignStateBack();
         RustGameModeBridge.leaveFpsMode();
         if (activeLevelSnapshot != null) {
@@ -3894,6 +3966,7 @@ public final class RustFpsScene extends PixelScene {
             advanceForesight(fixedSteps);
             advanceFeatherFall(fixedSteps);
             finishTacticalScroll();
+            revealMagicalSightTerrain();
             pumpWandRecharge();
             pumpArtifactRecharge();
             if (pendingPassageDepth != -1 && handoffPendingPassage()) return;
@@ -5676,6 +5749,7 @@ public final class RustFpsScene extends PixelScene {
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.POTION_PURITY_SECONDS], "PURITY");
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.POTION_CONFUSION_SECONDS], "CONFUSED");
             boolean harmful = realtimeEffects.length() != 0;
+            appendDebuffLabel(realtimeEffects, state[RustFpsBridge.MAGICAL_SIGHT_SECONDS], "MAGICAL SIGHT");
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_HASTE_SECONDS], "FAST");
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.EXOTIC_STAMINA_SECONDS], "STAMINA");
             int aquaticBudget = (int)state[RustFpsBridge.AQUATIC_HEALING_BUDGET];
