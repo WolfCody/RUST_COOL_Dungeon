@@ -3,6 +3,7 @@ package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Net;
+import com.badlogic.gdx.graphics.GL20;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
@@ -14,6 +15,9 @@ import com.watabou.input.PointerEvent;
 import com.watabou.noosa.Camera;
 import com.watabou.noosa.Game;
 import com.watabou.noosa.Gizmo;
+import com.watabou.noosa.Group;
+import com.watabou.gltextures.SmartTexture;
+import com.watabou.glwrap.Texture;
 import com.watabou.utils.Point;
 
 import java.lang.reflect.Proxy;
@@ -39,15 +43,75 @@ public final class FpsTitleNavigationTest {
         return members(title).stream().filter(type::isInstance).map(type::cast).findFirst().orElseThrow();
     }
 
-    private static Map<String, StyledButton> buttons(WolfTitleMenu menu) throws Exception {
+    private static Map<String, StyledButton> buttons(Group menu) throws Exception {
         Map<String, StyledButton> actions = new HashMap<>();
         for (Gizmo actor : members(menu)) {
             if (actor instanceof StyledButton) {
                 StyledButton button = (StyledButton) actor;
                 actions.put(button.text(), button);
+            } else if (actor instanceof Group) {
+                actions.putAll(buttons((Group) actor));
             }
         }
         return actions;
+    }
+
+    private static void checkAnimatedPreview(TitleScene title, WolfTitleMenu terminal,
+            Map<String, StyledButton> actions, String play) throws Exception {
+        SmartTexture corridor = (SmartTexture) field(WolfTitleMenu.class, "texture").get(terminal);
+        check(corridor != null, "native corridor not loaded");
+        var gl = Gdx.gl;
+        int[] bound = {0}, uploads = {0};
+        Gdx.gl = Gdx.gl20 = (GL20) Proxy.newProxyInstance(GL20.class.getClassLoader(), new Class<?>[]{GL20.class},
+                (proxy, method, values) -> {
+                    if (method.getName().equals("glBindTexture")) bound[0] = (int) values[1];
+                    if (method.getName().equals("glTexSubImage2D")) {
+                        check(bound[0] == corridor.id, "animation uploaded to the wrong texture");
+                        uploads[0]++;
+                    }
+                    return method.invoke(gl, values);
+                });
+        float elapsed = Game.elapsed;
+        try {
+            byte[] initial = ((byte[]) field(WolfTitleMenu.class, "pixels").get(terminal)).clone();
+            Game.elapsed = .016f;
+            terminal.update();
+            check(uploads[0] == 0, "sub-frame update must not upload");
+            corridor.bind();
+            Gdx.gl.glBindTexture(GL20.GL_TEXTURE_2D, corridor.id + 1);
+            Game.elapsed = .1f;
+            terminal.update();
+            check(uploads[0] == 1 && !java.util.Arrays.equals(initial,
+                    (byte[]) field(WolfTitleMenu.class, "pixels").get(terminal)), "corridor is frozen");
+
+            String view = Messages.get(TitleScene.class, "wolf_view"), menu = Messages.get(TitleScene.class, "wolf_menu");
+            StyledButton toggle = actions.get(view);
+            tap(center(toggle));
+            Group controls = (Group) field(WolfTitleMenu.class, "controls").get(terminal);
+            check(!controls.visible && toggle.text().equals(menu), "background-only mode did not hide the menu");
+            check(actions.values().stream().noneMatch(b -> b != toggle && b.active),
+                    "invisible menu actions are still active");
+            tap(center(actions.get(play)));
+            tap(center(actions.get("LAB")));
+            check(!Game.switchingScene() && members(title).stream().noneMatch(WndWolfLab.class::isInstance),
+                    "hidden menu accepted a tap");
+            terminal.update();
+            terminal.update();
+            check(uploads[0] == 3, "animation stopped in background-only mode");
+            tap(center(toggle));
+            check(controls.visible && toggle.text().equals(view)
+                    && actions.values().stream().allMatch(b -> b.active), "menu did not return");
+            Game.elapsed = 0f;
+            terminal.update();
+            check(uploads[0] == 4, "returning to the menu did not repaint its panels");
+            tap(center(toggle));
+            title.onBackPressed();
+            check(controls.visible && toggle.text().equals(view), "Android Back must close the preview");
+        } finally {
+            Texture.clear();
+            Gdx.gl = Gdx.gl20 = gl;
+            Game.elapsed = elapsed;
+        }
     }
 
     public static void main(String[] args) throws Exception {
@@ -64,14 +128,15 @@ public final class FpsTitleNavigationTest {
         var actions = buttons(terminal);
         String play = Messages.get(TitleScene.class, "wolf_fps");
         String settings = Messages.get(TitleScene.class, "settings");
-        check(actions.keySet().equals(java.util.Set.of(play, settings, "LAB", "GitHub")),
-                "title must have exactly four actions (only one campaign entrance)");
+        check(actions.keySet().equals(java.util.Set.of(play, settings, "LAB", "GitHub",
+                Messages.get(TitleScene.class, "wolf_view"))), "expected one campaign entrance and menu utilities");
         check(center(actions.get(play)).x < Game.width / 2, "3D play is not left-aligned");
-        check(members(terminal).stream().filter(RenderedTextBlock.class::isInstance)
+        check(members((Group) field(WolfTitleMenu.class, "controls").get(terminal)).stream().filter(RenderedTextBlock.class::isInstance)
                 .map(RenderedTextBlock.class::cast)
                 .anyMatch(l -> l.text().equals(Messages.get(TitleScene.class, "wolf_description"))),
                 "missing project description");
 
+        checkAnimatedPreview(title, terminal, actions, play);
         tap(center(actions.get("LAB")));
         var lab = titleWindow(title, WndWolfLab.class);
         check(Game.scene() == title && !Game.switchingScene(), "LAB entered campaign");
@@ -102,6 +167,6 @@ public final class FpsTitleNavigationTest {
                 && field(RustFpsScene.class, "launchNewRunOnFirstFloor").getBoolean(null),
                 "play must schedule the new 3D campaign, not 2D");
         title.destroy();
-        System.out.println("PASS title touch navigation: LAB, GitHub, Settings, and the sole 3D campaign entry");
+        System.out.println("PASS animated title and background-only view; LAB, GitHub, Settings, and sole 3D campaign entry");
     }
 }

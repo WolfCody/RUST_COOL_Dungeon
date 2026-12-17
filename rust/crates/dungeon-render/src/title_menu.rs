@@ -130,8 +130,8 @@ pub fn fps_only_layout(view: [f32; 6], briefing: bool) -> Option<[f32; PACKET]> 
     Some(out)
 }
 
-/// The production terminal shares the static welcome raster and keeps slot 0
-/// as its only campaign entrance. Slots 4/5/7 are utility actions, never play.
+/// The production terminal keeps slot 0 as its only campaign entrance.
+/// Slots 4/5/7/11 are utility actions, never play.
 pub fn terminal_layout(view: [f32; 6], briefing: bool) -> Option<[f32; PACKET]> {
     let mut out = welcome_layout(view, false)?;
     let [w, h, l, t, r, b] = view;
@@ -142,8 +142,9 @@ pub fn terminal_layout(view: [f32; 6], briefing: bool) -> Option<[f32; PACKET]> 
     let mut boxes = [[0.0; 4]; 16];
     boxes[12] = [0.065, 0.065, 0.87, 0.125];
     boxes[13] = [0.065, 0.202, 0.87, 0.063];
-    boxes[15] = [0.065, 0.945, 0.87, 0.04];
+    boxes[15] = [0.065, 0.945, 0.25, 0.04];
     if sw >= sh {
+        boxes[VIEW] = [0.40, 0.908, 0.20, 0.08];
         boxes[0] = [0.065, 0.718, 0.39, 0.175];
         if briefing {
             boxes[14] = [0.065, 0.30, 0.87, 0.38];
@@ -157,6 +158,7 @@ pub fn terminal_layout(view: [f32; 6], briefing: bool) -> Option<[f32; PACKET]> 
             boxes[5] = [0.705, 0.759, 0.23, 0.135];
         }
     } else {
+        boxes[VIEW] = [0.68, 0.912, 0.255, 0.076];
         boxes[14] = [0.065, 0.29, 0.87, 0.305];
         boxes[0] = [0.065, 0.625, 0.54, 0.135];
         boxes[7] = [0.625, 0.625, 0.31, 0.135];
@@ -371,7 +373,7 @@ pub fn raster(
                 f32::from(row[blue_x * 4 + 2] as u8),
             ];
             // Dim the briefing area only in welcome mode, keeping the corridor visible.
-            if packet[64] < 0.0 && inside(&packet[56..60], u, v) {
+            if !hidden && packet[64] < 0.0 && inside(&packet[56..60], u, v) {
                 for channel in &mut rgb {
                     *channel = *channel * 0.27 + 5.0;
                 }
@@ -508,7 +510,7 @@ mod tests {
     }
 
     #[test]
-    fn terminal_has_one_left_hand_entry_and_three_disjoint_utilities() {
+    fn terminal_has_one_left_hand_entry_and_disjoint_utilities() {
         for view in [
             [400., 180., 25., 4., 13., 3.],
             [180., 400., 8., 28., 7., 20.],
@@ -520,7 +522,7 @@ mod tests {
                 assert!(valid_packet(&p));
                 assert!(p[64] < 0.);
                 assert!(p[0] + p[2] * 0.5 < 0.5);
-                let visible = [0, 4, 5, 7, 12, 13, 14, 15];
+                let visible = [0, 4, 5, 7, VIEW, 12, 13, 14, 15];
                 for i in 0..16 {
                     let a = &p[i * 4..i * 4 + 4];
                     if !visible.contains(&i) {
@@ -536,6 +538,7 @@ mod tests {
                         hit(&p, x, y, false),
                         if i < ACTIONS { i as i32 } else { -1 }
                     );
+                    assert_eq!(hit(&p, x, y, true), if i == VIEW { i as i32 } else { -1 });
                     for b in p.chunks_exact(4).skip(i + 1).filter(|b| b[2] != 0.) {
                         assert!(
                             a[0] + a[2] <= b[0]
