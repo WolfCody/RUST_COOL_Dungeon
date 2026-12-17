@@ -159,7 +159,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int BARRIER_PARTIAL_LOSS = BARRIER_POINTS + 1;
     public static final int ANTI_MAGIC_SECONDS = BARRIER_PARTIAL_LOSS + 1;
     public static final int DREAD_START = ANTI_MAGIC_SECONDS + 1;
-    public static final int STATE_FLOATS = DREAD_START + MAX_ENEMIES;
+    public static final int ICY_TOUCH_SECONDS = DREAD_START + MAX_ENEMIES;
+    public static final int STATE_FLOATS = ICY_TOUCH_SECONDS + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -640,7 +641,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int ARCANE_ARMOR_SAVE_WORD = BARKSKIN_SAVE_WORD + 1;
     public static final int BARRIER_SAVE_WORD = ARCANE_ARMOR_SAVE_WORD + 1;
     public static final int ANTI_MAGIC_SAVE_WORD = BARRIER_SAVE_WORD + 2;
-    public static final int REALTIME_STATUS_WORDS = ANTI_MAGIC_SAVE_WORD + 1;
+    public static final int ICY_TOUCH_SAVE_WORD = ANTI_MAGIC_SAVE_WORD + 1;
+    public static final int REALTIME_STATUS_WORDS = ICY_TOUCH_SAVE_WORD + 1;
 
     public long[] realtimeStatus() {
         requireOpen();
@@ -694,6 +696,14 @@ public final class RustFpsBridge implements AutoCloseable {
         state[ARCANE_ARMOR_DECAY] = Float.intBitsToFloat((int) word);
     }
 
+    public boolean icyTouchPolicy(long token, float[] resistances) {
+        if (handle == 0L || !nativeIcyTouchPolicy(handle, token, resistances)) return false;
+        if (token > 0L) state[ICY_TOUCH_SECONDS] = 50f;
+        return true;
+    }
+
+    private static native boolean nativeIcyTouchPolicy(long handle, long token, float[] resistances);
+
     public boolean restoreRealtimeStatus(long[] words) {
         requireOpen();
         if (words == null || !nativeRealtimeStatus(handle, words, true)) return false;
@@ -702,6 +712,8 @@ public final class RustFpsBridge implements AutoCloseable {
         updateArcaneArmorReadout(words.length > ARCANE_ARMOR_SAVE_WORD ? words[ARCANE_ARMOR_SAVE_WORD] : 0L);
         state[MAGICAL_SIGHT_SECONDS] = words.length > MAGICAL_SIGHT_SAVE_WORD
                 ? (float)Double.longBitsToDouble(words[MAGICAL_SIGHT_SAVE_WORD]) : 0f;
+        state[ICY_TOUCH_SECONDS] = words.length > ICY_TOUCH_SAVE_WORD
+                ? (float)Double.longBitsToDouble(words[ICY_TOUCH_SAVE_WORD]) : 0f;
         updateBarrierReadout(words);
         state[BARKSKIN_LEVEL] = words.length > BARKSKIN_SAVE_WORD ? (int)(words[BARKSKIN_SAVE_WORD] >>> 32) : 0;
         return true;

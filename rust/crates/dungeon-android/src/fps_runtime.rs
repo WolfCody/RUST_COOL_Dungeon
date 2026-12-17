@@ -363,6 +363,7 @@ const ARCANE_ARMOR_OUTPUT_FLOATS: usize = BARKSKIN_OUTPUT_FLOATS + 2;
 const BARRIER_OUTPUT_FLOATS: usize = ARCANE_ARMOR_OUTPUT_FLOATS + 2;
 const ANTI_MAGIC_OUTPUT_FLOATS: usize = BARRIER_OUTPUT_FLOATS + 1;
 const DREAD_OUTPUT_FLOATS: usize = ANTI_MAGIC_OUTPUT_FLOATS + MAX_RENDERED_ENEMIES;
+const ICY_TOUCH_OUTPUT_FLOATS: usize = DREAD_OUTPUT_FLOATS + 1;
 
 fn nearby_secret_door(tiles: &[i32], width: usize, height: usize, pos: Vec2) -> Option<usize> {
     const SECRET_DOOR: i32 = 16; // Legacy campaign Terrain.SECRET_DOOR.
@@ -429,11 +430,12 @@ fn valid_output_len(len: usize) -> bool {
         || len == BARRIER_OUTPUT_FLOATS
         || len == ANTI_MAGIC_OUTPUT_FLOATS
         || len == DREAD_OUTPUT_FLOATS
+        || len == ICY_TOUCH_OUTPUT_FLOATS
 }
 
-fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; DREAD_OUTPUT_FLOATS - OUTPUT_FLOATS] {
+fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; ICY_TOUCH_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    let mut tail = [0.0; DREAD_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    let mut tail = [0.0; ICY_TOUCH_OUTPUT_FLOATS - OUTPUT_FLOATS];
     tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
         session
             .runtime
@@ -548,8 +550,9 @@ fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; DREAD_OUTPUT_FLOATS - O
     tail[BARRIER_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.anti_magic_remaining();
     write_dread_readout(
         session,
-        &mut tail[ANTI_MAGIC_OUTPUT_FLOATS - OUTPUT_FLOATS..],
+        &mut tail[ANTI_MAGIC_OUTPUT_FLOATS - OUTPUT_FLOATS..DREAD_OUTPUT_FLOATS - OUTPUT_FLOATS],
     );
+    tail[DREAD_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.icy_touch_remaining();
     tail
 }
 
@@ -6947,7 +6950,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let len = session.runtime.enemies().len();
     if !session.live
         || env.get_array_length(&policies).ok() != Some(len as jint)
-        || env.get_array_length(&output).ok() != Some(DREAD_OUTPUT_FLOATS as jint)
+        || !env.get_array_length(&output).ok().is_some_and(|len| {
+            len == DREAD_OUTPUT_FLOATS as jint || len == ICY_TOUCH_OUTPUT_FLOATS as jint
+        })
     {
         return 0;
     }
@@ -6993,7 +6998,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let len = session.runtime.enemies().len();
     if !session.live
         || env.get_array_length(&remaining).ok() != Some(len as jint)
-        || env.get_array_length(&output).ok() != Some(DREAD_OUTPUT_FLOATS as jint)
+        || !env.get_array_length(&output).ok().is_some_and(|len| {
+            len == DREAD_OUTPUT_FLOATS as jint || len == ICY_TOUCH_OUTPUT_FLOATS as jint
+        })
     {
         return 0;
     }
@@ -7202,6 +7209,40 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         false,
         Some((false, level)),
     )
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeIcyTouchPolicy(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    token: jlong,
+    multipliers: JFloatArray<'_>,
+) -> jboolean {
+    let Ok(len) = env.get_array_length(&multipliers) else {
+        return 0;
+    };
+    if len < 0 || len as usize > MAX_RENDERED_ENEMIES || token < 0 {
+        return 0;
+    }
+    let mut values = [0f32; MAX_RENDERED_ENEMIES];
+    let values = &mut values[..len as usize];
+    if env.get_float_array_region(&multipliers, 0, values).is_err() {
+        return 0;
+    }
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    if !session.live {
+        return 0;
+    }
+    u8::from(if token == 0 {
+        session.runtime.set_chill_resistances(values)
+    } else {
+        session.runtime.confirm_icy_touch(token as u64, values)
+    })
 }
 
 fn reserve_exotic_drink(

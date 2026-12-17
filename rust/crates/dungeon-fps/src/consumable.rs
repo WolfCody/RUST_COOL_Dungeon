@@ -119,6 +119,7 @@ pub enum ExoticDrinkKind {
     ArcaneArmor = 10,
     DivineInspiration = 11,
     Shielding = 12,
+    IcyTouch = 14,
 }
 
 impl TryFrom<u8> for ExoticDrinkKind {
@@ -138,6 +139,7 @@ impl TryFrom<u8> for ExoticDrinkKind {
             10 => Ok(Self::ArcaneArmor),
             11 => Ok(Self::DivineInspiration),
             12 => Ok(Self::Shielding),
+            14 => Ok(Self::IcyTouch),
             _ => Err(UseError::Unsupported),
         }
     }

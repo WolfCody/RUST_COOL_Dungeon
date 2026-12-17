@@ -40,6 +40,10 @@ public class FrostImbue extends FlavourBuff {
 		enemy.sprite.emitter().burst( SnowParticle.FACTORY, 3 );
 	}
 	
+    public void syncFromFps(float remaining) {
+        setFpsCooldown(remaining);
+    }
+
 	@Override
 	public int icon() {
 		return BuffIndicator.IMBUE;

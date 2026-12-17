@@ -13,6 +13,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.weapon.SpiritBow;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.ExoticPotion;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfStamina;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfShielding;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfIcyTouch;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfMastery;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfCleansing;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfMagicalSight;
@@ -33,6 +34,7 @@ final class FpsExoticPotionCatalog {
     static final int ARCANE_ARMOR = 10;
     static final int DIVINE_INSPIRATION = 11;
     static final int SHIELDING = 12;
+    static final int ICY_TOUCH = 14;
 
     private FpsExoticPotionCatalog() {}
 
@@ -54,6 +56,7 @@ final class FpsExoticPotionCatalog {
         if (item.getClass() == ElixirOfArcaneArmor.class) return ARCANE_ARMOR;
         if (item.getClass() == PotionOfDivineInspiration.class) return DIVINE_INSPIRATION;
         if (item.getClass() == PotionOfShielding.class) return SHIELDING;
+        if (item.getClass() == ElixirOfIcyTouch.class) return ICY_TOUCH;
         return 0;
     }
 
@@ -72,6 +75,7 @@ final class FpsExoticPotionCatalog {
 
     static int visualLabel(Item item) {
         if (code(item) == ARCANE_ARMOR) return 6;
+        if (code(item) == ICY_TOUCH) return 7;
         if (code(item) == AQUATIC_REJUVENATION) return 4;
         if (code(item) == FEATHER_FALL) return 8;
         if (code(item) == MIGHT) return 0;
