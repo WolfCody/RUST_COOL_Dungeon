@@ -91,7 +91,11 @@ public class Messages {
 			locale = Locale.ENGLISH;
 			bundleLocal = Locale.ROOT; //english is source, uses root locale for fetching bundle
 		} else {
-			locale = new Locale(lang.code());
+			// Bundle names use the full legacy language key (not a parsed BCP 47
+			// tag), including zh-hant. Retain that behavior on Android API 21.
+			@SuppressWarnings("deprecation") // Locale(String) is deprecated on newer JDKs.
+			Locale bundleLanguage = new Locale(lang.code());
+			locale = bundleLanguage;
 			bundleLocal = locale;
 			//Currently we use English numerals (0-9) in Arabic, so we want English here
 			if (lang == Languages.ARABIC) locale = Locale.ENGLISH;
