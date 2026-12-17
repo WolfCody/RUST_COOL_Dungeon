@@ -34,6 +34,7 @@ import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.tiles.CustomTilemap;
 import com.shatteredpixel.shatteredpixeldungeon.tiles.DungeonTileSheet;
 import com.watabou.noosa.Group;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 import com.watabou.noosa.Tilemap;
 import com.watabou.noosa.audio.Music;
 import com.watabou.utils.PathFinder;
@@ -120,10 +121,21 @@ public class LastLevel extends Level {
 	private static final int MID = WIDTH/2;
 	public static int AMULET_POS = 12*WIDTH + MID;
 
-	@Override
-	protected boolean build() {
+	private static volatile boolean rustTerrainAvailable = true;
+	static native long nativeTerrain(long seed, long draws, int[] terrain);
 
-		setSize(16, 64);
+	private boolean tryRustTerrain() {
+		if (!rustTerrainAvailable || getClass() != LastLevel.class) return false;
+		try {
+			RustLibrary.ensureLoaded();
+			return Random.runNativeBatch((seed, draws) -> nativeTerrain(seed, draws, map));
+		} catch (UnsatisfiedLinkError | NoClassDefFoundError missing) {
+			rustTerrainAvailable = false;
+			return false;
+		}
+	}
+
+	private void paintJavaTerrain() {
 		Arrays.fill( map, Terrain.CHASM );
 
 		final int MID = width/2;
@@ -137,11 +149,6 @@ public class LastLevel extends Level {
 		Painter.fill(this, 0, height - ROOM_TOP, width, 2, Terrain.WALL);
 		map[entrance] = Terrain.ENTRANCE;
 		map[entrance+width] = Terrain.ENTRANCE;
-		LevelTransition entry = new LevelTransition(this, entrance, LevelTransition.Type.REGULAR_ENTRANCE);
-		entry.left--;
-		entry.right++;
-		entry.bottom += 2;
-		transitions.add(entry);
 		Painter.fill(this, 0, height - ROOM_TOP + 2, width, 8, Terrain.EMPTY);
 		Painter.fill(this, MID-1, height - ROOM_TOP + 2, 3, 1, Terrain.ENTRANCE);
 
@@ -153,6 +160,19 @@ public class LastLevel extends Level {
 
 		Painter.fill( this, MID - 2, 9, 5, 7, Terrain.EMPTY);
 		Painter.fill( this, MID - 3, 10, 7, 5, Terrain.EMPTY);
+	}
+
+	@Override
+	protected boolean build() {
+		setSize(WIDTH, 64);
+		if (!tryRustTerrain()) paintJavaTerrain();
+
+		int entrance = (height-ROOM_TOP) * width() + width/2;
+		LevelTransition entry = new LevelTransition(this, entrance, LevelTransition.Type.REGULAR_ENTRANCE);
+		entry.left--;
+		entry.right++;
+		entry.bottom += 2;
+		transitions.add(entry);
 
 		feeling = Feeling.NONE;
 		viewDistance = 4;

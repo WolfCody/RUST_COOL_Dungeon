@@ -4,6 +4,7 @@
 //! seed parser remains platform-independent and is exercised by its own
 //! deterministic compatibility tests.
 
+mod amulet_floor_jni;
 mod ballistica_jni;
 mod fog_jni;
 mod fps_runtime;
