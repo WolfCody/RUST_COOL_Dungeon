@@ -1207,8 +1207,8 @@ impl FpsRuntime {
                             self.exotic_stamina_remaining =
                                 self.exotic_stamina_remaining.max(100.0);
                         }
-                        // Its durable item is owned by the campaign adapter.
-                        ExoticDrinkKind::Mastery => {}
+                        // The campaign owns the gear and the persisted landing buff.
+                        ExoticDrinkKind::Mastery | ExoticDrinkKind::FeatherFall => {}
                         ExoticDrinkKind::AquaticRejuvenation => {
                             if pending.no_healing {
                                 let mut effects = *self.player_health.status_effects();
@@ -4628,7 +4628,7 @@ mod tests {
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();
         assert_eq!(ExoticDrinkKind::try_from(0), Err(UseError::Unsupported));
-        assert_eq!(ExoticDrinkKind::try_from(4), Err(UseError::Unsupported));
+        assert_eq!(ExoticDrinkKind::try_from(255), Err(UseError::Unsupported));
         assert_eq!(
             game.start_exotic_drink(ExoticDrinkKind::Stamina, 12, 2),
             Err(UseError::InvalidBinding)

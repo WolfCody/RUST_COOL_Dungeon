@@ -46,7 +46,8 @@ through the Java scene and Rust JNI, checking the animation marker, the exact
 debit and identification. The dedicated upgrade regression also checks
 equipped armor, wands, rings, canceled or removed stacks, and a real save
 round-trip. Specific effect suites cover behavior beyond the catalog smoke
-test. These checks do not replace Android playtesting.
+test. Android CI runs the same suite through `:core:testCampaignJni`.
+These checks do not replace Android playtesting.
 
 ## Direct exotic catalog
 
@@ -68,6 +69,7 @@ test. These checks do not replace Android playtesting.
   for 30 pulses, not to wands or firearms. Pending pulses are saved; a mode
   switch carries the remaining whole pulses through the original buff.
 - **Crafted drink:** Aquatic Rejuvenation stores 150% of max HP as a finite reserve. The reserve heals only while injured and grounded on campaign water. NO_HEALING gives the same pharmacophobia response as ordinary Healing.
+- **Crafted drink:** Feather Fall grants the original saved 50-turn protection. It ticks with the Rust simulation in 3D and the original landing spends 10 turns instead of applying chasm damage, bleeding or cripple.
 - **Throw:** No exotic throw effects are enabled. Unsupported items stay
   in the inventory and cannot resolve as the ordinary ingredient.
 
@@ -78,7 +80,7 @@ test. These checks do not replace Android playtesting.
 | 10 exotic potions | Cleansing, Corrosive Gas, Divine Inspiration, Dragon's Breath, Earthen Armor, Magical Sight, Shielding, Shrouding Fog, Snap Freeze, Storm Clouds |
 | 8 exotic scrolls | Anti-Magic, Challenge, Dread, Enchantment, Metamorphosis, Prismatic Image, Psionic Blast, Siren's Song |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
-| 7 elixirs | Arcane Armor, Dragon's Blood, Feather Fall, Honeyed Healing, Icy Touch, Might, Toxic Essence |
+| 6 elixirs | Arcane Armor, Dragon's Blood, Honeyed Healing, Icy Touch, Might, Toxic Essence |
 
 For each exotic effect, extend
 the disjoint direct catalog and check ordinary appearance, identification

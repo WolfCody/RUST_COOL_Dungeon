@@ -17,8 +17,8 @@ on:
       - ".github/workflows/android.yml"
       - "tools/CampaignVisionTest.java"
       - "tools/ThrowStackTest.java"
-      - "tools/FpsHudLayoutTest.java"
-      - "tools/FpsHudTextTest.java"
+      - "tools/Fps*Test.java"
+      - "tools/test_fps_consumables.sh"
       - "tools/test_fps_hud_layout.sh"
       - "tools/check_fps_sprite_atlases.py"
   push:
@@ -40,8 +40,8 @@ on:
       - ".github/workflows/android.yml"
       - "tools/CampaignVisionTest.java"
       - "tools/ThrowStackTest.java"
-      - "tools/FpsHudLayoutTest.java"
-      - "tools/FpsHudTextTest.java"
+      - "tools/Fps*Test.java"
+      - "tools/test_fps_consumables.sh"
       - "tools/test_fps_hud_layout.sh"
       - "tools/check_fps_sprite_atlases.py"
   workflow_dispatch:

@@ -3,7 +3,6 @@ package com.shatteredpixel.shatteredpixeldungeon.scenes;
 import com.shatteredpixel.shatteredpixeldungeon.*;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Bleeding;
-import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfFeatherFall;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.Chasm;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
@@ -293,21 +292,62 @@ public final class FpsCampaignDialogueTest {
         current.destroy();
         System.out.println("PASS return to 3D when hero.ready was false");
     }
+    static void drinkFeatherFall(RustFpsScene fps, RustFpsBridge bridge) throws Exception {
+        var hero = Dungeon.hero;
+        var elixir = new ElixirOfFeatherFall();
+        elixir.quantity(2);
+        check(elixir.collect(hero.belongings.backpack), "missing actual crafted elixir");
+        field(RustFpsScene.class, "live").setBoolean(fps, true);
+        var use = method(RustFpsScene.class, "useTacticalItem", Item.class);
+        var finish = method(RustFpsScene.class, "finishTacticalScroll");
+        check((boolean)use.invoke(fps, elixir), "3D elixir entry not handled");
+        var token = field(RustFpsScene.class, "tacticalScrollToken");
+        check(token.getLong(fps) > 0, "Feather Fall reservation rejected");
+        for (int n = 0; n < 28; n++) {
+            bridge.step(0.025f, 0, 0, 0, 0, 0, false, false, false, false, false,
+                    10, 1f, new float[0]);
+            finish.invoke(fps);
+            if (n == 8) check(elixir.quantity() == 2
+                    && hero.buff(ElixirOfFeatherFall.FeatherBuff.class) == null, "effect before bottle contact");
+        }
+        var protection = hero.buff(ElixirOfFeatherFall.FeatherBuff.class);
+        check(token.getLong(fps) == 0 && elixir.quantity() == 1 && protection != null
+                && Math.abs(protection.cooldown() - 50f) < 0.01f, "wrong potion debit or duration");
+        var advance = method(RustFpsScene.class, "advanceFeatherFall", int.class);
+        advance.invoke(fps, 120);
+        check(Math.abs(protection.cooldown() - 49f) < 0.01f, "3D protection did not age");
+        var saved = new com.watabou.utils.Bundle();
+        protection.storeInBundle(saved);
+        var restored = new ElixirOfFeatherFall.FeatherBuff();
+        restored.restoreFromBundle(saved);
+        check(Math.abs(restored.cooldown() - 49f) < 0.01f, "protection is not persisted by campaign buff");
+    }
+
     static void pitLanding(boolean featherFall, boolean fatal) throws Exception {
         initFloor(2, 214);
+        int pit = -1;
+        for (int c = 0; c < Dungeon.level.length(); c++) {
+            if (Dungeon.level.insideMap(c) && Dungeon.level.passable[c] && c != Dungeon.hero.pos) {
+                pit = c;
+                break;
+            }
+        }
+        check(pit >= 0, "no valid pit tile");
+        Level.set(pit, Terrain.CHASM);
         SPDSettings.wolfLive(true);
         var snapshot = FpsLevelSnapshot.captureCurrentFloor();
         try (var bridge = new RustFpsBridge(snapshot)) {
             var fps = attachFps(snapshot, bridge);
             var hero = Dungeon.hero;
-            if (featherFall) Buff.affect(hero, ElixirOfFeatherFall.FeatherBuff.class, 50f);
+            if (featherFall) drinkFeatherFall(fps, bridge);
             if (fatal) {
                 hero.HP = 1;
                 hero.HT = 400;
                 check(new Ankh().collect(hero.belongings.backpack), "fixture needs a resurrection item");
             }
             int hp = hero.HP;
-            Chasm.heroFall(hero.pos);
+            check((boolean)method(RustFpsScene.class, "handoffChasmCell", int.class).invoke(fps, pit),
+                    "production chasm transition rejected the pit");
             check(Game.switchingScene() && InterlevelScene.mode == InterlevelScene.Mode.FALL,
                     "FPS fall did not use the original transition");
             field(Game.class, "requestedReset").setBoolean(game(), false);
@@ -322,6 +362,8 @@ public final class FpsCampaignDialogueTest {
                 int clears = colorClears;
                 landing.draw();
                 check(colorClears == clears + 1, "2D rendered before landing");
+                var protection = hero.buff(ElixirOfFeatherFall.FeatherBuff.class);
+                float beforeLanding = protection == null ? 0f : protection.cooldown();
                 var falling = hero.buff(Chasm.Falling.class);
                 check(falling != null, "original landing buff missing");
                 com.watabou.utils.Random.pushGenerator(19L);
@@ -344,6 +386,10 @@ public final class FpsCampaignDialogueTest {
                 check(featherFall ? hero.HP == hp && hero.buff(Bleeding.class) == null
                                   : hero.HP < hp && hero.HP > 0 && hero.buff(Bleeding.class) != null,
                         "original landing effect changed");
+                if (featherFall) check(protection != null
+                        && hero.buff(ElixirOfFeatherFall.FeatherBuff.class) == protection
+                        && Math.abs(protection.cooldown() - (beforeLanding - 10f)) < 0.01f,
+                        "landing did not spend ten turns of saved protection");
                 landing.draw();
                 check(colorClears == clears + 2, "2D flashed between actor and render callback");
                 drain();
