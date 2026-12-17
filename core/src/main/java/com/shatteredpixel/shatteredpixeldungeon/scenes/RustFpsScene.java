@@ -233,14 +233,12 @@ public final class RustFpsScene extends PixelScene {
     private void collectDartResult() {
         if (!bridge.dartRoomActive()) return;
         int result = bridge.worldDarts(0, 0);
-        int reward = (result >>> 4) & 127;
-        if (reward > 0) {
-            Dungeon.gold = (int)Math.min(Integer.MAX_VALUE, (long)Dungeon.gold + reward);
-            com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.GOLD);
-        }
-        if ((result & 2048) != 0) {
+        if ((result & (1 << 14)) != 0) {
+            com.shatteredpixel.shatteredpixeldungeon.Badges.validateTavernDarts();
+            showFpsHudFeedback(townText("darts_world_complete"));
+        } else if ((result & (1 << 11)) != 0 && (result & (1 << 15)) == 0) {
             int streak = (result >>> 1) & 7;
-            showFpsHudFeedback(Messages.get(RustFpsScene.class, "town_darts_world_result", streak, reward));
+            showFpsHudFeedback(Messages.get(RustFpsScene.class, "town_darts_world_result", streak));
         }
         if ((result & 1) == 0) {
             dartsEquipped = false;
@@ -3853,8 +3851,11 @@ public final class RustFpsScene extends PixelScene {
             setInventoryOpen(false);
             surfaceShopOpen = false;
             talkingResident = null;
-            dartsEquipped = (bridge.worldDarts(2, target.cell) & 1) != 0;
-            if (dartsEquipped) showFpsHudFeedback(townText("darts_world_ready"));
+            boolean practice = com.shatteredpixel.shatteredpixeldungeon.Badges.tavernDartsUnlocked();
+            dartsEquipped = (bridge.worldDarts(practice ? 3 : 2, target.cell) & 1) != 0;
+            if (dartsEquipped) {
+                showFpsHudFeedback(townText(practice ? "darts_world_practice" : "darts_world_ready"));
+            }
             return dartsEquipped;
         }
         if (target.kind == INTERACTION_CAR) {

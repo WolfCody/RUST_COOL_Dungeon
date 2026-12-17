@@ -98,6 +98,7 @@ public class Badges {
 		RESEARCHER_1                ( 22, BadgeType.JOURNAL ),
 		GAMES_PLAYED_1              ( 23, BadgeType.GLOBAL ),
 		HIGH_SCORE_1                ( 24 ),
+		TAVERN_DARTS                 ( 25, BadgeType.JOURNAL ),
 
 		//silver
 		NO_MONSTERS_SLAIN           ( 32 ),
@@ -1178,6 +1179,18 @@ public class Badges {
 		displayBadge( badge );
 	}
 	
+	public static boolean tavernDartsUnlocked() {
+		loadGlobal();
+		return isUnlocked(Badge.TAVERN_DARTS);
+	}
+
+	public static void validateTavernDarts() {
+		if (!tavernDartsUnlocked()) {
+			displayBadge(Badge.TAVERN_DARTS);
+			saveGlobal();
+		}
+	}
+
 	private static void displayBadge( Badge badge ) {
 
 		if (badge == null || (badge.type != BadgeType.JOURNAL && !Dungeon.customSeedText.isEmpty())) {

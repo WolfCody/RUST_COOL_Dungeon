@@ -1,9 +1,15 @@
-//! Session-owned in-world tavern darts. Java owns only the campaign gold balance.
+//! Session-owned in-world tavern darts; Java persists the one-time journal badge.
 use super::*;
 
 const BOARD_X: f32 = 18.5;
 const RADIUS: f32 = 0.35;
 const BULL: f32 = 0.025;
+const STREAK_GOAL: u8 = 3;
+// A bounded, isotropic release error at the board plane. A perfect aim is
+// still more reliable than an offset one, but cannot guarantee a bull.
+const MAX_SPREAD: f32 = 0.036;
+const RESULT: i32 = 1 << 11;
+const ACHIEVEMENT: i32 = 1 << 14;
 const SPEED: f32 = 13.0;
 const GRAVITY: f32 = 4.8;
 const WINDUP: u16 = 22;
@@ -30,8 +36,10 @@ pub(super) struct Darts {
     stuck: [Option<DartVisual>; RETAINED],
     next_stuck: usize,
     streak: u8,
-    reward: u8,
+    completed: bool,
+    achievement: bool,
     result: bool,
+    rng: Option<u64>,
 }
 
 impl Darts {
@@ -50,25 +58,55 @@ impl Darts {
     }
 
     fn result(&mut self, bull: bool) {
-        if bull && self.streak < 7 {
-            self.reward += 1 << self.streak;
-            self.streak += 1;
-        } else if !bull {
-            self.streak = 0;
+        if !self.completed {
+            self.streak = if bull { self.streak + 1 } else { 0 };
+            if self.streak == STREAK_GOAL {
+                self.completed = true;
+                self.achievement = true;
+            }
         }
         self.result = true;
         self.flight = None;
     }
 
-    fn status(&mut self) -> i32 {
-        let pending = std::mem::take(&mut self.reward);
-        let result = std::mem::take(&mut self.result);
-        i32::from(self.equipped())
+    fn status(&mut self, poll: bool) -> i32 {
+        let status = i32::from(self.equipped())
             | i32::from(self.streak) << 1
-            | i32::from(pending) << 4
-            | i32::from(result) << 11
+            | if self.result { RESULT } else { 0 }
             | i32::from(self.board.is_some()) << 12
             | i32::from(self.visuals().next().is_some()) << 13
+            | if self.achievement { ACHIEVEMENT } else { 0 }
+            | i32::from(self.completed) << 15;
+        if poll {
+            self.result = false;
+            self.achievement = false;
+        }
+        status
+    }
+
+    fn unit_random(&mut self) -> f32 {
+        // SplitMix64, advanced only on valid throws; this is independent of
+        // the campaign RNG so practice does not change any dungeon roll.
+        let state = self.rng.get_or_insert(0);
+        *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut x = *state;
+        x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((x ^ (x >> 31)) >> 40) as f32 / 16_777_216.0
+    }
+
+    fn release_direction(&mut self, direction: Vec3, distance: f32) -> Vec3 {
+        let a = self.unit_random() * std::f32::consts::TAU;
+        let r = self.unit_random().sqrt() * MAX_SPREAD;
+        let (sin, cos) = a.sin_cos();
+        let slope = direction.y * r / distance;
+        Vec3::new(
+            direction.x + cos * slope,
+            direction.y,
+            direction.z + sin * slope,
+        )
+        .normalized()
+        .unwrap_or(direction)
     }
 
     pub(super) fn visuals(&self) -> impl Iterator<Item = DartVisual> + '_ {
@@ -116,11 +154,12 @@ impl Darts {
     }
 
     fn clear_room(&mut self) {
-        let reward = self.reward;
-        let result = self.result;
         *self = Self {
-            reward,
-            result,
+            streak: if self.completed { STREAK_GOAL } else { 0 },
+            completed: self.completed,
+            achievement: self.achievement,
+            result: self.result,
+            rng: self.rng,
             ..Self::default()
         };
     }
@@ -139,7 +178,7 @@ impl Darts {
                 // The actual release samples current camera aim, not the windup frame.
                 let distance = board.y - aim.origin.y;
                 if (1.45..=4.25).contains(&distance) && (aim.origin.x - BOARD_X).abs() <= 2.25 {
-                    let direction = aim.direction;
+                    let direction = self.release_direction(aim.direction, distance);
                     self.flight = Some(Flight {
                         tip: aim.origin,
                         velocity: point(Vec3::default(), direction, SPEED),
@@ -225,12 +264,12 @@ impl AndroidFpsSession {
     fn dart_command(&mut self, command: i32, cell: i32) -> i32 {
         if command == -1 {
             self.darts.stow();
-            return self.darts.status();
+            return self.darts.status(false);
         }
         if command != 0 && !self.dart_access() {
             return 0;
         }
-        if command == 2
+        if matches!(command, 2 | 3)
             && !self.darts.equipped()
             && !self.runtime.hands_busy()
             && !self.throw_busy()
@@ -248,6 +287,16 @@ impl AndroidFpsSession {
             let y = (cell as usize / self.width) as f32;
             if let Some(floor) = self.height_field.floor_at(BOARD_X, y - 0.5) {
                 self.darts.board = Some(Vec3::new(BOARD_X, y - 0.081, floor.height + 1.65));
+                if command == 3 {
+                    self.darts.streak = STREAK_GOAL;
+                    self.darts.completed = true;
+                }
+                self.darts.rng.get_or_insert_with(|| {
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |now| now.as_nanos() as u64)
+                        ^ (self.world_seed as u64)
+                });
                 self.darts.equipped = true;
                 self.gpu_weapon_key = None;
             }
@@ -256,11 +305,10 @@ impl AndroidFpsSession {
             && self.darts.equipped()
             && self.darts.action == 0
             && self.darts.flight.is_none()
-            && self.darts.streak < 7
         {
             self.darts.action = 1;
         }
-        self.darts.status()
+        self.darts.status(command == 0)
     }
 
     pub(super) fn advance_darts(&mut self, dt: f32) {
@@ -361,26 +409,65 @@ mod tests {
         )
     }
 
+    fn throw_at(darts: &mut Darts, aim: AimRay) {
+        darts.action = 1;
+        for _ in 0..WINDUP - 1 {
+            darts.tick(aim, DT, |_, _| None);
+        }
+        assert!(darts.flight.is_none());
+        for _ in 0..105 {
+            darts.tick(aim, DT, |_, _| None);
+        }
+    }
+
     #[test]
-    fn active_camera_throw_hits_either_tavern_and_pays_once() {
+    fn legitimate_bulls_unlock_once_without_gold_in_either_tavern() {
         for row in [16., 17.] {
             let (mut darts, aim) = fixture(row);
-            for i in 0..7 {
-                darts.action = 1;
-                for _ in 0..WINDUP - 1 {
-                    darts.tick(aim, DT, |_, _| None);
-                }
-                assert!(darts.flight.is_none());
-                for _ in 0..105 {
-                    darts.tick(aim, DT, |_, _| None);
-                }
-                let receipt = darts.status();
-                assert_eq!((receipt >> 4) & 127, 1 << i);
-                assert_eq!((receipt >> 1) & 7, i + 1);
-                assert_eq!((darts.status() >> 4) & 127, 0);
-                assert!(darts.stuck.iter().any(Option::is_some));
+            darts.rng = Some(33);
+            for i in 1..=STREAK_GOAL {
+                throw_at(&mut darts, aim);
+                let observed = darts.status(false);
+                assert_eq!((observed >> 4) & 127, 0);
+                assert_eq!((observed >> 1) & 7, i32::from(i));
+                assert_ne!(observed & RESULT, 0);
+                assert_eq!(observed & ACHIEVEMENT != 0, i == STREAK_GOAL);
+                // Stowing and rearming before poll must not consume the badge.
+                darts.stow();
+                assert_eq!(darts.status(true) & ACHIEVEMENT, observed & ACHIEVEMENT);
+                assert_eq!(darts.status(true) & (ACHIEVEMENT | RESULT), 0);
+            }
+            let miss = AimRay::from_angles(aim.origin, 0.19, 0.0).unwrap();
+            throw_at(&mut darts, miss);
+            assert_eq!(darts.streak, STREAK_GOAL);
+            assert_eq!(darts.status(true) & ACHIEVEMENT, 0);
+            let rng = darts.rng;
+            darts.clear_room();
+            assert!(darts.visuals().next().is_none());
+            assert_eq!(darts.rng, rng);
+            assert_eq!(darts.streak, STREAK_GOAL);
+        }
+    }
+
+    #[test]
+    fn release_spread_is_bounded_varied_and_lets_precise_aim_win() {
+        let (mut darts, aim) = fixture(17.);
+        let mut bulls = 0;
+        let mut misses = 0;
+        let board = darts.board.unwrap();
+        for _ in 0..256 {
+            throw_at(&mut darts, aim);
+            let index = (darts.next_stuck + RETAINED - 1) % RETAINED;
+            let (tip, _, _) = darts.stuck[index].unwrap();
+            let error = (tip.x - board.x).hypot(tip.z - board.z);
+            assert!(error <= MAX_SPREAD + 0.001);
+            if error <= BULL {
+                bulls += 1;
+            } else {
+                misses += 1;
             }
         }
+        assert!(bulls > 80 && misses > 80, "{bulls} bulls / {misses} misses");
     }
 
     #[test]
@@ -389,6 +476,7 @@ mod tests {
         config.player_yaw = 0.0;
         let mut session = AndroidFpsSession::new(config).unwrap();
         session.live = true;
+        session.darts.rng = Some(33);
         let wall = 17 * session.width as i32 + 18;
         assert_eq!(session.dart_command(2, wall + 1), 0);
         assert_eq!(session.dart_command(2, wall) & 1, 1);
@@ -437,7 +525,10 @@ mod tests {
             look(&mut session, 0.0, 0.0);
         }
         assert!(session.darts.flight.is_none());
-        assert_eq!((session.dart_command(0, 0) >> 4) & 127, 1);
+        let status = session.dart_command(0, 0);
+        assert_ne!(status & RESULT, 0);
+        assert_eq!((status >> 1) & 7, 1);
+        assert_eq!((status >> 4) & 127, 0);
         assert_eq!((session.dart_command(0, 0) >> 4) & 127, 0);
         let board_dart = session.darts.visuals().next().unwrap().0;
         assert!((board_dart.y - 16.919).abs() < 1e-5);
@@ -492,12 +583,12 @@ mod tests {
     fn earlier_obstacle_and_unsafe_distance_never_pay_gold() {
         let (mut darts, mut aim) = fixture(17.);
         darts.action = 1;
-        darts.streak = 3;
+        darts.streak = 2;
         for _ in 0..110 {
             darts.tick(aim, DT, |_, _| Some((0., false)));
         }
         assert_eq!(darts.streak, 0);
-        assert_eq!(darts.reward, 0);
+        assert_eq!(darts.status(true) & ACHIEVEMENT, 0);
         assert!(darts.stuck.iter().all(Option::is_none));
         aim.origin.y += 2.0;
         darts.action = 1;
@@ -505,7 +596,7 @@ mod tests {
             darts.tick(aim, DT, |_, _| None);
         }
         assert!(darts.flight.is_none());
-        assert_eq!(darts.reward, 0);
+        assert_eq!(darts.status(true) & ACHIEVEMENT, 0);
     }
 
     #[test]
@@ -519,7 +610,7 @@ mod tests {
         for _ in 0..110 {
             darts.tick(aim, DT, |_, _| None);
         }
-        assert_eq!(darts.reward, 0);
+        assert_eq!(darts.status(true) & ACHIEVEMENT, 0);
         assert!(darts.stuck.iter().all(Option::is_none));
     }
 }
