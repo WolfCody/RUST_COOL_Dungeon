@@ -27,6 +27,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfFe
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfHoneyedHealing;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.Potion;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfMagicMapping;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ExoticScroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfDivination;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfPassage;
@@ -1770,6 +1771,17 @@ public final class RustFpsScene extends PixelScene {
                 return;
             }
             int identity = bridge.tacticalScroll(tacticalScrollToken, drink ? 3 : 4);
+            if (!drink && identity == 8) {
+                if (!(tacticalScrollSource instanceof ScrollOfMagicMapping)
+                        || !ownsReservedConsumable()
+                        || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()) {
+                    bridge.tacticalScroll(tacticalScrollToken, 1);
+                    clearTacticalScroll();
+                    return;
+                }
+                ScrollOfMagicMapping.mapLevelForFps(Dungeon.level);
+                refreshTacticalCampaignWorld = true;
+            }
             if (!drink && tacticalScrollTarget != null
                     && !runCampaignGearMutationWithoutTurn(Dungeon.hero,
                             () -> FpsScrollCampaignEffects.apply(identity, Dungeon.hero,
@@ -1810,7 +1822,7 @@ public final class RustFpsScene extends PixelScene {
                 com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.READ);
             }
             debitTacticalItem(tacticalScrollSource);
-            if (!drink && identity == 3) {
+            if (!drink && (identity == 3 || (identity == 1 && tacticalScrollTarget != null))) {
                 bridge.confirmCampaignCleanse(tacticalScrollToken);
             } else {
                 bridge.tacticalScroll(tacticalScrollToken, 1);
@@ -1819,7 +1831,7 @@ public final class RustFpsScene extends PixelScene {
             showFpsHudFeedback(drink ? "POTION USED"
                     : identity == 5 ? "WANDS / RECHARGING"
                     : identity == 7 ? "LULLABY / DROWSY"
-                    : identity == 8 ? "SCANNER PULSE / CONTACTS MARKED"
+                    : identity == 8 ? "FLOOR MAPPED / CONTACTS MARKED"
                     : identity == 1 ? "GEAR UPGRADED"
                     : identity == 2 ? "ITEM IDENTIFIED"
                     : identity == 3 ? "CURSE REMOVED"

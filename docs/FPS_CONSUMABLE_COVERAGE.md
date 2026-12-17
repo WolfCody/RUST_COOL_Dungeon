@@ -16,9 +16,12 @@ or scroll used in its recipe.
 - **Read on an item:** Upgrade, Identify, Remove Curse and Transmutation.
   Adjacent Tormented Spirits use the original Remove Curse reward instead
   of the item picker. Equipment mutations go through the campaign objects.
+  A successful Upgrade or Remove Curse also clears native Degrade; canceled
+  or rejected targets do not.
 - **Read directly:** Recharging (actual wand chargers, not ammunition),
   Mirror Image, Teleportation, Lullaby, Magic Mapping, Rage, Retribution
-  and Terror.
+  and Terror. Magic Mapping reveals the campaign floor and discoverable
+  secret terrain persistently, while retaining the brief Rust scanner pulse.
 
 Mirror Image places up to two one-HP copies near the hero. They pursue
 nearby visible hostiles and deal two damage per hit. After their first

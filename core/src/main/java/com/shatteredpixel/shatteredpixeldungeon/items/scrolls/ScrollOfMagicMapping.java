@@ -26,6 +26,7 @@ import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.effects.CellEmitter;
 import com.shatteredpixel.shatteredpixeldungeon.effects.Speck;
 import com.shatteredpixel.shatteredpixeldungeon.effects.SpellSprite;
+import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
@@ -43,33 +44,7 @@ public class ScrollOfMagicMapping extends Scroll {
 	public void doRead() {
 
 		detach(curUser.belongings.backpack);
-		int length = Dungeon.level.length();
-		int[] map = Dungeon.level.map;
-		boolean[] mapped = Dungeon.level.mapped;
-		boolean[] discoverable = Dungeon.level.discoverable;
-		
-		boolean noticed = false;
-		
-		for (int i=0; i < length; i++) {
-			
-			int terr = map[i];
-			
-			if (discoverable[i]) {
-				
-				mapped[i] = true;
-				if ((Terrain.flags[terr] & Terrain.SECRET) != 0) {
-					
-					Dungeon.level.discover( i );
-					
-					if (Dungeon.level.heroFOV[i]) {
-						GameScene.discoverTile( i, terr );
-						discover( i );
-						
-						noticed = true;
-					}
-				}
-			}
-		}
+		boolean noticed = mapLevel(Dungeon.level, true);
 		GameScene.updateFog();
 		
 		GLog.i( Messages.get(this, "layout") );
@@ -85,6 +60,29 @@ public class ScrollOfMagicMapping extends Scroll {
 		readAnimation();
 	}
 	
+	/** Apply the shared campaign rule after the Rust cast's receipt, without 2D effects. */
+	public static void mapLevelForFps(Level level) {
+		mapLevel(level, false);
+	}
+
+	private static boolean mapLevel(Level level, boolean showDiscoveries) {
+		boolean noticed = false;
+		for (int cell = 0; cell < level.length(); cell++) {
+			if (!level.discoverable[cell]) continue;
+			level.mapped[cell] = true;
+			int terrain = level.map[cell];
+			if ((Terrain.flags[terrain] & Terrain.SECRET) != 0) {
+				level.discover(cell);
+				if (showDiscoveries && level.heroFOV[cell]) {
+					GameScene.discoverTile(cell, terrain);
+					discover(cell);
+					noticed = true;
+				}
+			}
+		}
+		return noticed;
+	}
+
 	@Override
 	public int value() {
 		return isKnown() ? 40 * quantity : super.value();

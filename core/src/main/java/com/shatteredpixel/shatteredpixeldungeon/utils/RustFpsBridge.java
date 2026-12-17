@@ -552,7 +552,7 @@ public final class RustFpsBridge implements AutoCloseable {
         return nativeTacticalScroll(handle, token, action);
     }
 
-    /** Acknowledge an applied Remove Curse and keep the current frame state coherent. */
+    /** Acknowledge an applied Upgrade or Remove Curse and clear Degrade in the current frame. */
     public void confirmCampaignCleanse(long token) {
         if (tacticalScroll(token, 10) == 1) {
             state[STATUS_DEGRADE_SECONDS] = 0f;
