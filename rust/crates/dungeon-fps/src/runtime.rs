@@ -174,6 +174,7 @@ pub struct FpsEnemyUnit {
     hitbox_center_height: f32,
     swept: bool,
     terror_vulnerable: bool,
+    campaign_ally: bool,
     blindness_remaining: f32,
     amok: crate::amok::Amok,
     last_rival_damage_source: Option<u64>,
@@ -220,6 +221,7 @@ impl FpsEnemyUnit {
             hitbox_center_height,
             swept: false,
             terror_vulnerable: true,
+            campaign_ally: false,
             blindness_remaining: 0.0,
             amok: crate::amok::Amok::default(),
             last_rival_damage_source: None,
@@ -246,6 +248,14 @@ impl FpsEnemyUnit {
     fn recover_from_dread(&mut self) {
         self.dread_remaining =
             self.dread_remaining.signum() * (self.dread_remaining.abs() - 5.0).max(0.0);
+    }
+
+    pub const fn campaign_ally(&self) -> bool {
+        self.campaign_ally
+    }
+
+    fn is_living_hostile(&self) -> bool {
+        !self.campaign_ally && self.health.vitals().is_alive()
     }
 
     pub const fn last_rival_damage_source(&self) -> Option<u64> {
@@ -1137,6 +1147,34 @@ impl FpsRuntime {
                 enemy.dread_remaining = time;
                 enemy.dread_sight = radius;
             }
+        }
+        true
+    }
+
+    /// Synchronize an authoritative campaign faction without replacing the
+    /// actor ID, health, renderer slot, or original combat capabilities.
+    pub fn set_campaign_enemy_ally(&mut self, index: usize, allied: bool) -> bool {
+        let Some(enemy) = self.enemies.get_mut(index) else {
+            return false;
+        };
+        if allied && !enemy.health.vitals().is_alive() {
+            return false;
+        }
+        if enemy.campaign_ally != allied {
+            let id = enemy.id();
+            if self.berserk.and_then(|blade| blade.target()) == Some(id) {
+                self.berserk = Some(Default::default());
+            }
+            if self.parry.target() == Some(id) {
+                self.parry = parry::Parry::default();
+            }
+            enemy.campaign_ally = allied;
+            if allied {
+                enemy.dread_remaining = 0.0;
+            }
+            enemy.amok = crate::amok::Amok::default();
+            enemy.last_rival_damage_source = None;
+            enemy.brain.cancel_target_for_faction_change();
         }
         true
     }
@@ -2075,7 +2113,7 @@ impl FpsRuntime {
         candidates.extend(self.enemies.iter().map(|enemy| crate::amok::Candidate {
             id: enemy.id(),
             position: enemy.brain.position(),
-            alive: enemy.health.vitals().is_alive(),
+            alive: enemy.is_living_hostile(),
         }));
         for index in 0..self.mirrors.len() {
             let Some(mut image) = self.mirrors[index] else {
@@ -2340,7 +2378,7 @@ impl FpsRuntime {
             }
             for (index, enemy) in self.enemies.iter_mut().enumerate() {
                 if enemy.terror_vulnerable
-                    && enemy.health.vitals().is_alive()
+                    && enemy.is_living_hostile()
                     && sense_for_enemy(senses, index, enemy.id()).player_visible
                 {
                     enemy.brain.apply_lullaby();
@@ -2351,7 +2389,7 @@ impl FpsRuntime {
         } else if pending.identity.code == 8 {
             let position = self.player.position();
             for (index, enemy) in self.enemies.iter_mut().enumerate() {
-                if enemy.health.vitals().is_alive() {
+                if enemy.is_living_hostile() {
                     enemy.brain.beckon(position);
                     if sense_for_enemy(senses, index, enemy.id()).player_visible
                         && within_blind_sight(
@@ -2370,7 +2408,7 @@ impl FpsRuntime {
                 let other = enemy.brain.position();
                 let distance = Vec2::new(other.x - position.x, other.y - position.y).length();
                 if enemy.terror_vulnerable
-                    && enemy.health.vitals().is_alive()
+                    && enemy.is_living_hostile()
                     && distance <= 4.0
                     && sense_for_enemy(senses, index, enemy.id()).player_visible
                 {
@@ -2760,7 +2798,7 @@ impl FpsRuntime {
             }
         }
         for enemy in &mut self.enemies {
-            if enemy.health.vitals().is_alive() && enemy_affected(enemy.hitbox().center) {
+            if enemy.is_living_hostile() && enemy_affected(enemy.hitbox().center) {
                 match effect {
                     DrinkEffect::Status(kind, duration, potency) => enemy
                         .health
@@ -2781,7 +2819,7 @@ impl FpsRuntime {
         mut affected: impl FnMut(Vec3) -> bool,
     ) -> Result<(), FpsRuntimeError> {
         for enemy in &mut self.enemies {
-            if !enemy.health.vitals().is_alive() || !affected(enemy.hitbox().center) {
+            if !enemy.is_living_hostile() || !affected(enemy.hitbox().center) {
                 continue;
             }
             let event = FpsDamageEvent {
@@ -3057,7 +3095,7 @@ impl FpsRuntime {
             hitboxes.extend(
                 self.enemies
                     .iter()
-                    .filter(|enemy| enemy.health.vitals().is_alive())
+                    .filter(|enemy| enemy.is_living_hostile())
                     .map(FpsEnemyUnit::hitbox),
             );
         }
@@ -3291,7 +3329,12 @@ impl FpsRuntime {
         // Hostile rounds passing close to the player cause suppression without a hit.
         let player_floor = self.player.floor_height();
         for projectile in self.enemy_projectiles.active() {
-            if projectile.source_id == 0 {
+            if projectile.source_id == 0
+                || self
+                    .enemies
+                    .iter()
+                    .any(|enemy| enemy.id() == projectile.source_id && enemy.campaign_ally)
+            {
                 continue;
             }
             let dx = projectile.position.x - player_position.x;
@@ -3305,8 +3348,18 @@ impl FpsRuntime {
             }
         }
         for impact in projectile_impacts.iter().copied() {
+            let allied_source = self
+                .enemies
+                .iter()
+                .any(|enemy| enemy.id() == impact.source_id && enemy.campaign_ally);
             if let Some(target_id) = impact.target_id.filter(|&id| id != player_id) {
-                if impact.can_hit_hostile {
+                if impact.can_hit_hostile
+                    && (!allied_source
+                        || !self
+                            .enemies
+                            .iter()
+                            .any(|enemy| enemy.id() == target_id && enemy.campaign_ally))
+                {
                     self.apply_hostile_hit(
                         FpsDamageEvent {
                             source_id: impact.source_id,
@@ -3319,7 +3372,10 @@ impl FpsRuntime {
                 }
                 continue;
             }
-            if impact.target_id != Some(player_id) || !player_alive_before_projectiles {
+            if allied_source
+                || impact.target_id != Some(player_id)
+                || !player_alive_before_projectiles
+            {
                 continue;
             }
             let event = FpsDamageEvent {
@@ -3380,7 +3436,7 @@ impl FpsRuntime {
                 || enemy.brain.asleep()
                 || enemy.dread_remaining != 0.0
                 || enemy.brain.potion_disoriented()
-                || !enemy.health.vitals().is_alive()
+                || !enemy.is_living_hostile()
                 || !sense_for_enemy(input.enemy_senses, index, enemy.id()).player_visible
                 || !within_blind_sight(
                     enemy.brain.position(),
@@ -3473,16 +3529,46 @@ impl FpsRuntime {
         let has_visible_mirrors = mirror_candidates.iter().any(|candidate| candidate.alive);
         let amok_candidates = &mut buffers.amok_candidates;
         amok_candidates.clear();
-        if self.enemies.iter().any(|enemy| enemy.amok.active()) {
+        let has_campaign_allies = self
+            .enemies
+            .iter()
+            .any(|enemy| enemy.campaign_ally && enemy.health.vitals().is_alive());
+        let mut campaign_allies = [crate::amok::Candidate {
+            id: 0,
+            position: Vec2::default(),
+            alive: false,
+        }; 32];
+        if has_campaign_allies {
+            for (entry, enemy) in campaign_allies.iter_mut().zip(&self.enemies) {
+                *entry = crate::amok::Candidate {
+                    id: enemy.id(),
+                    position: enemy.brain.position(),
+                    alive: enemy.campaign_ally && enemy.health.vitals().is_alive(),
+                };
+            }
+        }
+        if has_campaign_allies || self.enemies.iter().any(|enemy| enemy.amok.active()) {
             amok_candidates.extend(self.enemies.iter().map(|enemy| crate::amok::Candidate {
                 id: enemy.id(),
                 position: enemy.brain.position(),
-                alive: enemy.health.vitals().is_alive(),
+                alive: enemy.is_living_hostile(),
             }));
         }
         for (enemy_index, enemy) in self.enemies.iter_mut().enumerate() {
             let sense = sense_for_enemy(input.enemy_senses, enemy_index, enemy.id());
-            let rival = if enemy.amok.active() {
+            let rival = if enemy.campaign_ally {
+                let source = crate::amok::Candidate {
+                    id: enemy.id(),
+                    position: enemy.brain.position(),
+                    alive: enemy.health.vitals().is_alive(),
+                };
+                crate::amok::target(
+                    source,
+                    enemy.brain.config().sight_range,
+                    amok_candidates,
+                    collision,
+                )
+            } else if enemy.amok.active() {
                 let sight = enemy.brain.config().sight_range;
                 enemy.amok.choose(
                     amok_candidates[enemy_index],
@@ -3522,8 +3608,22 @@ impl FpsRuntime {
                     .or(player_shot_noise)
                     .or(player_footstep_noise),
             };
+            if enemy.campaign_ally {
+                // A follower can approach its owner without seeing that owner as prey.
+                if rival.is_none()
+                    && player_alive
+                    && !crate::mirror::overlaps(enemy.brain.position(), player_position)
+                {
+                    enemy.brain.beckon(player_position);
+                }
+                perception.player_visible = false;
+                perception.noise = None;
+            }
             let rival = rival.or_else(|| {
-                if !has_visible_mirrors || !enemy.health.vitals().is_alive() {
+                if enemy.campaign_ally
+                    || (!has_visible_mirrors && !has_campaign_allies)
+                    || !enemy.health.vitals().is_alive()
+                {
                     return None;
                 }
                 let source = crate::amok::Candidate {
@@ -3563,6 +3663,7 @@ impl FpsRuntime {
                     );
                 }
                 crate::amok::target(source, sight, &mirror_candidates, collision)
+                    .or_else(|| crate::amok::target(source, sight, &campaign_allies, collision))
             });
             if let Some(rival) = rival {
                 perception.player_id = rival.id;
@@ -3631,6 +3732,7 @@ impl FpsRuntime {
             let dx = brain_frame.position.x - player_position.x;
             let dy = brain_frame.position.y - player_position.y;
             let scanned = alive
+                && !enemy.campaign_ally
                 && !visible
                 && (self.potion_timers[PotionTimer::MindVision as usize] > 0.0
                     || self.scanner_remaining > 0.0 && dx * dx + dy * dy <= 14.0 * 14.0
@@ -3648,6 +3750,18 @@ impl FpsRuntime {
 
         for attack in enemy_attacks.drain(..) {
             if attack.damage == 0 {
+                continue;
+            }
+            if self
+                .enemies
+                .iter()
+                .any(|enemy| enemy.id() == attack.enemy_id && enemy.campaign_ally)
+                && (attack.target_id == player_id
+                    || self
+                        .enemies
+                        .iter()
+                        .any(|enemy| enemy.id() == attack.target_id && enemy.campaign_ally))
+            {
                 continue;
             }
             let rival = if attack.target_id != player_id {
@@ -3917,7 +4031,7 @@ fn suppress_enemies_near_shot_path(
     const RECOVERY_SECONDS: f32 = 0.42;
     let hit_target = first_impact.map(|impact| impact.hit.target_id);
     for enemy in enemies {
-        if !enemy.health.vitals().is_alive() || Some(enemy.id()) == hit_target {
+        if !enemy.is_living_hostile() || Some(enemy.id()) == hit_target {
             continue;
         }
         let hitbox = enemy.hitbox();
@@ -5188,6 +5302,64 @@ mod tests {
                 .player_status_effects
                 .is_active(EnemyStatusEffect::Cripple));
         }
+    }
+
+    #[test]
+    fn converted_actor_retains_real_health_and_fights_hostiles_not_hero() {
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let mut game = runtime(Vec2::new(12.5, 14.5));
+        game.player
+            .sync_campaign_position(Vec2::new(11.5, 14.5))
+            .unwrap();
+        let config = EnemyConfig {
+            sight_range: 8.0,
+            attack_range: 2.0,
+            melee_range: 1.0,
+            attack_style: EnemyAttackStyle::Melee,
+            attack_windup_seconds: 0.025,
+            attack_damage: 3,
+            move_speed: 0.01,
+            ..EnemyConfig::default()
+        };
+        game.enemies[0].brain = EnemyBrain::new(7, Vec2::new(12.5, 14.5), config).unwrap();
+        game.enemies.push(
+            FpsEnemyUnit::new(
+                EnemyBrain::new(8, Vec2::new(13.25, 14.5), config).unwrap(),
+                FpsTargetState::new(8, CharacterVitals::new(120, 120)),
+                0.4,
+                0.68,
+                0.8,
+            )
+            .unwrap(),
+        );
+        assert!(game.set_campaign_enemy_ally(0, true));
+        assert!(game.enemies[0].campaign_ally());
+        assert!(game.enemies[0].health.vitals().is_alive());
+        assert!(!game.set_campaign_enemy_ally(2, true));
+        let hero_hp = game.player_health().vitals().hp();
+        let mut ally_struck = false;
+        let mut hostile_struck = false;
+        let senses = [7, 8].map(|id| FpsEnemySense {
+            enemy_id: id,
+            player_visible: true,
+            magic_bolt_path_clear: true,
+            noise: None,
+        });
+        for _ in 0..120 {
+            let frame = game
+                .step(input(STEP, false, &senses, None), collision)
+                .unwrap();
+            for hit in &frame.damage {
+                ally_struck |= hit.event.source_id == 7 && hit.event.target_id == 8;
+                hostile_struck |= hit.event.source_id == 8 && hit.event.target_id == 7;
+            }
+            if ally_struck && hostile_struck {
+                break;
+            }
+        }
+        assert!(ally_struck && hostile_struck);
+        assert_eq!(game.player_health().vitals().hp(), hero_hp);
     }
 
     #[test]

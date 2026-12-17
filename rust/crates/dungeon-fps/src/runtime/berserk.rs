@@ -90,7 +90,7 @@ fn contact(
     let dy = pos.y - aim.origin.y;
     let distance = dx.hypot(dy);
     let forward = dx * aim.direction.x + dy * aim.direction.y;
-    if forward <= 0.0 || distance > reach || !enemy.health.vitals().is_alive() {
+    if forward <= 0.0 || distance > reach || !enemy.is_living_hostile() {
         return None;
     }
     let floor = collision.floor_height_at(pos).unwrap_or(0.0);
