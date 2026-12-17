@@ -9,6 +9,7 @@
 mod berserk;
 mod black_wolf_dzek;
 pub use black_wolf_dzek::{DzekMotion, ViewmodelAvatar};
+pub mod dart;
 pub mod drink;
 mod jack_the_ripper;
 pub mod scroll;

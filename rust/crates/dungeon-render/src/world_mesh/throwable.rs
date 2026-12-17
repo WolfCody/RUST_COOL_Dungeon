@@ -166,6 +166,58 @@ pub fn corrosion_motes(
     Ok(())
 }
 
+/// Compact world dart: four tapered shaft sides and two cross-fletch planes.
+pub fn tavern_dart(
+    out: &mut Vec<f32>,
+    tip: [f32; 3],
+    direction: [f32; 3],
+    roll: f32,
+) -> Result<(), WorldMeshError> {
+    let axis = if direction[2].abs() < 0.95 {
+        [0., 0., 1.]
+    } else {
+        [1., 0., 0.]
+    };
+    let mut u = cross(direction, axis);
+    let n = dot(u, u).sqrt().max(0.001);
+    u = u.map(|v| v / n);
+    let v = cross(direction, u);
+    let (s, c) = roll.sin_cos();
+    let at = |back: f32, x: f32, y: f32| {
+        std::array::from_fn(|i| {
+            tip[i] - direction[i] * back + u[i] * (c * x - s * y) + v[i] * (s * x + c * y)
+        })
+    };
+    let metal = [0.63, 0.63, 0.58, 1.];
+    let fin = [0.87, 0.18, 0.068, 1.];
+    let sides = [[1., 0.], [0., 1.], [-1., 0.], [0., -1.]];
+    for (i, [x, y]) in sides.into_iter().enumerate() {
+        let [xx, yy] = sides[(i + 1) % 4];
+        let a = at(0.065, x * 0.012, y * 0.012);
+        let b = at(0.065, xx * 0.012, yy * 0.012);
+        let c = at(0.238, x * 0.009, y * 0.009);
+        let d = at(0.238, xx * 0.009, yy * 0.009);
+        let normal = cross(subtract(b, a), subtract(c, a));
+        let length = dot(normal, normal).sqrt().max(1e-7);
+        let normal = normal.map(|v| v / length);
+        for pos in [tip, b, a, a, b, c, c, b, d] {
+            append_vertex(out, pos, normal, [0.; 2], metal)?;
+        }
+    }
+    for [x, y] in [[0.05, 0.], [0., 0.05]] {
+        let a = at(0.15, 0., 0.);
+        let b = at(0.25, x, y);
+        let c = at(0.25, -x, -y);
+        let normal = cross(subtract(b, a), subtract(c, a));
+        let length = dot(normal, normal).sqrt().max(1e-7);
+        let normal = normal.map(|v| v / length);
+        for pos in [a, b, c, c, b, a] {
+            append_vertex(out, pos, normal, [0.; 2], fin)?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

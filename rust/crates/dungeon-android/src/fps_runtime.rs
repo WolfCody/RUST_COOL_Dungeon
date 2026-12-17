@@ -61,6 +61,8 @@ mod corrosive_cloud;
 mod expedition;
 #[path = "surface_vehicle.rs"]
 mod surface_vehicle;
+#[path = "world_darts.rs"]
+mod world_darts;
 
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -789,6 +791,7 @@ struct ShellCasing {
 struct AndroidFpsSession {
     boss_intro: dungeon_fps::boss_intro::BossIntro,
     expedition: expedition::Expedition,
+    darts: world_darts::Darts,
     live: bool,
     ride: Option<dungeon_core::lift_lab::RoofRide>,
     grocery: Option<Box<dungeon_core::grocery_lab::TouchShop>>,
@@ -893,6 +896,7 @@ struct AndroidFpsSession {
     gpu_rune_key: Option<RuneFx>,
     gpu_drink_key: Option<DrinkFx>,
     gpu_weapon_revision: u32,
+    gpu_dart_ready: bool,
     viewmodel_lag: BodycamViewmodelLag,
     avatar: ViewmodelAvatar,
     dzek_inspector: Option<DzekInspector>,
@@ -1383,6 +1387,7 @@ impl AndroidFpsSession {
         let mut session = Self {
             live,
             expedition: expedition::Expedition::default(),
+            darts: world_darts::Darts::default(),
             ride: None,
             grocery: None,
             grocery_mask: 0,
@@ -1473,6 +1478,7 @@ impl AndroidFpsSession {
             gpu_rune_key: None,
             gpu_drink_key: None,
             gpu_weapon_revision: 0,
+            gpu_dart_ready: false,
             viewmodel_lag: BodycamViewmodelLag::default(),
             avatar: ViewmodelAvatar::Standard,
             dzek_inspector: None,
@@ -1493,6 +1499,22 @@ impl AndroidFpsSession {
             avatar: self.avatar,
             ..pose
         };
+        if let Some(elapsed) = self.darts.pose() {
+            if elapsed < 0.0 && self.gpu_dart_ready {
+                return Ok(false);
+            }
+            use dungeon_render::viewmodel::dart::{render_dart_viewmodel_gpu, DartPose};
+            render_dart_viewmodel_gpu(
+                self.avatar,
+                DartPose { elapsed },
+                &mut self.gpu_weapon_vertices,
+            )?;
+            self.gpu_dart_ready = elapsed < 0.0;
+            self.gpu_weapon_key = None;
+            self.gpu_weapon_revision = self.gpu_weapon_revision % MAX_WEAPON_GEOMETRY_REVISION + 1;
+            return Ok(true);
+        }
+        self.gpu_dart_ready = false;
         let skinned = self.active_weapon.skinned();
         let key = (
             self.active_weapon,
@@ -2927,6 +2949,7 @@ impl AndroidFpsSession {
             let was_grounded = controller.grounded();
             let riding = self.ride.is_some();
             let trigger_held = !riding
+                && !self.darts.equipped()
                 && controls.trigger_held
                 && !controller.falling_into_chasm()
                 && !self.runtime.hands_busy();
@@ -3115,6 +3138,7 @@ impl AndroidFpsSession {
                     },
                 )
                 .map_err(|error| error.to_string())?;
+            self.advance_darts(fixed_delta);
             if self.live && self.depth == 0 && frame.weapon.shot.is_some() {
                 // Keep the shop's one hit per shot rule. Only a real contact
                 // can dent a shelf, including when a different pellet hit a mob.
@@ -3809,10 +3833,11 @@ impl AndroidFpsSession {
         // Scrolls and drinks replace skinned weapons with the regular hand rig.
         // Use that rig's scale/offset as well; Jack's 1.84x scale would otherwise
         // push the operator's consumables and sleeve through the near plane.
-        let visible_rig = if self.avatar == ViewmodelAvatar::BlackWolfDzek
-            && self.active_weapon.skinned()
-            && viewmodel_pose.reload_progress <= 0.0
-            && (self.runtime.rune_fx().is_some() || self.runtime.drink_fx().is_some())
+        let visible_rig = if self.darts.equipped()
+            || (self.avatar == ViewmodelAvatar::BlackWolfDzek
+                && self.active_weapon.skinned()
+                && viewmodel_pose.reload_progress <= 0.0
+                && (self.runtime.rune_fx().is_some() || self.runtime.drink_fx().is_some()))
         {
             ViewmodelKind::Ak102
         } else {

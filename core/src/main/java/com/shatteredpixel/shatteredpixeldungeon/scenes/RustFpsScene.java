@@ -219,7 +219,29 @@ public final class RustFpsScene extends PixelScene {
     private float carShownPedal, carShownSteer;
     private boolean carShownBrake;
     private TownResident talkingResident;
-    private TavernDarts darts;
+    private boolean dartsEquipped;
+    private boolean dartTriggerHeld;
+
+    private void leaveDarts() {
+        if (dartsEquipped && bridge != null) bridge.worldDarts(-1, 0);
+        dartsEquipped = false;
+        dartTriggerHeld = false;
+    }
+
+    private void collectDartResult() {
+        if (!dartsEquipped) return;
+        int result = bridge.worldDarts(0, 0);
+        int reward = (result >>> 4) & 127;
+        if (reward > 0) {
+            Dungeon.gold = (int)Math.min(Integer.MAX_VALUE, (long)Dungeon.gold + reward);
+            com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.GOLD);
+        }
+        if ((result & 2048) != 0) {
+            int streak = (result >>> 1) & 7;
+            showFpsHudFeedback(Messages.get(RustFpsScene.class, "town_darts_world_result", streak, reward));
+        }
+        if ((result & 1) == 0) leaveDarts();
+    }
     private boolean innStoryOpen;
     private boolean innConfirmFinish;
     private int townServiceCursor;
@@ -856,7 +878,7 @@ public final class RustFpsScene extends PixelScene {
         hideOverlayLabels();
         jukeboxPanelCell = -1;
         jukeboxNotice = "";
-        darts = null;
+        leaveDarts();
         radioShopOpen = false;
         surfaceShopOpen = false;
         talkingResident = null;
@@ -1326,7 +1348,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private boolean tacticalInputAvailable() {
-        return !playerAsleep() && !campaignDialogue && !ascensionPromptOpen() && !inventoryOpen
+        return !dartsEquipped && !playerAsleep() && !campaignDialogue && !ascensionPromptOpen() && !inventoryOpen
                 && !radioShopOpen && !devConsoleOpen && !inCabin && !drivingSurfaceCar
                 && !chasmFalling() && bridge != null && tacticalQuickMask() != 0
                 && bridge.state()[RustFpsBridge.PLAYER_ALIVE] > 0.5f;
@@ -3719,6 +3741,11 @@ public final class RustFpsScene extends PixelScene {
         if (interactionLabel == null) {
             return;
         }
+        if (dartsEquipped && !inventoryOpen && !radioShopOpen) {
+            positionInteractionLabel(new FpsInteractionTarget(-1, INTERACTION_DARTS,
+                    townText("darts_world_stow"), null));
+            return;
+        }
         FpsInteractionTarget target = runtimeFailure == null && !inventoryOpen && !radioShopOpen
                 && state[RustFpsBridge.PLAYER_ALIVE] >= 0.5f
                 && campaignTransitionTargetCell() < 0 ? currentInteractionTarget(state) : null;
@@ -3749,7 +3776,7 @@ public final class RustFpsScene extends PixelScene {
         setInventoryOpen(false);
         surfaceShopOpen = false;
         talkingResident = null;
-        darts = null;
+        leaveDarts();
         jukeboxPanelCell = cell;
         jukeboxNotice = "";
         radioShopOpen = true;
@@ -3812,9 +3839,9 @@ public final class RustFpsScene extends PixelScene {
             setInventoryOpen(false);
             surfaceShopOpen = false;
             talkingResident = null;
-            radioShopOpen = true;
-            darts = new TavernDarts();
-            return true;
+            dartsEquipped = (bridge.worldDarts(2, target.cell) & 1) != 0;
+            if (dartsEquipped) showFpsHudFeedback(townText("darts_world_ready"));
+            return dartsEquipped;
         }
         if (target.kind == INTERACTION_CAR) {
             startSurfaceDrive();
@@ -4757,18 +4784,11 @@ public final class RustFpsScene extends PixelScene {
         if (jukeboxPanelCell >= 0 && Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
             closeRadioShop();
         }
-        if (darts != null) {
-            if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE) || Dungeon.hero == null
-                    || !Dungeon.hero.isAlive() || activeLevelSnapshot == null
-                    || !activeLevelSnapshot.isCurrentFloor()) {
-                closeRadioShop();
-            } else {
-                int reward = darts.update(Game.elapsed, Gdx.input.isKeyJustPressed(Input.Keys.ENTER));
-                if (reward > 0) {
-                    Dungeon.gold = (int)Math.min(Integer.MAX_VALUE, (long)Dungeon.gold + reward);
-                    com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.GOLD);
-                }
-            }
+        if (dartsEquipped && (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)
+                || Dungeon.hero == null || !Dungeon.hero.isAlive() || activeLevelSnapshot == null
+                || !activeLevelSnapshot.isCurrentFloor() || !controlsAvailable || playerAsleep()
+                || inventoryOpen || radioShopOpen)) {
+            leaveDarts();
         }
         if (controlsAvailable && !radioShopOpen && Gdx.input.isKeyJustPressed(Input.Keys.I)) {
             setInventoryOpen(!inventoryOpen);
@@ -4780,6 +4800,10 @@ public final class RustFpsScene extends PixelScene {
                 && (interactPressed || Gdx.input.isKeyJustPressed(Input.Keys.G)
                 || Gdx.input.isKeyJustPressed(Input.Keys.ENTER));
         interactPressed = false;
+        if (dartsEquipped && interactionRequested) {
+            leaveDarts();
+            interactionRequested = false;
+        }
         if (!tacticalWheelOpen && tacticalInputAvailable()
                 && Gdx.input.isKeyJustPressed(Input.Keys.Q)) {
             resolveTacticalGesture(0f, 0f, 0f);
@@ -4791,9 +4815,14 @@ public final class RustFpsScene extends PixelScene {
         }
         boolean fire = fireAllowed && bridge.state()[RustFpsBridge.LIFT_ACTION] < 2f
                 && fireInput.active(Gdx.input.isKeyPressed(Input.Keys.SPACE));
-        boolean reload = tacticalScrollToken == 0 && fireAllowed
+        if (dartsEquipped) {
+            if (fire && !dartTriggerHeld) bridge.worldDarts(1, 0);
+            dartTriggerHeld = fire;
+            fire = false;
+        }
+        boolean reload = !dartsEquipped && tacticalScrollToken == 0 && fireAllowed
                 && (reloadPressed || Gdx.input.isKeyJustPressed(Input.Keys.R));
-        boolean weaponSwitch = tacticalScrollToken == 0 && fireAllowed
+        boolean weaponSwitch = !dartsEquipped && tacticalScrollToken == 0 && fireAllowed
                 && (weaponSwitchPressed || Gdx.input.isKeyJustPressed(Input.Keys.T));
         boolean leanLeft = !inventoryOpen && !radioShopOpen
                 && (leanLeftHeld || Gdx.input.isKeyPressed(Input.Keys.Z));
@@ -4812,12 +4841,12 @@ public final class RustFpsScene extends PixelScene {
         boolean lift = tool != null && tool.kind == INTERACTION_LIFT;
         boolean shelf = tool != null && tool.kind == INTERACTION_SHELF;
         if (lift || shelf) interactionRequested = false;
-        boolean parry = fireAllowed && showParry()
+        boolean parry = !dartsEquipped && fireAllowed && showParry()
                 && (parryPressed || Gdx.input.isKeyJustPressed(Input.Keys.V));
         parryPressed = false;
         if (fireAllowed && resetShelvesPressed) resetShop();
         resetShelvesPressed = false;
-        if (fireAllowed && (throwPressed || Gdx.input.isKeyJustPressed(Input.Keys.H))) requestThrow();
+        if (!dartsEquipped && fireAllowed && (throwPressed || Gdx.input.isKeyJustPressed(Input.Keys.H))) requestThrow();
         throwPressed = false;
         int previousMask = (int)bridge.state()[RustFpsBridge.GROCERY_MASK];
         boolean jump = fireAllowed && (jumpPressed || Gdx.input.isKeyJustPressed(Input.Keys.J));
@@ -4842,6 +4871,7 @@ public final class RustFpsScene extends PixelScene {
                     flashlightToggle, weaponSwitch, jump, canFallThroughCampaignChasm(), parry, lift, shelf,
                     playerDefenseSkill, playerDefenseRollMultiplier, enemyAttackRollMultipliers);
             int fixedSteps = (int)bridge.state()[RustFpsBridge.FIXED_STEPS];
+            collectDartResult();
             advanceForesight(fixedSteps);
             advanceFeatherFall(fixedSteps);
             finishTacticalScroll();
@@ -5583,9 +5613,6 @@ public final class RustFpsScene extends PixelScene {
                 consumePointer(pointer);
                 if (jukeboxPanelCell >= 0) {
                     useJukeboxButton(FpsHudLayout.jukeboxButtonAt(screenX, screenY, width, height));
-                } else if (darts != null) {
-                    if (TavernDarts.CLOSE.contains(screenX, screenY, width, height)) closeRadioShop();
-                    else if (TavernDarts.ACTION.contains(screenX, screenY, width, height)) darts.press();
                 } else if (FpsHudLayout.RADIO_CLOSE.contains(screenX, screenY, width, height)
                         || (slot >= 0 && Dungeon.quickslot.getItem(slot) instanceof OperatorRadio)) {
                     closeRadioShop();
@@ -7272,15 +7299,7 @@ public final class RustFpsScene extends PixelScene {
                 drawJukeboxPanel(width, height);
                 return;
             }
-            if (darts != null) {
-                darts.draw(radioUiShapes, radioUiBatch, radioUiFont, width, height);
-                positionOverlayLabel(0, townText("darts_title"), TavernDarts.TITLE);
-                positionOverlayLabel(1, darts.status(), TavernDarts.SCORE);
-                positionOverlayLabel(2, darts.action(), TavernDarts.ACTION);
-                positionOverlayLabel(3, townText("leave"), TavernDarts.CLOSE);
-                positionOverlayLabel(4, townText("darts_rules"), TavernDarts.RULES);
-                return;
-            }
+
             radioUiFont.getData().setScale(Math.max(0.85f, height / 360.0f * 0.89f));
             FpsHudLayout.Rect panel = FpsHudLayout.RADIO;
             float panelX = panel.x(width);
