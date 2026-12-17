@@ -91,9 +91,15 @@ public class Heap implements Bundlable {
 	public static class NoopItemSprite extends ItemSprite {
 
 		public NoopItemSprite(Heap heap) {
-			super();
+			super(false);
 			this.heap = heap;
+			active = visible = false;
 		}
+
+		@Override public void draw() {}
+		@Override public void update() {}
+		@Override public void frame(int image) {}
+		@Override public ItemSprite view(int image, Glowing glowing) { return this; }
 
 		@Override public void link() {}
 		@Override public void link(Heap heap) { this.heap = heap; }
@@ -107,6 +113,13 @@ public class Heap implements Bundlable {
 	}
 
 	
+	/** Keep the legacy drop API safe without retaining or sharing a rendered sprite. */
+	public void useFpsSprite() {
+		if (!(sprite instanceof NoopItemSprite) || sprite.heap != this) {
+			sprite = new NoopItemSprite(this);
+		}
+	}
+
 	public boolean hasRenderSprite() {
 		return sprite != null
 				&& !(sprite instanceof NoopItemSprite)

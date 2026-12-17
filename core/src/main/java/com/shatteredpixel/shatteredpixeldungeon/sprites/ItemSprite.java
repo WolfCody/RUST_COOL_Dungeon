@@ -77,7 +77,16 @@ public class ItemSprite extends MovieClip {
 	protected float shadowOffset    = 0.5f;
 	
 	public ItemSprite() {
-		this( ItemSpriteSheet.SOMETHING, null );
+		this(true);
+	}
+
+	/** A detached campaign handle must not resolve the item atlas or its film. */
+	protected ItemSprite(boolean renderable) {
+		super(renderable);
+		if (renderable) {
+			texture(Assets.Sprites.ITEMS);
+			view(ItemSpriteSheet.SOMETHING, null);
+		}
 	}
 	
 	public ItemSprite( Heap heap ){
@@ -281,11 +290,13 @@ public class ItemSprite extends MovieClip {
 		emitter = null;
 	}
 
-	private float[] shadowMatrix = new float[16];
+	private float[] shadowMatrix;
 
 	@Override
 	protected void updateMatrix() {
 		super.updateMatrix();
+		if (!renderShadow) return;
+		if (shadowMatrix == null) shadowMatrix = new float[16];
 		Matrix.copy(matrix, shadowMatrix);
 		Matrix.translate(shadowMatrix,
 				(width() * (1f - shadowWidth)) / 2f,

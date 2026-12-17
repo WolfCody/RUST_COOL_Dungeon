@@ -38,6 +38,10 @@ public class MovieClip extends Image {
 		super();
 	}
 	
+	protected MovieClip(boolean allocateQuad) {
+		super(allocateQuad);
+	}
+
 	public MovieClip( Object tx ) {
 		super( tx );
 	}

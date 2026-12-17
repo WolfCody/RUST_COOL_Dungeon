@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
+import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSprite;
+import com.watabou.gltextures.TextureCache;
+import com.watabou.noosa.Image;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.shatteredpixel.shatteredpixeldungeon.items.Gold;
@@ -15,6 +19,41 @@ import java.util.Arrays;
 import static com.shatteredpixel.shatteredpixeldungeon.scenes.FpsCampaignDialogueTest.*;
 
 public final class FpsSnapshotReuseTest {
+    private static void detachedHeapHandles() throws Exception {
+        TextureCache.remove(Assets.Sprites.ITEMS);
+        long before = TextureCache.residentPixmapBytes();
+        var vertices = field(Image.class, "vertices");
+        var direct = field(Image.class, "verticesBuffer");
+        var shadow = field(ItemSprite.class, "shadowMatrix");
+        Heap[] heaps = new Heap[512];
+        for (int i = 0; i < heaps.length; i++) {
+            Heap heap = heaps[i] = new Heap();
+            heap.pos = i;
+            heap.useFpsSprite();
+            ItemSprite sprite = heap.sprite;
+            check(sprite.heap == heap && !heap.hasRenderSprite(), "detached handle lost its owner");
+            sprite.drop();
+            sprite.drop(1);
+            sprite.view(0, null);
+            sprite.frame(0);
+            sprite.update();
+            sprite.draw();
+            heap.useFpsSprite();
+            check(sprite == heap.sprite && sprite.texture == null && vertices.get(sprite) == null
+                    && direct.get(sprite) == null && shadow.get(sprite) == null, "allocated 2D render data");
+        }
+        check(!TextureCache.contains(Assets.Sprites.ITEMS) && TextureCache.residentPixmapBytes() == before,
+                "detached heap decoded atlas pixels");
+        ItemSprite rendered = new ItemSprite();
+        check(rendered.texture != null && vertices.get(rendered) != null && direct.get(rendered) != null,
+                "real item sprite missing its render data");
+        heaps[0].sprite = rendered;
+        heaps[0].useFpsSprite();
+        check(heaps[0].sprite != rendered && heaps[0].sprite.heap == heaps[0], "stale sprite retained");
+        rendered.destroy();
+        System.out.println("PASS 512 independent FPS heap handles, no item atlas or quad/shadow buffers");
+    }
+
     private static void terrain(FpsLevelSnapshot floor) {
         // Reference capture methods still return independent arrays.
         int[] tiles = floor.captureCurrentTileTypes();
@@ -97,6 +136,7 @@ public final class FpsSnapshotReuseTest {
     public static void main(String[] args) throws Exception {
         boot(args[0]);
         SPDSettings.wolfLive(true);
+        detachedHeapHandles();
         verify(1);
         verify(20);
         verify(0);

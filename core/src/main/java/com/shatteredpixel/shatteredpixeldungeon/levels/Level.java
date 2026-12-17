@@ -1118,7 +1118,7 @@ public abstract class Level implements Bundlable {
 				ItemSprite sprite = heap.sprite = new ItemSprite();
 				sprite.link(heap);
 			} else {
-				heap.sprite = new Heap.NoopItemSprite(heap);
+				heap.useFpsSprite();
 			}
 			return heap;
 
@@ -1155,10 +1155,10 @@ public abstract class Level implements Bundlable {
 			if (Dungeon.level != null) {
 				pressCell( cell );
 			}
-		} else if (!(heap.sprite instanceof Heap.NoopItemSprite)) {
+		} else {
 			// Keep legacy .sprite.drop() call sites safe while the FPS renderer
 			// owns world items and no GameScene ItemSprite is allocated.
-			heap.sprite = new Heap.NoopItemSprite(heap);
+			heap.useFpsSprite();
 		}
 
 		return heap;

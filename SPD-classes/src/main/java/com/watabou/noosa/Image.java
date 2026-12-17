@@ -45,10 +45,16 @@ public class Image extends Visual {
 	protected boolean dirty;
 	
 	public Image() {
-		super( 0, 0, 0, 0 );
-		
-		vertices = new float[16];
-		verticesBuffer = Quad.create();
+		this(true);
+	}
+
+	/** Non-rendering handles may skip both the Java quad and its direct buffer. */
+	protected Image(boolean allocateQuad) {
+		super(0, 0, 0, 0);
+		if (allocateQuad) {
+			vertices = new float[16];
+			verticesBuffer = Quad.create();
+		}
 	}
 	
 	public Image( Image src ) {

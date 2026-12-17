@@ -1041,9 +1041,11 @@ public final class RustFpsScene extends PixelScene {
         // GameScene ItemSprites are not part of this scene. Replace stale or
         // missing UI sprites with safe no-op handles before gameplay.
         if (activeLevelSnapshot != null && Dungeon.level != null && Dungeon.level.heaps != null) {
-            for (Heap heap : Dungeon.level.heaps.valueList()) {
-                if (heap != null) {
-                    heap.sprite = new Heap.NoopItemSprite(heap);
+            // No callbacks mutate the collection here. Reuse each heap's own
+            // detached handle across inventory, alchemy and scene recreation.
+            synchronized (Dungeon.level.heaps) {
+                for (Heap heap : Dungeon.level.heaps.values()) {
+                    if (heap != null) heap.useFpsSprite();
                 }
             }
         }

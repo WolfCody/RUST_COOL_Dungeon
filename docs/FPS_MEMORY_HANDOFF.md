@@ -11,6 +11,7 @@ its reproducible decoded pixels or its old tile quad buffers alive.
 | Four classic title atlases (actual shipped PNGs) | LibGDX decodes 12,582,912 bytes (12 MiB) of native pixels; binding releases all four CPU copies. The FPS handoff also deletes their four GL allocations without invalidating the Java texture objects. |
 | Largest classic title atlas, `mid_mixed.png` | 2048 × 1024, 8 MiB in RGBA8888. |
 | Classic tile vertices | 16 floats/cell/layer (64 bytes); a 128 × 128 test layer uses 1 MiB. These direct buffers are allocated only when the layer actually draws, reused on same-size remaps and released from both owners on teardown. |
+| Detached 3D heap handles | Skip the 16-float Java quad, direct quad and shadow matrix (192 bytes per heap before headers). The 512-handle regression avoids 96 KiB of this storage and verifies a cold item atlas stays unloaded. Real UI sprites still load it when needed. |
 | Campaign → Rust terrain sync | Existing per-floor map and four mask arrays reused rather than allocating 8 bytes/cell per reconciliation. Tested savings: 12,144 bytes (sewers), 5,760 bytes (King arena), 31,000 bytes (surface town), plus array headers. Enemy rows and same-count heap packets also reuse buffers. |
 | Rust → GLES world mesh | 12 floats/vertex (48 bytes). Host JNI town fixture: 366,984 floats / 1,467,936 bytes previously duplicated in Java heap. At the 500,000 vertex cap, bypassing that staging array avoids 24,000,000 bytes. Terrain and the separate moving-car mesh are transferred bit-for-bit against the original array interface. |
 
