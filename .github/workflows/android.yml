@@ -67,7 +67,7 @@ jobs:
       - name: Test FPS HUD layout and touch mapping
         run: bash tools/test_fps_hud_layout.sh
 
-      - name: Validate FPS sprite atlas dimensions and frames
+      - name: Validate FPS sprite atlas dimensions, frames and Wolf Operator PNGs
         run: python3 tools/check_fps_sprite_atlases.py
 
       - name: Validate FPS recording bank loader
@@ -127,6 +127,8 @@ jobs:
         run: |
           apk="$(find android/build/outputs/apk -type f -name "*.apk" -print -quit)"
           test -n "$apk"
+          # Verify that the exact validated PNG, not a stale/corrupt asset, is in the APK.
+          unzip -p "$apk" assets/fps_models/black_Wolf_Dzek.png | cmp - core/src/main/assets/fps_models/black_Wolf_Dzek.png
           for abi in armeabi-v7a arm64-v8a x86 x86_64; do
             unzip -Z1 "$apk" | grep -Fx "lib/$abi/libdungeon_android.so"
             unzip -Z1 "$apk" | grep -Fx "lib/$abi/libdungeon_audio_android.so"

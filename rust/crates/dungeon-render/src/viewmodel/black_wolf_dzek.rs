@@ -399,6 +399,74 @@ mod tests {
     }
 
     #[test]
+    fn all_seven_slots_remain_finite_during_reload_turn_and_recoil() {
+        use super::super::{bodycam_viewmodel_transform_for, dot3, CameraPose, Vec3};
+        let size = fps_viewmodel_triangle_count().unwrap() * GPU_VIEWMODEL_VERTEX_STRIDE * 3
+            + GPU_VIEWMODEL_METADATA_FLOATS;
+        let mut out = vec![0.0; size];
+        let dt = 1.0 / 60.0;
+        for kind in ViewmodelKind::ALL {
+            let camera = CameraPose::new(Vec3::new(4.0, 5.0, 0.55), 0.35, -0.16, 1.52).unwrap();
+            let pose = ViewmodelPose {
+                avatar: ViewmodelAvatar::BlackWolfDzek,
+                ..Default::default()
+            };
+            let rest = bodycam_viewmodel_transform_for(
+                camera,
+                0.0,
+                0.0,
+                kind,
+                pose,
+                ViewmodelLagOffsets::default(),
+            )
+            .unwrap();
+            let mut motion = DzekMotion::default();
+            motion.shot(kind);
+            motion.advance(0.0, 0.0, dt, 0.0, false).unwrap();
+            let lag = motion.offsets();
+            let fired = bodycam_viewmodel_transform_for(camera, 0.0, 0.0, kind, pose, lag).unwrap();
+            if kind == ViewmodelKind::Berserk {
+                assert_eq!(fired, rest);
+            } else {
+                assert!(lag.rearward > 0.0 && lag.pitch > 0.0, "{kind:?}");
+                let change = Vec3::new(
+                    fired.matrix[12] - rest.matrix[12],
+                    fired.matrix[13] - rest.matrix[13],
+                    fired.matrix[14] - rest.matrix[14],
+                );
+                assert!(dot3(change, camera.basis().forward) < 0.0, "{kind:?}");
+            }
+            for step in 0..=10 {
+                let t = step as f32 * 0.1;
+                motion.advance(t * 1.2, -t * 0.7, dt, 0.85, true).unwrap();
+                let pose = ViewmodelPose {
+                    reload_progress: t,
+                    idle_seconds: t * 4.0,
+                    bolt_cycle: 1.0 - t,
+                    camera_pitch: -t * 0.7,
+                    ..pose
+                };
+                let count = render_selected_viewmodel_gpu(kind, pose, &mut out).unwrap();
+                assert_eq!(count, triangle_count(kind).unwrap());
+                assert!(out.iter().all(|v| v.is_finite()), "{kind:?}, {t}");
+                let transform = bodycam_viewmodel_transform_for(
+                    camera,
+                    t * 0.12,
+                    0.026 * t,
+                    kind,
+                    pose,
+                    motion.offsets(),
+                )
+                .unwrap();
+                assert!(transform.matrix.iter().all(|v| v.is_finite()));
+                for socket in [transform.muzzle_position, transform.flashlight_position] {
+                    assert!([socket.x, socket.y, socket.z].iter().all(|v| v.is_finite()));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn heavy_impulse_and_motion_settle_and_sprint_has_more_energy() {
         let mut walk = DzekMotion::default();
         let mut sprint = DzekMotion::default();
