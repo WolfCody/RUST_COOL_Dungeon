@@ -5,6 +5,7 @@ pub const FRAME_MS: u32 = 100;
 pub const UPLOAD: u64 = 1 << 62;
 const INITIALIZED: u64 = 1 << 35;
 const VIEW: usize = 11;
+const YOUTUBE: usize = 6;
 
 // Actions: play, FPS, rankings, journal, settings, updates, about, lab,
 // badges, exit, new run, hide/restore. Four noninteractive text bounds follow.
@@ -131,7 +132,7 @@ pub fn fps_only_layout(view: [f32; 6], briefing: bool) -> Option<[f32; PACKET]> 
 }
 
 /// The production terminal keeps slot 0 as its only campaign entrance.
-/// Slots 4/5/7/11 are utility actions, never play.
+/// Slots 4/5/6/7/11 are utility actions, never play.
 pub fn terminal_layout(view: [f32; 6], briefing: bool) -> Option<[f32; PACKET]> {
     let mut out = welcome_layout(view, false)?;
     let [w, h, l, t, r, b] = view;
@@ -145,6 +146,7 @@ pub fn terminal_layout(view: [f32; 6], briefing: bool) -> Option<[f32; PACKET]> 
     boxes[15] = [0.065, 0.945, 0.25, 0.04];
     if sw >= sh {
         boxes[VIEW] = [0.40, 0.908, 0.20, 0.08];
+        boxes[YOUTUBE] = [0.745, 0.908, 0.19, 0.08];
         boxes[0] = [0.065, 0.718, 0.39, 0.175];
         if briefing {
             boxes[14] = [0.065, 0.30, 0.87, 0.38];
@@ -159,6 +161,7 @@ pub fn terminal_layout(view: [f32; 6], briefing: bool) -> Option<[f32; PACKET]> 
         }
     } else {
         boxes[VIEW] = [0.68, 0.912, 0.255, 0.076];
+        boxes[YOUTUBE] = [0.365, 0.912, 0.27, 0.076];
         boxes[14] = [0.065, 0.29, 0.87, 0.305];
         boxes[0] = [0.065, 0.625, 0.54, 0.135];
         boxes[7] = [0.625, 0.625, 0.31, 0.135];
@@ -392,6 +395,8 @@ pub fn raster(
                     let hover = hovered == i + 1;
                     let primary = i == 0;
                     let fps = i == 1;
+                    // Slot 6 was About in the legacy (positive aspect) layout.
+                    let youtube = i == YOUTUBE && packet[64] < 0.0;
                     let edge = !(0.018..=0.982).contains(&px) || !(0.06..=0.94).contains(&py);
                     let stripe = (primary || fps) && px < 0.045;
                     let boost = if active {
@@ -404,6 +409,8 @@ pub fn raster(
                     rgb = if edge || stripe {
                         if primary {
                             [184.0 + boost, 145.0 + boost, 84.0 + boost]
+                        } else if youtube {
+                            [210.0, 67.0, 61.0]
                         } else if fps {
                             [93.0 + boost, 183.0 + boost, 157.0 + boost]
                         } else {
@@ -411,6 +418,8 @@ pub fn raster(
                         }
                     } else if primary {
                         [51.0 + boost, 43.0 + boost, 28.0 + boost]
+                    } else if youtube {
+                        [134.0, 28.0, 29.0]
                     } else if fps {
                         [15.0 + boost, 49.0 + boost, 44.0 + boost]
                     } else {
@@ -522,7 +531,7 @@ mod tests {
                 assert!(valid_packet(&p));
                 assert!(p[64] < 0.);
                 assert!(p[0] + p[2] * 0.5 < 0.5);
-                let visible = [0, 4, 5, 7, VIEW, 12, 13, 14, 15];
+                let visible = [0, 4, 5, YOUTUBE, 7, VIEW, 12, 13, 14, 15];
                 for i in 0..16 {
                     let a = &p[i * 4..i * 4 + 4];
                     if !visible.contains(&i) {
@@ -549,6 +558,32 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn youtube_badge_is_red_and_disappears_in_preview() {
+        for (view, w, h) in [
+            ([400., 180., 16., 5., 10., 3.], 256, 144),
+            ([180., 400., 8., 28., 7., 20.], 144, 256),
+        ] {
+            let p = terminal_layout(view, false).unwrap();
+            let r = &p[YOUTUBE * 4..YOUTUBE * 4 + 4];
+            let x = ((r[0] + r[2] / 2.) * w as f32) as usize;
+            let y = ((r[1] + r[3] / 2.) * h as f32) as usize;
+            let offset = (y * w + x) * 4;
+            let state = advance(0, 0.0, -1, -1, false, false);
+            let mut pixels = vec![0; w * h * 4];
+            assert!(raster(&p, w, h, state, &mut pixels));
+            assert_eq!(&pixels[offset..offset + 4], &[134_u8 as i8, 28, 29, -1]);
+
+            let preview = advance(state, 0.0, -1, -1, false, true);
+            assert!(raster(&p, w, h, preview, &mut pixels));
+            let mut no_badge = p;
+            no_badge[YOUTUBE * 4..YOUTUBE * 4 + 4].fill(0.0);
+            let mut expected = vec![0; w * h * 4];
+            assert!(raster(&no_badge, w, h, preview, &mut expected));
+            assert_eq!(pixels, expected);
         }
     }
 

@@ -38,6 +38,8 @@ public class TitleScene extends PixelScene {
     private WolfTitleMenu terminal;
     static final String PROJECT_URL = "https://github.com/WolfCody/RUST_COOL_Dungeon";
 
+    static final String YOUTUBE_URL = "https://youtube.com/@dzekiwolf";
+
     @Override public void create() {
         super.create();
         Music.INSTANCE.playTracks(new String[]{Assets.Music.THEME_1, Assets.Music.THEME_2},
@@ -65,6 +67,10 @@ public class TitleScene extends PixelScene {
 
     static void openProject() {
         Game.platform.openURI(PROJECT_URL);
+    }
+
+    static void openYouTube() {
+        Game.platform.openURI(YOUTUBE_URL);
     }
 
     @Override protected void onBackPressed() {

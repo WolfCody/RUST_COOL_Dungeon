@@ -128,7 +128,7 @@ public final class FpsTitleNavigationTest {
         var actions = buttons(terminal);
         String play = Messages.get(TitleScene.class, "wolf_fps");
         String settings = Messages.get(TitleScene.class, "settings");
-        check(actions.keySet().equals(java.util.Set.of(play, settings, "LAB", "GitHub",
+        check(actions.keySet().equals(java.util.Set.of(play, settings, "LAB", "GitHub", "YouTube",
                 Messages.get(TitleScene.class, "wolf_view"))), "expected one campaign entrance and menu utilities");
         check(center(actions.get(play)).x < Game.width / 2, "3D play is not left-aligned");
         check(members((Group) field(WolfTitleMenu.class, "controls").get(terminal)).stream().filter(RenderedTextBlock.class::isInstance)
@@ -153,6 +153,14 @@ public final class FpsTitleNavigationTest {
                     });
             tap(center(actions.get("GitHub")));
             check(TitleScene.PROJECT_URL.equals(opened[0]), "wrong GitHub target");
+            tap(center(actions.get("YouTube")));
+            check("https://youtube.com/@dzekiwolf".equals(opened[0]), "wrong YouTube target");
+            var view = actions.get(Messages.get(TitleScene.class, "wolf_view"));
+            tap(center(view));
+            opened[0] = null;
+            tap(center(actions.get("YouTube")));
+            check(opened[0] == null, "hidden YouTube badge opened a URL");
+            tap(center(view));
         } finally {
             Gdx.net = previousNet;
         }
@@ -167,6 +175,6 @@ public final class FpsTitleNavigationTest {
                 && field(RustFpsScene.class, "launchNewRunOnFirstFloor").getBoolean(null),
                 "play must schedule the new 3D campaign, not 2D");
         title.destroy();
-        System.out.println("PASS animated title and background-only view; LAB, GitHub, Settings, and sole 3D campaign entry");
+        System.out.println("PASS animated title and background-only view; LAB, GitHub, YouTube, Settings, and sole 3D campaign entry");
     }
 }

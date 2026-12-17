@@ -20,8 +20,8 @@ import com.watabou.utils.RectF;
 
 /** Animated Rust corridor with Noosa controls layered above it. */
 final class WolfTitleMenu extends Group {
-    private static final int ENTER = 0, SETTINGS = 4, GITHUB = 5, LAB = 7, VIEW = 11;
-    private static final int[] ACTIONS = {ENTER, LAB, SETTINGS, GITHUB, VIEW};
+    private static final int ENTER = 0, SETTINGS = 4, GITHUB = 5, YOUTUBE = 6, LAB = 7, VIEW = 11;
+    private static final int[] ACTIONS = {ENTER, LAB, SETTINGS, GITHUB, YOUTUBE, VIEW};
     private final Object textureKey = new Object();
     private final float[] packet;
     private final int width, height, rasterWidth, rasterHeight;
@@ -51,7 +51,7 @@ final class WolfTitleMenu extends Group {
     private static boolean terminalPacket(float[] p) {
         if (p == null || p.length != 65 || p[64] >= 0f) return false;
         for (int i = 0; i < 12; i++) {
-            boolean expected = i == ENTER || i == LAB || i == SETTINGS || i == GITHUB || i == VIEW;
+            boolean expected = i == ENTER || i == LAB || i == SETTINGS || i == GITHUB || i == YOUTUBE || i == VIEW;
             if (expected != (p[4 * i + 2] > 0f && p[4 * i + 3] > 0f)) return false;
         }
         return true;
@@ -68,9 +68,9 @@ final class WolfTitleMenu extends Group {
                 {.065f, .785f, .425f, .112f}, {.51f, .785f, .425f, .112f},
                 {.065f, .065f, .87f, .125f}, {.065f, .202f, .87f, .063f},
                 {.065f, .29f, .87f, .305f}, {.065f, .945f, .25f, .04f},
-                {.68f, .912f, .255f, .076f}
+                {.68f, .912f, .255f, .076f}, {.365f, .912f, .27f, .076f}
         };
-        int[] slots = {ENTER, LAB, SETTINGS, GITHUB, 12, 13, 14, 15, VIEW};
+        int[] slots = {ENTER, LAB, SETTINGS, GITHUB, 12, 13, 14, 15, VIEW, YOUTUBE};
         for (int i = 0; i < slots.length; i++) {
             int at = slots[i] * 4;
             result[at] = x / w + boxes[i][0] * sx;
@@ -103,6 +103,7 @@ final class WolfTitleMenu extends Group {
                 case LAB: addAction(id, "LAB", TitleScene::openLab, painted); break;
                 case SETTINGS: addAction(id, msg("settings"), TitleScene::openSettings, painted); break;
                 case GITHUB: addAction(id, "GitHub", TitleScene::openProject, painted); break;
+                case YOUTUBE: addAction(id, "YouTube", TitleScene::openYouTube, painted); break;
                 case VIEW: addAction(id, msg("wolf_view"), this::toggleView, painted); break;
                 default: throw new IllegalStateException("Unknown terminal action");
             }
@@ -159,8 +160,9 @@ final class WolfTitleMenu extends Group {
     }
 
     private void addAction(int id, String caption, Runnable action, boolean painted) {
-        int tint = id == ENTER ? 0xFFF0D5 : 0xE5EDE8;
-        StyledButton button = new StyledButton(Chrome.Type.GREY_BUTTON_TR, caption, id == ENTER ? 12 : 10) {
+        int tint = id == ENTER ? 0xFFF0D5 : id == YOUTUBE ? 0xFFF2EE : 0xE5EDE8;
+        Chrome.Type chrome = id == YOUTUBE ? Chrome.Type.RED_BUTTON : Chrome.Type.GREY_BUTTON_TR;
+        StyledButton button = new StyledButton(chrome, caption, id == ENTER ? 12 : 10) {
             { bg.visible = !painted; }
             @Override protected void onClick() { action.run(); }
             @Override protected void onPointerDown() {
