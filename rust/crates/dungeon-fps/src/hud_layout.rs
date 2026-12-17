@@ -194,6 +194,14 @@ pub fn claw_layout(
     // Only its resting position and visible radius are constrained here.
     let stick_w = (0.250 / aspect).min(0.190);
     let stick_h = stick_w * aspect;
+    let stick_x = 0.103;
+    // On narrow screens the stick can extend into PACK's column. Keep its
+    // entire visible circle clear of the row without shrinking it.
+    let stick_y = if stick_x + stick_w * 0.5 > row_x {
+        0.778_f32.min(strip[1] - stick_h * 0.5 - 0.004)
+    } else {
+        0.778
+    };
     let readouts = [
         [0.351, 0.081, 0.054, 0.122], // wolf
         [0.407, 0.081, 0.104, 0.122], // counter
@@ -201,12 +209,7 @@ pub fn claw_layout(
         [0.516, 0.143, 0.178, 0.055], // nearest
         [0.260, 0.760, 0.480, 0.044], // debuffs
         [0.260, 0.810, 0.480, 0.044], // temporary effects
-        [
-            0.121 - stick_w * 0.5,
-            0.736 - stick_h * 0.5,
-            stick_w,
-            stick_h,
-        ],
+        [stick_x - stick_w * 0.5, stick_y - stick_h * 0.5, stick_w, stick_h],
         [cx - wheel_rx, cy - wheel_ry, 2.0 * wheel_rx, 2.0 * wheel_ry],
     ];
     for (dst, bounds) in out[CLAW_INPUT_FLOATS..].chunks_exact_mut(4).zip(readouts) {
@@ -443,6 +446,14 @@ mod tests {
                 assert!(!overlaps(wheel, rect(136)) && !overlaps(wheel, rect(48)));
                 let stick = rect(136);
                 assert!((stick[2] * size[0] - stick[3] * size[1]).abs() < 0.001);
+                let stick_x = stick[0] + stick[2] * 0.5;
+                let stick_y = stick[1] + stick[3] * 0.5;
+                assert!((stick_x - (x + 0.103 * w)).abs() < 0.00001);
+                assert!(stick_y > y + 0.736 * h);
+                if w * size[0] >= 2.0 * h * size[1] {
+                    assert!((stick_y - (y + 0.778 * h)).abs() < 0.00001);
+                }
+                assert_eq!(claw_touch(&p, stick_x, stick_y, u32::MAX, 0), MOVE_TOUCH);
                 assert_eq!(claw_touch(&p, 0.5, 0.5, u32::MAX, 0), LOOK_TOUCH);
                 if x > 0.0 {
                     assert_eq!(claw_touch(&p, x * 0.5, 0.72, u32::MAX, 0), -1);
