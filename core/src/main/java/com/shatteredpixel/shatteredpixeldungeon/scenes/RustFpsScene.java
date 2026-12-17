@@ -915,7 +915,8 @@ public final class RustFpsScene extends PixelScene {
                 // The floor changed outside alchemy; never reuse its old handle.
                 activeLevelSnapshot = FpsLevelSnapshot.captureCurrentFloor();
             }
-            bridge = new RustFpsBridge(activeLevelSnapshot, redMoon);
+            bridge = new RustFpsBridge(activeLevelSnapshot, redMoon,
+                    Dungeon.hero != null && Dungeon.hero.heroClass == HeroClass.WOLF_OPERATOR);
             fieldHudStandard = FpsHudLayout.nativeOnFoot(false, RustFpsBridge.fieldHudLayout(false));
             fieldHudBlade = FpsHudLayout.nativeOnFoot(true, RustFpsBridge.fieldHudLayout(true));
             refreshClawHud();
@@ -4754,7 +4755,7 @@ public final class RustFpsScene extends PixelScene {
             wolfHealthIcon = healthIcon;
             wolfHealthVertices = RustFpsBridge.wolfHealthMesh(wolfHealthMesh);
             com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.FpsFrameLayer: constructing FpsGpuRenderer");
-            gpuRenderer = new FpsGpuRenderer(activeLevelSnapshot, redMoon);
+            gpuRenderer = new FpsGpuRenderer(activeLevelSnapshot, redMoon, bridge != null && bridge.usesBlackWolfDzek());
             com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.FpsFrameLayer: FpsGpuRenderer ready");
             // FpsGpuRenderer owns the only world target and shared fisheye pass.
         }

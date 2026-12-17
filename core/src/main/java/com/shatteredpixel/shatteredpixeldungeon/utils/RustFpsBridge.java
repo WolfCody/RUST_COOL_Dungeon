@@ -230,6 +230,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private float[] worldBounds;
     private static final int[] NO_TILES = new int[0];
     private final FpsLevelSnapshot level;
+    private final boolean blackWolfDzek;
     private long visualRevision;
     private int carVertices;
 
@@ -255,7 +256,12 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     public RustFpsBridge(FpsLevelSnapshot levelSnapshot, boolean redMoon) {
+        this(levelSnapshot, redMoon, false);
+    }
+
+    public RustFpsBridge(FpsLevelSnapshot levelSnapshot, boolean redMoon, boolean blackWolfDzek) {
         level = levelSnapshot;
+        this.blackWolfDzek = blackWolfDzek;
         RuntimeDiagnostics.mark("RustFpsBridge: ensure Rust library loaded");
         RustLibrary.ensureLoaded();
         RuntimeDiagnostics.mark("RustFpsBridge: native viewmodel triangle count");
@@ -308,6 +314,11 @@ public final class RustFpsBridge implements AutoCloseable {
             throw new IllegalStateException("Rust FPS runtime did not create a session");
         }
 
+        if (blackWolfDzek && !nativeSetBlackWolfDzek(handle, true)) {
+            close();
+            throw new IllegalStateException("Could not bind black_Wolf_Dzek viewmodel");
+        }
+
         long initialDoorVersion = nativeDoorPanelVersion(handle);
         int doorPanelFloatCount = initialDoorVersion < 0 ? -1 : (int)initialDoorVersion;
         if (doorPanelFloatCount < 0 || doorPanelFloatCount % DOOR_PANEL_FLOAT_STRIDE != 0
@@ -333,6 +344,8 @@ public final class RustFpsBridge implements AutoCloseable {
         ak47GpuVertices = new float[
                 triangleCount * 3 * GPU_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS];
     }
+
+    public boolean usesBlackWolfDzek() { return blackWolfDzek; }
 
     public int[] campaignLoadout() {
         return handle != 0L ? nativeCampaignLoadout(handle) : null;
@@ -1205,6 +1218,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native long nativeWolfHealthStyle(float ratio, float flash);
     private static native int nativeDevGrant(boolean enabled, boolean alive, int family, int code, int count);
     private static native boolean nativeDevPreview(long handle, boolean enabled, int label, int tint);
+    private static native boolean nativeSetBlackWolfDzek(long handle, boolean enabled);
     private static native boolean nativeSetTavernImpairment(long handle, int strength);
     private static native boolean nativeSetTavernRollScale(long handle, float scale);
     private static native void nativeDestroy(long handle);
