@@ -24,6 +24,7 @@ tests=(
     FpsWorldUploadTest
     FpsSnapshotReuseTest
     FpsDoorFractureCampaignTest
+    FpsBossIntroTest
     FpsDreadScrollTest
     FpsCorrosiveGasPotionTest
 )

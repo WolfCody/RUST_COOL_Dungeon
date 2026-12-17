@@ -9,6 +9,7 @@ pub mod aim_stability;
 mod amok;
 mod arcane_armor;
 mod barkskin;
+pub mod boss_intro;
 pub mod clock;
 pub mod combat;
 pub mod combat_adrenaline;

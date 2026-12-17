@@ -787,6 +787,7 @@ struct ShellCasing {
 }
 
 struct AndroidFpsSession {
+    boss_intro: dungeon_fps::boss_intro::BossIntro,
     expedition: expedition::Expedition,
     live: bool,
     ride: Option<dungeon_core::lift_lab::RoofRide>,
@@ -1409,6 +1410,7 @@ impl AndroidFpsSession {
             exit_cell,
             exit_triggered: false,
             runtime,
+            boss_intro: Default::default(),
             weapon_slots,
             jack_idle_seconds: 0.0,
             active_weapon: ViewmodelKind::Ak102,
@@ -7304,6 +7306,35 @@ fn reserve_exotic_drink(
         .ok()
         .and_then(|token| jlong::try_from(token).ok())
         .unwrap_or(0)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeBossIntro(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    boss: jint,
+    engaged: jboolean,
+    now_ns: jlong,
+    packet: JFloatArray<'_>,
+) -> jint {
+    use dungeon_fps::boss_intro::{BossIntro, FLOATS, LAYOUT};
+    if env.get_array_length(&packet).ok() != Some(FLOATS as jint) {
+        return -1;
+    }
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return -1;
+    };
+    if !BossIntro::supported(session.depth, session.branch, boss) {
+        return -1;
+    }
+    let state = session.boss_intro.sample(engaged != 0, now_ns);
+    if state == 1 && env.set_float_array_region(&packet, 0, &LAYOUT).is_err() {
+        return -1;
+    }
+    state
 }
 
 #[allow(unsafe_code)]

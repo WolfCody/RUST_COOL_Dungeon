@@ -390,6 +390,7 @@ public final class RustFpsScene extends PixelScene {
     private String fpsHudFeedback;
     private float fpsHudFeedbackSeconds;
     private float bossTickSeconds;
+    private FpsBossIntro bossIntro;
     private float kingActionTicks;
     private float yogActionTicks;
     private boolean bossRayWarning;
@@ -1115,6 +1116,11 @@ public final class RustFpsScene extends PixelScene {
             FpsHudLayout.Rect credit = FpsHudLayout.ALPHA_CREDIT;
             add(AlphaTestCredit.create(uiCamera, credit.x(uiCamera.width),
                     credit.top * uiCamera.height, credit.w(uiCamera.width), credit.h(uiCamera.height)));
+        }
+
+        if (activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()) {
+            bossIntro = FpsBossIntro.create(bridge, Dungeon.level, redMoon);
+            if (bossIntro != null) add(bossIntro);
         }
 
         touchInput = new FpsTouchInput();
@@ -6033,6 +6039,7 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public void draw() {
+            if (bossIntro != null) bossIntro.visible = false;
             hideOverlayLabels();
             weaponReadout.visible = false;
             if (bridge == null) {
@@ -6098,6 +6105,14 @@ public final class RustFpsScene extends PixelScene {
                 Gdx.gl.glEnable(GL20.GL_BLEND);
                 Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
                 updateTacticalFeedback(state, Gdx.graphics.getDeltaTime());
+                if (bossIntro != null) {
+                    bossIntro.present(Dungeon.level, System.nanoTime());
+                    // Menus and death/chasm covers retain their normal draw priority.
+                    bossIntro.visible &= !inCabin && !campaignDialogue && !drivingSurfaceCar
+                            && state[RustFpsBridge.PLAYER_ALIVE] >= 0.5f
+                            && state[RustFpsBridge.CHASM_DARKNESS] < 0f
+                            && !dzekInspectionOpen() && !devConsoleOpen && !radioShopOpen && !inventoryOpen;
+                }
 
                 if (inCabin) {
                     positionInteractionLabel(null);
