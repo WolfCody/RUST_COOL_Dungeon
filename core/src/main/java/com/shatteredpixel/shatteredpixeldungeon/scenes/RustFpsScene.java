@@ -6194,7 +6194,8 @@ public final class RustFpsScene extends PixelScene {
                     int transitionCell = campaignTransitionTargetCell();
                     boolean interaction = transitionCell >= 0
                             || (interactionLabel != null && interactionLabel.visible);
-                    drawHud(width, height, state, transitionCell, interaction);
+                    drawHud(width, height, state, transitionCell, interaction,
+                            tacticalWheelOpen ? null : stats);
                     drawQuickSlots(width, height);
                     drawTacticalQuick(width, height);
                     if (devAvailable() && !tacticalWheelOpen) drawDevButton(width, height);
@@ -6543,7 +6544,7 @@ public final class RustFpsScene extends PixelScene {
                 lastFps = fps;
                 lastProfileWidth = renderWidth;
                 lastProfileHeight = renderHeight;
-                fpsText = fps + " FPS   3D " + renderWidth + "×" + renderHeight;
+                fpsText = fps + " FPS   3D " + renderWidth + "x" + renderHeight;
             }
             batch.begin();
             font.setColor(0.55f, 1f, 0.84f, 1f);
@@ -6560,13 +6561,16 @@ public final class RustFpsScene extends PixelScene {
             }
             if (bridge.memoryLine() != null)
                 drawLabel(batch, font, bridge.memoryLine(), x, y - 5f * step, lane, Align.left);
+            if (bridge.hudLine() != null)
+                drawLabel(batch, font, bridge.hudLine(), x, y - 6f * step, lane, Align.left);
             batch.end();
             font.getData().setScale(uiScale);
             font.setColor(0.96f, 0.86f, 0.65f, 1f);
         }
 
         private void drawHud(float width, float height, float[] state,
-                int transitionCell, boolean interaction) {
+                int transitionCell, boolean interaction, FpsRenderStats stats) {
+            long hudStart = stats == null ? 0L : System.nanoTime();
             FpsHudLayout.Controls pads = controls();
             boolean blade = pads.blade;
             FpsHudLayout.Readouts readouts = pads.readouts;
@@ -6637,6 +6641,7 @@ public final class RustFpsScene extends PixelScene {
             }
             shapes.end();
 
+            long controlsEnd = stats == null ? 0L : System.nanoTime();
             batch.begin();
             if (wolfHealthVertices == 0 && wolfHealthIcon != null) {
                 FpsHudLayout.Rect box = pads.clawWolf != null ? pads.clawWolf : plate;
@@ -6682,6 +6687,7 @@ public final class RustFpsScene extends PixelScene {
                         pads.clawPacket != null ? Align.center : Align.left);
             }
 
+            long statusStart = stats == null ? 0L : System.nanoTime();
             StringBuilder activeDebuffs = hudText.begin();
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_WEAKNESS_SECONDS], "WEAK");
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_VULNERABLE_SECONDS], "VULN");
@@ -6749,6 +6755,7 @@ public final class RustFpsScene extends PixelScene {
                 font.getData().setScale(oldScale);
             }
 
+            long statusEnd = stats == null ? 0L : System.nanoTime();
             font.setColor(0.83f, 0.81f, 0.75f, 1.0f);
             if (blade) font.getData().setScale(Math.min(uiScale * .80f, width / 855f));
             if (readouts != null) font.getData().setScale(Math.min(uiScale * .74f, pads.leanLeft.w(width) / 55f));
@@ -6812,6 +6819,7 @@ public final class RustFpsScene extends PixelScene {
                 else drawLabel(batch, font, message, width * 0.26f, height * 0.230f, width * 0.45f, Align.center);
             }
             batch.end();
+            if (stats != null) stats.gameHud(hudStart, controlsEnd, statusStart, statusEnd, System.nanoTime());
             drawMenuButtons(width, height);
         }
 
