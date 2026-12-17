@@ -229,7 +229,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private void collectDartResult() {
-        if (!dartsEquipped) return;
+        if (!bridge.dartRoomActive()) return;
         int result = bridge.worldDarts(0, 0);
         int reward = (result >>> 4) & 127;
         if (reward > 0) {
@@ -240,7 +240,10 @@ public final class RustFpsScene extends PixelScene {
             int streak = (result >>> 1) & 7;
             showFpsHudFeedback(Messages.get(RustFpsScene.class, "town_darts_world_result", streak, reward));
         }
-        if ((result & 1) == 0) leaveDarts();
+        if ((result & 1) == 0) {
+            dartsEquipped = false;
+            dartTriggerHeld = false;
+        }
     }
     private boolean innStoryOpen;
     private boolean innConfirmFinish;

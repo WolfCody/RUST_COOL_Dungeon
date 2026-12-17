@@ -269,9 +269,17 @@ public final class RustFpsBridge implements AutoCloseable {
     private final float[] ak47GpuVertices;
     private final String[] backpackNames;
     private long handle;
+    private boolean dartRoomActive;
+    private boolean dartFxVisible;
+
+    public boolean dartRoomActive() { return dartRoomActive; }
+
     private static native int nativeWorldDarts(long handle, int command, int cell);
     public int worldDarts(int command, int cell) {
-        return handle == 0 ? 0 : nativeWorldDarts(handle, command, cell);
+        int status = handle == 0 ? 0 : nativeWorldDarts(handle, command, cell);
+        dartRoomActive = (status & (1 << 12)) != 0;
+        dartFxVisible = (status & (1 << 13)) != 0;
+        return status;
     }
     // Only stepping or reconciling a campaign snapshot can move/turn this controller.
     private int cachedFacing = Integer.MIN_VALUE;
@@ -776,7 +784,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private boolean potionFieldVisible;
     private boolean potionImpactReveals;
     public boolean potionImpactReveals() { return potionImpactReveals; }
-    public boolean sceneFxVisible() { return throwVisible || potionFieldVisible; }
+    public boolean sceneFxVisible() { return throwVisible || potionFieldVisible || dartFxVisible; }
     public boolean throwVisible() { return throwVisible; }
 
     public int throwAllowance(boolean claimed) {
@@ -815,7 +823,7 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     public boolean pollThrowSound() {
-        if (!sceneFxVisible()) return false;
+        if (!throwVisible && !potionFieldVisible) return false;
         int status = nativeThrowStatus(handle);
         throwVisible = (status & 1) != 0;
         potionFieldVisible = (status & 4) != 0;
