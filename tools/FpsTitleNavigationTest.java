@@ -34,6 +34,25 @@ public final class FpsTitleNavigationTest {
         PointerEvent.processPointerEvents();
     }
 
+    private static void hold(WolfTitleMenu menu, Point p) {
+        PointerEvent.addPointerEvent(new PointerEvent(p.x, p.y, 1, PointerEvent.Type.DOWN));
+        PointerEvent.processPointerEvents();
+        float elapsed = Game.elapsed;
+        Game.elapsed = .15f;
+        for (int i = 0; i < 4; i++) menu.update();
+        Game.elapsed = elapsed;
+        PointerEvent.addPointerEvent(new PointerEvent(p.x, p.y, 1, PointerEvent.Type.UP));
+        PointerEvent.processPointerEvents();
+    }
+
+    private static byte[] pixels(SmartTexture texture) {
+        var buffer = texture.pixelMap().getPixels().duplicate();
+        buffer.clear();
+        byte[] copy = new byte[buffer.remaining()];
+        buffer.get(copy);
+        return copy;
+    }
+
     private static Point center(StyledButton button) {
         return Camera.main.cameraToScreen(button.left() + button.width() / 2f,
                 button.top() + button.height() / 2f);
@@ -73,7 +92,7 @@ public final class FpsTitleNavigationTest {
                 });
         float elapsed = Game.elapsed;
         try {
-            byte[] initial = ((byte[]) field(WolfTitleMenu.class, "pixels").get(terminal)).clone();
+            byte[] initial = pixels(corridor);
             Game.elapsed = .016f;
             terminal.update();
             check(uploads[0] == 0, "sub-frame update must not upload");
@@ -82,7 +101,7 @@ public final class FpsTitleNavigationTest {
             Game.elapsed = .1f;
             terminal.update();
             check(uploads[0] == 1 && !java.util.Arrays.equals(initial,
-                    (byte[]) field(WolfTitleMenu.class, "pixels").get(terminal)), "corridor is frozen");
+                    pixels(corridor)), "corridor is frozen");
 
             String view = Messages.get(TitleScene.class, "wolf_view"), menu = Messages.get(TitleScene.class, "wolf_menu");
             StyledButton toggle = actions.get(view);
@@ -128,6 +147,19 @@ public final class FpsTitleNavigationTest {
         var actions = buttons(terminal);
         String play = Messages.get(TitleScene.class, "wolf_fps");
         String settings = Messages.get(TitleScene.class, "settings");
+        check(actions.keySet().equals(java.util.Set.of(play)), "main menu should only contain 3D");
+        SmartTexture corridor = (SmartTexture) field(WolfTitleMenu.class, "texture").get(terminal);
+        check(corridor != null && field(WolfTitleMenu.class, "fallbackPixels").get(terminal) == null,
+                "not using direct Pixmap");
+        byte[] initial = pixels(corridor);
+        float elapsed = Game.elapsed;
+        Game.elapsed = .2f;
+        for (int i = 0; i < 10; i++) terminal.update();
+        Game.elapsed = elapsed;
+        check(java.util.Arrays.equals(initial, pixels(corridor)), "idle menu started animating");
+        hold(terminal, center(actions.get(play)));
+        check(!Game.switchingScene(), "long press accidentally entered campaign");
+        actions = buttons(terminal);
         check(actions.keySet().equals(java.util.Set.of(play, settings, "LAB", "GitHub", "YouTube",
                 Messages.get(TitleScene.class, "wolf_view"))), "expected one campaign entrance and menu utilities");
         check(center(actions.get(play)).x < Game.width / 2, "3D play is not left-aligned");
@@ -170,6 +202,14 @@ public final class FpsTitleNavigationTest {
         tap(new Point(1, 1));
         check(!members(title).contains(prefs) && Game.scene() == title && !Game.switchingScene(),
                 "settings window failed to dismiss in place");
+        title.onBackPressed();
+        for (var entry : actions.entrySet()) {
+            if (!entry.getKey().equals(play)) {
+                check(!entry.getValue().visible && !entry.getValue().active, "collapsed tool still active");
+            }
+        }
+        tap(center(actions.get("LAB")));
+        check(members(title).stream().noneMatch(WndWolfLab.class::isInstance), "hidden LAB is clickable");
         tap(center(actions.get(play)));
         check(Game.switchingScene() && field(Game.class, "sceneClass").get(null) == HeroSelectScene.class
                 && field(RustFpsScene.class, "launchNewRunOnFirstFloor").getBoolean(null),

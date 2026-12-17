@@ -647,6 +647,26 @@ public final class WolfJniTest {
             check((RustTitleBridge.nativeFrame(p,256,144,0L,0f,-1,-1,false,false,pixels)
                     & RustTitleBridge.UPLOAD)!=0);
         }
+        ByteBuffer direct = ByteBuffer.allocateDirect(pixels.length);
+        for (int mode = 4; mode <= 7; mode++) {
+            check(RustTitleBridge.nativeLayout(new float[]{180,400,8,28,0,20,mode}, p));
+            if (mode >= 6) for (int i = 4; i < 48; i++) check(p[i] == 0f);
+            long clock = 0;
+            for (int frame = 0; frame < 8; frame++) {
+                float dt = frame == 0 ? 0 : frame % 2 == 0 ? .1f : .016f;
+                boolean hidden = frame >= 3 && frame <= 5;
+                long expected = RustTitleBridge.nativeFrame(p,144,256,clock,dt,-1,-1,false,hidden,pixels);
+                check(RustTitleBridge.nativeFrameDirect(p,144,256,clock,dt,hidden,direct) == expected);
+                for (int i = 0; i < pixels.length; i++) check(direct.get(i) == pixels[i]);
+                clock = expected & ~RustTitleBridge.UPLOAD;
+            }
+        }
+        for (ByteBuffer invalid : new ByteBuffer[]{null, direct.asReadOnlyBuffer(), ByteBuffer.allocate(pixels.length),
+                ByteBuffer.allocateDirect(pixels.length - 1), ByteBuffer.allocateDirect(pixels.length + 1)}) {
+            check(RustTitleBridge.nativeFrameDirect(p,144,256,0,0f,false,invalid) < 0);
+        }
+        check(RustTitleBridge.nativeFrameDirect(new float[64],144,256,0,0f,false,direct) < 0);
+        check(RustTitleBridge.nativeFrameDirect(p,256,256,0,0f,false,direct) < 0);
         System.out.println("Wolf title and welcome layout, hit testing, cadence and native raster OK");
     }
 

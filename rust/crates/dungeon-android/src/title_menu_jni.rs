@@ -1,9 +1,9 @@
 //! Narrow JNI adapter for the independent title renderer.
 use dungeon_render::title_menu::{
-    advance, fps_only_layout, hit, layout, raster, terminal_layout, valid_packet, welcome_layout,
-    PACKET, UPLOAD,
+    advance, fps_only_layout, front_page_layout, hit, layout, raster, terminal_layout,
+    valid_packet, welcome_layout, PACKET, UPLOAD,
 };
-use jni::objects::{JByteArray, JClass, JFloatArray};
+use jni::objects::{JByteArray, JByteBuffer, JClass, JFloatArray};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::JNIEnv;
 
@@ -43,6 +43,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustT
             2.0 => fps_only_layout(view, false),
             3.0 => fps_only_layout(view, true),
             4.0 | 5.0 => terminal_layout(view, data[6] == 5.0),
+            6.0 | 7.0 => front_page_layout(view, data[6] == 7.0),
             0.0 | 1.0 => welcome_layout(view, data[6] == 1.0),
             _ => None,
         }
@@ -110,4 +111,56 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustT
         return state;
     }
     next as jlong
+}
+
+/// Synchronous raster into the render thread's RGBA8888 Pixmap. A negative
+/// result requests the array fallback. Unchanged frames never borrow pixels.
+#[allow(unsafe_code, clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustTitleBridge_nativeFrameDirect(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    input: JFloatArray<'_>,
+    width: jint,
+    height: jint,
+    state: jlong,
+    elapsed: jfloat,
+    hidden: jboolean,
+    output: JByteBuffer<'_>,
+) -> jlong {
+    if !matches!((width, height), (256, 144) | (144, 256)) || output.is_null() || input.is_null() {
+        return -1;
+    }
+    let next = advance(state as u64, elapsed, -1, -1, false, hidden != 0);
+    if next & UPLOAD == 0 {
+        return next as jlong;
+    }
+    let len = (width * height * 4) as usize;
+    if env.get_direct_buffer_capacity(&output).ok() != Some(len)
+        || !matches!(
+            env.call_method(&output, "isReadOnly", "()Z", &[])
+                .and_then(|v| v.z()),
+            Ok(false)
+        )
+    {
+        return -1;
+    }
+    let Some(p) = packet(&env, &input) else {
+        return -1;
+    };
+    let Ok(address) = env.get_direct_buffer_address(&output) else {
+        return -1;
+    };
+    if address.is_null() {
+        return -1;
+    }
+    // SAFETY: the Java render thread owns the live writable direct ByteBuffer,
+    // its capacity is exactly len bytes, and this synchronous call retains
+    // neither the address nor the borrowed slice. i8 needs no alignment.
+    let pixels = unsafe { std::slice::from_raw_parts_mut(address.cast::<i8>(), len) };
+    if raster(&p, width as usize, height as usize, next, pixels) {
+        next as jlong
+    } else {
+        -1
+    }
 }

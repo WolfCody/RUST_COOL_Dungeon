@@ -18,14 +18,16 @@ import com.watabou.noosa.Image;
 import com.watabou.utils.DeviceCompat;
 import com.watabou.utils.RectF;
 
-/** Animated Rust corridor with Noosa controls layered above it. */
+/** The front page is static. Long-pressing its sole entry reveals the animated tools. */
 final class WolfTitleMenu extends Group {
     private static final int ENTER = 0, SETTINGS = 4, GITHUB = 5, YOUTUBE = 6, LAB = 7, VIEW = 11;
     private static final int[] ACTIONS = {ENTER, LAB, SETTINGS, GITHUB, YOUTUBE, VIEW};
     private final Object textureKey = new Object();
     private final float[] packet;
+    private final float[] frontPage;
     private final int width, height, rasterWidth, rasterHeight;
-    private final byte[] pixels;
+    private byte[] fallbackPixels;
+    private boolean expanded;
     private final Group controls = new Group();
     private final StyledButton[] actions = new StyledButton[12];
     private SmartTexture texture;
@@ -41,11 +43,17 @@ final class WolfTitleMenu extends Group {
         try {
             float[] p = RustTitleBridge.layout(new float[]{w, h, safe.left, safe.top,
                     safe.right, safe.bottom, message == null ? 4f : 5f});
-            if (terminalPacket(p)) return new WolfTitleMenu(p, w, h, message, enter, true);
+            if (terminalPacket(p)) {
+                float[] front = RustTitleBridge.layout(new float[]{w, h, safe.left, safe.top,
+                        safe.right, safe.bottom, message == null ? 6f : 7f});
+                if (front != null && front[2] == p[2] && front[6] == 0f && front[18] == 0f) {
+                    return new WolfTitleMenu(p, front, w, h, message, enter);
+                }
+            }
         } catch (LinkageError unavailable) {
             // A build missing the new title entrypoint still exposes the same actions.
         }
-        return new WolfTitleMenu(fallbackLayout(safe, w, h), w, h, message, enter, false);
+        return new WolfTitleMenu(fallbackLayout(safe, w, h), null, w, h, message, enter);
     }
 
     private static boolean terminalPacket(float[] p) {
@@ -81,51 +89,72 @@ final class WolfTitleMenu extends Group {
         return result;
     }
 
-    private WolfTitleMenu(float[] packet, int w, int h, String message, Runnable enter, boolean nativeLayout) {
+    private WolfTitleMenu(float[] packet, float[] frontPage, int w, int h, String message, Runnable enter) {
+        this.frontPage = frontPage;
         this.packet = packet;
         width = w;
         height = h;
         rasterWidth = w >= h ? 256 : 144;
         rasterHeight = w >= h ? 144 : 256;
-        pixels = nativeLayout ? new byte[rasterWidth * rasterHeight * 4] : null;
-        if (nativeLayout) renderCorridor(0f);
-        boolean painted = texture != null;
+        if (frontPage != null) {
+            texture = TextureCache.create(textureKey, rasterWidth, rasterHeight);
+            texture.filter(SmartTexture.NEAREST, SmartTexture.NEAREST);
+            renderCorridor(0f, true);
+        }
         add(controls);
-        if (!painted) addToBack(new ColorBlock(w, h, 0xFF101719));
+        if (texture == null) addToBack(new ColorBlock(w, h, 0xFF101719));
         label(12, "RUST COOL DUNGEON", 19, 0xF1DEC0, false);
         label(13, msg("wolf_byline"), 8, 0x95BFB1, false);
         label(14, message == null ? msg("wolf_description") : message, 8, 0xE5E8DE, true);
         label(15, "v" + Game.version, 6, 0x9CA9A3, false);
 
-        for (int id : ACTIONS) {
-            switch (id) {
-                case ENTER: addAction(id, msg("wolf_fps"), enter, painted); break;
-                case LAB: addAction(id, "LAB", TitleScene::openLab, painted); break;
-                case SETTINGS: addAction(id, msg("settings"), TitleScene::openSettings, painted); break;
-                case GITHUB: addAction(id, "GitHub", TitleScene::openProject, painted); break;
-                case YOUTUBE: addAction(id, "YouTube", TitleScene::openYouTube, painted); break;
-                case VIEW: addAction(id, msg("wolf_view"), this::toggleView, painted); break;
-                default: throw new IllegalStateException("Unknown terminal action");
-            }
-        }
+        addAction(ENTER, msg("wolf_fps"), enter, texture != null);
     }
 
-    private void renderCorridor(float elapsed) {
-        long state = RustTitleBridge.nativeFrame(packet, rasterWidth, rasterHeight, clock,
-                elapsed, -1, -1, false, hidden, pixels);
-        clock = state & ~RustTitleBridge.UPLOAD;
-        if ((state & RustTitleBridge.UPLOAD) == 0) return;
-
-        boolean firstFrame = texture == null;
-        if (firstFrame) {
-            texture = TextureCache.create(textureKey, rasterWidth, rasterHeight);
-            texture.filter(SmartTexture.NEAREST, SmartTexture.NEAREST);
+    private void toggleTools() {
+        expanded = !expanded;
+        if (actions[LAB] == null) {
+            boolean painted = texture != null;
+            addAction(LAB, "LAB", TitleScene::openLab, painted);
+            addAction(SETTINGS, msg("settings"), TitleScene::openSettings, painted);
+            addAction(GITHUB, "GitHub", TitleScene::openProject, painted);
+            addAction(YOUTUBE, "YouTube", TitleScene::openYouTube, painted);
+            addAction(VIEW, msg("wolf_view"), this::toggleView, painted);
         }
+        for (int id : ACTIONS) {
+            if (id == ENTER) continue;
+            actions[id].visible = expanded;
+            actions[id].enable(expanded);
+        }
+        clock = 0;
+        if (texture != null) renderCorridor(0f, false);
+    }
+
+    private void renderCorridor(float elapsed, boolean firstFrame) {
         var pixmap = texture.pixelMap();
         var buffer = pixmap.getPixels();
+        float[] layout = expanded ? packet : frontPage;
+        long state = -1;
+        if (fallbackPixels == null) {
+            try {
+                state = RustTitleBridge.nativeFrameDirect(layout, rasterWidth, rasterHeight,
+                        clock, elapsed, hidden, buffer);
+            } catch (UnsatisfiedLinkError oldLibrary) {
+                // The previous array ABI remains usable without a direct buffer.
+            }
+        }
+        if (state < 0) {
+            if (fallbackPixels == null) fallbackPixels = new byte[rasterWidth * rasterHeight * 4];
+            state = RustTitleBridge.nativeFrame(layout, rasterWidth, rasterHeight, clock,
+                    elapsed, -1, -1, false, hidden, fallbackPixels);
+            if ((state & RustTitleBridge.UPLOAD) != 0) {
+                buffer.clear();
+                buffer.put(fallbackPixels);
+            }
+        }
+        clock = state & ~RustTitleBridge.UPLOAD;
+        if ((state & RustTitleBridge.UPLOAD) == 0) return;
         buffer.clear();
-        buffer.put(pixels);
-        buffer.position(0);
         // FreeType may have bound a glyph atlas outside Noosa's cache.
         Texture.activate(0);
         Texture.clear();
@@ -143,12 +172,13 @@ final class WolfTitleMenu extends Group {
 
     @Override public synchronized void update() {
         super.update();
-        if (texture != null) renderCorridor(Game.elapsed);
+        if (expanded && texture != null) renderCorridor(Game.elapsed, false);
     }
 
     boolean closePreview() {
-        if (!hidden) return false;
-        toggleView();
+        if (hidden) toggleView();
+        else if (expanded) toggleTools();
+        else return false;
         return true;
     }
 
@@ -165,6 +195,11 @@ final class WolfTitleMenu extends Group {
         StyledButton button = new StyledButton(chrome, caption, id == ENTER ? 12 : 10) {
             { bg.visible = !painted; }
             @Override protected void onClick() { action.run(); }
+            @Override protected boolean onLongClick() {
+                if (id != ENTER) return false;
+                toggleTools();
+                return true;
+            }
             @Override protected void onPointerDown() {
                 super.onPointerDown();
                 textColor(0xFFFFFF);

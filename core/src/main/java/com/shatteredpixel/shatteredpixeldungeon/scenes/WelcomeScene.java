@@ -46,6 +46,12 @@ import com.watabou.utils.PlatformSupport;
 import java.util.Collections;
 
 public class WelcomeScene extends PixelScene {
+    private WolfTitleMenu terminal;
+
+    @Override protected void onBackPressed() {
+        if (terminal == null || !terminal.closePreview()) super.onBackPressed();
+    }
+
 
 	private static final int LATEST_UPDATE = ShatteredPixelDungeon.v4_0_0;
 
@@ -89,7 +95,8 @@ public class WelcomeScene extends PixelScene {
         RectF safe = Game.platform.getSafeInsets(PlatformSupport.INSET_ALL).scale(1f / defaultZoom);
         String message = welcomeMessage(previousVersion);
         Runnable enter = () -> continueFromWelcome(previousVersion);
-        add(WolfTitleMenu.createWelcome(safe, message, enter));
+        terminal = WolfTitleMenu.createWelcome(safe, message, enter);
+        add(terminal);
         showWelcomeNotices();
         fadeIn();
     }

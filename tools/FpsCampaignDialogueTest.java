@@ -649,7 +649,7 @@ public final class FpsCampaignDialogueTest {
         RustFpsScene.cancelPendingNewRun();
         var hero = Dungeon.hero;
         var level = Dungeon.level;
-        var item = new Gold(17);
+        var item = new Ankh();
         Dungeon.droppedItems.put(Dungeon.depth, new ArrayList<>(java.util.List.of(item)));
         InterlevelScene.mode = InterlevelScene.Mode.DESCEND;
         check(RustFpsScene.consumePendingNewRun(), "ordinary save must enter 3D without a launch flag");

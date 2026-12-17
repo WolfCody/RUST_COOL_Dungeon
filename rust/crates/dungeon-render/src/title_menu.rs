@@ -113,7 +113,7 @@ pub fn welcome_layout(view: [f32; 6], changes: bool) -> Option<[f32; PACKET]> {
     Some(out)
 }
 
-/// Production menu has exactly one action. Preserve the classic packet ABI
+/// Legacy single-entry layout. Preserve the classic packet ABI
 /// for older clients, while reserving the welcome area only when needed.
 pub fn fps_only_layout(view: [f32; 6], briefing: bool) -> Option<[f32; PACKET]> {
     let mut out = welcome_layout(view, false)?;
@@ -131,7 +131,15 @@ pub fn fps_only_layout(view: [f32; 6], briefing: bool) -> Option<[f32; PACKET]> 
     Some(out)
 }
 
-/// The production terminal keeps slot 0 as its only campaign entrance.
+/// Single-action front page. Keeping the terminal's title and entry bounds
+/// lets a long press reveal the tools without moving the player's finger.
+pub fn front_page_layout(view: [f32; 6], briefing: bool) -> Option<[f32; PACKET]> {
+    let mut out = terminal_layout(view, briefing)?;
+    out[4..ACTIONS * 4].fill(0.0);
+    Some(out)
+}
+
+/// The expanded terminal keeps slot 0 as its only campaign entrance.
 /// Slots 4/5/6/7/11 are utility actions, never play.
 pub fn terminal_layout(view: [f32; 6], briefing: bool) -> Option<[f32; PACKET]> {
     let mut out = welcome_layout(view, false)?;
@@ -639,6 +647,15 @@ mod fps_only_tests {
         ] {
             for briefing in [false, true] {
                 let p = fps_only_layout(view, briefing).expect("layout");
+                let front = front_page_layout(view, briefing).expect("front page");
+                let tools = terminal_layout(view, briefing).expect("tools");
+                assert!(valid_packet(&front));
+                assert_eq!(front[..4], tools[..4]);
+                assert_eq!(front[4..48], [0.0; 44]);
+                assert_eq!(front[48..], tools[48..]);
+                for r in tools[4..48].chunks_exact(4).filter(|r| r[2] > 0.0) {
+                    assert_eq!(hit(&front, r[0] + r[2] / 2.0, r[1] + r[3] / 2.0, false), -1);
+                }
                 assert!(valid_packet(&p));
                 assert_eq!(p[4..48], [0.0; 44]);
                 assert_eq!(hit(&p, p[0] + p[2] / 2.0, p[1] + p[3] / 2.0, false), 0);

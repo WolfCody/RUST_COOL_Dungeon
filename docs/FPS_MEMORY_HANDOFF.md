@@ -55,10 +55,14 @@ largest runtime costs.
 ## 3D-first campaign
 
 The production title and welcome menu expose a single 3D entry. Hold it
-to access settings; the save-slot and hero selection tools are still
+to reveal settings, LAB, project links and the animated preview. Back
+collapses the tools. The save-slot and hero selection tools are still
 available. Rust rasterizes the title once into a 256 × 144 RGBA texture
 (147,456 bytes of pixels, plus the GPU copy); idle frames do not call
-the native raster or allocate its transfer buffer. The old native layout
+the native raster. The initial raster and the optional animation write directly into the owning Pixmap's
+direct ByteBuffer: the 147,456-byte Java array and equally sized native
+temporary are avoided (294,912 bytes of temporary storage). The original
+array ABI is kept as a fallback. The old native layout
 packet remains supported for ABI compatibility, but the Java fallback
 also exposes only the single action.
 
