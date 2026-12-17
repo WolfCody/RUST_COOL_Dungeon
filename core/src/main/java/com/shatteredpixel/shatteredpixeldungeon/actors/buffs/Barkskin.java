@@ -36,6 +36,24 @@ public class Barkskin extends Buff {
 
 	private int level = 0;
 	private int interval = 1;
+
+    // Only the 50-turn potion slot moves to real-time Rust. Other Barkskin
+    // stacks stay with their legacy sources and do not replace this slot.
+    public static Barkskin potionStack(Char target) {
+        for (Barkskin buff : target.buffs(Barkskin.class)) {
+            if (buff.interval == 50) return buff;
+        }
+        return null;
+    }
+
+    public static void restorePotionStack(Char target, int strength, float remaining) {
+        Barkskin buff = potionStack(target);
+        if (buff == null) buff = Buff.append(target, Barkskin.class);
+        if (buff.level > strength) return;
+        buff.level = strength;
+        buff.interval = 50;
+        buff.spend(remaining - buff.cooldown());
+    }
 	
 	@Override
 	public boolean act() {

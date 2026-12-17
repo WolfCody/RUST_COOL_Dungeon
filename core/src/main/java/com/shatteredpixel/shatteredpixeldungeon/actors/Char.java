@@ -748,7 +748,7 @@ public abstract class Char extends Actor {
 	public int drRoll() {
 		int dr = 0;
 
-		dr += Random.NormalIntRange( 0 , Barkskin.currentLevel(this) );
+		dr += Random.NormalIntRange(0, Math.max(Barkskin.currentLevel(this), RustFpsScene.campaignHeroBarkskinLevel(this)));
 
 		return dr;
 	}

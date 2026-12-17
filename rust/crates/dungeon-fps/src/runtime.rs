@@ -591,6 +591,8 @@ pub struct FpsRuntime {
     player_blindness_remaining: f32,
     cleansing_remaining: f64,
     magical_sight_remaining: f64,
+    barkskin: crate::barkskin::Barkskin,
+    barkskin_roll_state: u64,
     potion_timers: [f64; PotionTimer::COUNT],
     wand_recharge: ChargePulseClock,
     artifact_recharge: ChargePulseClock,
@@ -645,6 +647,8 @@ impl FpsRuntime {
             player_blindness_remaining: self.player_blindness_remaining,
             cleansing_remaining: self.cleansing_remaining,
             magical_sight_remaining: self.magical_sight_remaining,
+            barkskin: self.barkskin,
+            barkskin_roll_state: self.barkskin_roll_state,
             potion_timers: self.potion_timers,
             wand_recharge: self.wand_recharge,
             artifact_recharge: self.artifact_recharge,
@@ -711,6 +715,9 @@ impl FpsRuntime {
             player_blindness_remaining: 0.0,
             cleansing_remaining: 0.0,
             magical_sight_remaining: 0.0,
+            barkskin: crate::barkskin::Barkskin::default(),
+            barkskin_roll_state: (u64::from(player.position().x.to_bits()) << 32)
+                | u64::from(player.position().y.to_bits()),
             potion_timers: [0.0; PotionTimer::COUNT],
             wand_recharge: ChargePulseClock::default(),
             artifact_recharge: ChargePulseClock::default(),
@@ -958,6 +965,7 @@ impl FpsRuntime {
             self.player_blindness_remaining = 0.0;
             self.cleansing_remaining = 0.0;
             self.magical_sight_remaining = 0.0;
+            self.barkskin = crate::barkskin::Barkskin::default();
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
             self.aquatic_budget = 0;
@@ -1169,6 +1177,39 @@ impl FpsRuntime {
         )
     }
 
+    pub fn start_earthen_armor(
+        &mut self,
+        label: u8,
+        count: u16,
+        hero_level: u16,
+    ) -> Result<u64, UseError> {
+        if !(1..=30).contains(&hero_level) {
+            return Err(UseError::InvalidBinding);
+        }
+        self.reserve_exotic_drink(
+            ExoticDrinkKind::EarthenArmor,
+            label,
+            count,
+            false,
+            Some((false, hero_level)),
+        )
+    }
+
+    pub fn barkskin_level(&self) -> u8 {
+        self.barkskin.level()
+    }
+
+    fn physical_armor_reduction(&mut self, event: FpsDamageEvent) -> i32 {
+        if matches!(
+            event.kind,
+            FpsDamageKind::EnemyMelee | FpsDamageKind::EnemyProjectile
+        ) {
+            self.barkskin.roll(&mut self.barkskin_roll_state)
+        } else {
+            0
+        }
+    }
+
     fn reserve_exotic_drink(
         &mut self,
         kind: ExoticDrinkKind,
@@ -1179,7 +1220,9 @@ impl FpsRuntime {
     ) -> Result<u64, UseError> {
         if matches!(
             kind,
-            ExoticDrinkKind::AquaticRejuvenation | ExoticDrinkKind::HoneyedHealing
+            ExoticDrinkKind::AquaticRejuvenation
+                | ExoticDrinkKind::HoneyedHealing
+                | ExoticDrinkKind::EarthenArmor
         ) != campaign_healing_policy.is_some()
         {
             return Err(UseError::InvalidBinding);
@@ -1290,6 +1333,7 @@ impl FpsRuntime {
                         | ExoticDrinkKind::FeatherFall
                         | ExoticDrinkKind::Might => {}
                         ExoticDrinkKind::Cleansing => self.cleanse_player(),
+                        ExoticDrinkKind::EarthenArmor => self.barkskin.drink(pending.hero_level),
                         ExoticDrinkKind::MagicalSight => {
                             self.player_blindness_remaining = 0.0;
                             self.magical_sight_remaining = Self::MAGICAL_SIGHT_DURATION;
@@ -2106,7 +2150,8 @@ impl FpsRuntime {
     const ARTIFACT_EFFECT_SNAPSHOT_WORDS: usize = Self::AQUATIC_EFFECT_SNAPSHOT_WORDS + 2;
     const PRISM_EFFECT_SNAPSHOT_WORDS: usize = Self::ARTIFACT_EFFECT_SNAPSHOT_WORDS + 1;
     const CLEANSING_EFFECT_SNAPSHOT_WORDS: usize = Self::PRISM_EFFECT_SNAPSHOT_WORDS + 1;
-    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::CLEANSING_EFFECT_SNAPSHOT_WORDS + 1;
+    const MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS: usize = Self::CLEANSING_EFFECT_SNAPSHOT_WORDS + 1;
+    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS + 1;
 
     pub fn player_effect_snapshot(&self) -> [u64; Self::PLAYER_EFFECT_SNAPSHOT_WORDS] {
         let mut words = [0; Self::PLAYER_EFFECT_SNAPSHOT_WORDS];
@@ -2127,6 +2172,7 @@ impl FpsRuntime {
         words[Self::ARTIFACT_EFFECT_SNAPSHOT_WORDS] = self.prism.snapshot();
         words[Self::PRISM_EFFECT_SNAPSHOT_WORDS] = self.cleansing_remaining.to_bits();
         words[Self::CLEANSING_EFFECT_SNAPSHOT_WORDS] = self.magical_sight_remaining.to_bits();
+        words[Self::MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS] = self.barkskin.snapshot();
         words
     }
 
@@ -2142,6 +2188,7 @@ impl FpsRuntime {
             || len == Self::ARTIFACT_EFFECT_SNAPSHOT_WORDS
             || len == Self::PRISM_EFFECT_SNAPSHOT_WORDS
             || len == Self::CLEANSING_EFFECT_SNAPSHOT_WORDS
+            || len == Self::MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS
             || len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS
     }
 
@@ -2227,7 +2274,7 @@ impl FpsRuntime {
         } else {
             0.0
         };
-        let magical_sight = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+        let magical_sight = if len >= Self::MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS {
             let seconds = f64::from_bits(words[Self::CLEANSING_EFFECT_SNAPSHOT_WORDS]);
             if !(0.0..=Self::MAGICAL_SIGHT_DURATION).contains(&seconds) {
                 return Err(StatusError::InvalidSnapshot);
@@ -2235,6 +2282,12 @@ impl FpsRuntime {
             seconds
         } else {
             0.0
+        };
+        let barkskin = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+            crate::barkskin::Barkskin::restore(words[Self::MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS])
+                .ok_or(StatusError::InvalidSnapshot)?
+        } else {
+            crate::barkskin::Barkskin::default()
         };
         let status = words[..status_len]
             .try_into()
@@ -2255,6 +2308,7 @@ impl FpsRuntime {
             }
             self.cleansing_remaining = cleansing;
             self.magical_sight_remaining = magical_sight;
+            self.barkskin = barkskin;
         }
         Ok(())
     }
@@ -2528,6 +2582,7 @@ impl FpsRuntime {
             (self.cleansing_remaining - f64::from(input.delta_seconds)).max(0.0);
         self.magical_sight_remaining =
             (self.magical_sight_remaining - f64::from(input.delta_seconds)).max(0.0);
+        self.barkskin.advance(input.delta_seconds);
         self.wand_recharge.advance(input.delta_seconds);
         self.artifact_recharge.advance(input.delta_seconds);
         self.scanner_remaining = (self.scanner_remaining - f64::from(input.delta_seconds)).max(0.0);
@@ -2559,6 +2614,7 @@ impl FpsRuntime {
             self.player_blindness_remaining = 0.0;
             self.cleansing_remaining = 0.0;
             self.magical_sight_remaining = 0.0;
+            self.barkskin = crate::barkskin::Barkskin::default();
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
             self.aquatic_budget = 0;
@@ -2949,7 +3005,9 @@ impl FpsRuntime {
             } else {
                 &[]
             };
+            let reduction = [self.physical_armor_reduction(event)];
             let modifiers = DamageModifiers {
+                post_champion_reductions: &reduction,
                 post_armor_multipliers,
                 ..DamageModifiers::neutral()
             };
@@ -3278,7 +3336,9 @@ impl FpsRuntime {
             } else {
                 &[]
             };
+            let reduction = [self.physical_armor_reduction(event)];
             let modifiers = DamageModifiers {
+                post_champion_reductions: &reduction,
                 post_armor_multipliers,
                 ..DamageModifiers::neutral()
             };
@@ -3322,6 +3382,7 @@ impl FpsRuntime {
             self.player_blindness_remaining = 0.0;
             self.cleansing_remaining = 0.0;
             self.magical_sight_remaining = 0.0;
+            self.barkskin = crate::barkskin::Barkskin::default();
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
             self.aquatic_budget = 0;
@@ -5076,7 +5137,7 @@ mod tests {
         let words = game.player_effect_snapshot();
         let mut resumed = runtime(origin);
         resumed
-            .restore_player_effect_snapshot(&words[..words.len() - 1])
+            .restore_player_effect_snapshot(&words[..FpsRuntime::CLEANSING_EFFECT_SNAPSHOT_WORDS])
             .unwrap();
         assert_eq!(resumed.magical_sight_remaining(), 0.0);
         resumed.restore_player_effect_snapshot(&words).unwrap();
@@ -6812,6 +6873,86 @@ mod tests {
         assert_eq!(game.parry_status(), 0);
         game.step(tick, grid).unwrap();
         assert_eq!(game.parry_motion(), [0.; 2]);
+    }
+
+    #[test]
+    fn earthen_armor_drink_reduces_real_melee_damage_and_expires() {
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        let mut armored = runtime(Vec2::new(10.5, 10.0));
+        assert_eq!(
+            armored.start_exotic_drink(ExoticDrinkKind::EarthenArmor, 2, 2),
+            Err(UseError::InvalidBinding)
+        );
+        assert_eq!(
+            armored.start_earthen_armor(2, 2, 31),
+            Err(UseError::InvalidBinding)
+        );
+        let canceled = armored.start_earthen_armor(2, 2, 30).unwrap();
+        assert!(armored.cancel_identify_scroll(canceled));
+        assert_eq!(armored.barkskin_level(), 0);
+        let token = armored.start_earthen_armor(2, 2, 30).unwrap();
+        for _ in 0..59 {
+            armored.step(input(STEP, false, &[], None), grid).unwrap();
+            assert_eq!(armored.barkskin_level(), 0);
+        }
+        armored.step(input(STEP, false, &[], None), grid).unwrap();
+        assert_eq!(armored.barkskin_level(), 12);
+        assert_eq!(armored.exotic_drink_receipt().unwrap().remaining_count, 1);
+        assert!(armored.acknowledge_scroll_receipt(token));
+        let words = armored.player_effect_snapshot();
+        let mut unarmored = armored.clone();
+        unarmored
+            .restore_player_effect_snapshot(
+                &words[..FpsRuntime::MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS],
+            )
+            .unwrap();
+        assert_eq!(unarmored.barkskin_level(), 0);
+        armored.restore_player_effect_snapshot(&words).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            magic_bolt_path_clear: true,
+            noise: None,
+        }];
+        for game in [&mut armored, &mut unarmored] {
+            game.step(input(0.01, false, &senses, None), grid).unwrap();
+            game.player_status_effects
+                .apply(EnemyStatusEffect::Vulnerable);
+        }
+        let protected_hit = armored
+            .step(input(0.25, false, &senses, None), grid)
+            .unwrap();
+        let normal_hit = unarmored
+            .step(input(0.25, false, &senses, None), grid)
+            .unwrap();
+        assert_eq!(
+            protected_hit.damage[0].event.kind,
+            FpsDamageKind::EnemyMelee
+        );
+        assert_eq!(
+            protected_hit.damage[0].event.damage,
+            normal_hit.damage[0].event.damage
+        );
+        assert!(protected_hit.player_hp > normal_hit.player_hp);
+        for kind in [
+            FpsDamageKind::EnemyMagicBolt,
+            FpsDamageKind::Poison,
+            FpsDamageKind::Burning,
+            FpsDamageKind::PlayerPulse,
+        ] {
+            assert_eq!(
+                armored.physical_armor_reduction(FpsDamageEvent {
+                    source_id: 7,
+                    target_id: 1,
+                    damage: 12,
+                    kind
+                }),
+                0
+            );
+        }
+        armored.barkskin.advance(600.0);
+        assert_eq!(armored.barkskin_level(), 0);
     }
 
     #[test]

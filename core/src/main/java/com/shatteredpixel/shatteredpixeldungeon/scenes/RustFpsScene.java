@@ -56,6 +56,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.armor.Armor;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.ArtifactRecharge;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Barkskin;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Blindness;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.MagicalSight;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Cripple;
@@ -941,6 +942,7 @@ public final class RustFpsScene extends PixelScene {
             }
             take2DCleansing();
             take2DMagicalSight();
+            take2DBarkskin();
             wandRechargeActive = live && activeLevelSnapshot != null;
             artifactRechargeActive = live && activeLevelSnapshot != null;
             if (artifactRechargeActive && activeLevelSnapshot.isCurrentFloor()) take2DArtifactRecharge();
@@ -1537,6 +1539,8 @@ public final class RustFpsScene extends PixelScene {
             token = bridge.reserveAquaticElixir(item.quantity(), noHealing, Dungeon.hero.lvl);
         } else if (exoticCode == FpsExoticPotionCatalog.HONEYED_HEALING) {
             token = bridge.reserveHoneyedElixir(item.quantity(), noHealing, Dungeon.hero.lvl);
+        } else if (exoticCode == FpsExoticPotionCatalog.EARTHEN_ARMOR) {
+            token = bridge.reserveEarthenArmor(item.quantity(), appearance, Dungeon.hero.lvl);
         } else if (exoticCode > 0) {
             token = bridge.reserveExoticDrink(exoticCode, appearance, item.quantity());
         } else {
@@ -1825,6 +1829,44 @@ public final class RustFpsScene extends PixelScene {
             for (int at = start; at < end; at++) {
                 if (level.discoverable[at]) level.visited[at] = true;
             }
+        }
+    }
+
+    public static int campaignHeroBarkskinLevel(Char target) {
+        if (target != Dungeon.hero || Game.instance == null || !(Game.scene() instanceof RustFpsScene)) return 0;
+        RustFpsScene fps = (RustFpsScene)Game.scene();
+        return fps.live && fps.bridge != null && fps.activeLevelSnapshot != null
+                && fps.activeLevelSnapshot.isCurrentFloor()
+                ? (int)fps.bridge.state()[RustFpsBridge.BARKSKIN_LEVEL] : 0;
+    }
+
+    private void take2DBarkskin() {
+        if (!live || bridge == null || activeLevelSnapshot == null
+                || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) return;
+        Barkskin buff = Barkskin.potionStack(Dungeon.hero);
+        if (buff == null || buff.level() <= 0) return;
+        long[] words = bridge.realtimeStatus();
+        if (words == null) return;
+        int index = RustFpsBridge.BARKSKIN_SAVE_WORD;
+        int current = (int)(words[index] >>> 32);
+        float phase = Math.max(0f, Math.min(50f, buff.cooldown()));
+        if (buff.level() > current || (buff.level() == current && phase > Float.intBitsToFloat((int)words[index]))) {
+            words[index] = ((long)buff.level() << 32) | Integer.toUnsignedLong(Float.floatToIntBits(phase));
+        }
+        if (bridge.restoreRealtimeStatus(words)) buff.detach();
+    }
+
+    private void returnBarkskinTo2D() {
+        if (!live || bridge == null || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()
+                || Dungeon.hero == null || !Dungeon.hero.isAlive()) return;
+        long[] words = bridge.realtimeStatus();
+        if (words == null) return;
+        int index = RustFpsBridge.BARKSKIN_SAVE_WORD;
+        long state = words[index];
+        if (state == 0) return;
+        words[index] = 0;
+        if (bridge.restoreRealtimeStatus(words)) {
+            Barkskin.restorePotionStack(Dungeon.hero, (int)(state >>> 32), Float.intBitsToFloat((int)state));
         }
     }
 
@@ -3778,6 +3820,7 @@ public final class RustFpsScene extends PixelScene {
         returnPrismTo2D();
         returnCleansingTo2D();
         returnMagicalSightTo2D();
+        returnBarkskinTo2D();
         syncCampaignStateBack();
         RustGameModeBridge.leaveFpsMode();
         if (activeLevelSnapshot != null) {
@@ -5755,6 +5798,11 @@ public final class RustFpsScene extends PixelScene {
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.POTION_CONFUSION_SECONDS], "CONFUSED");
             boolean harmful = realtimeEffects.length() != 0;
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.MAGICAL_SIGHT_SECONDS], "MAGICAL SIGHT");
+            int barkskin = (int)state[RustFpsBridge.BARKSKIN_LEVEL];
+            if (barkskin > 0) {
+                if (realtimeEffects.length() > 0) realtimeEffects.append("  ");
+                realtimeEffects.append("BARKSKIN ").append(barkskin);
+            }
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_HASTE_SECONDS], "FAST");
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.EXOTIC_STAMINA_SECONDS], "STAMINA");
             int aquaticBudget = (int)state[RustFpsBridge.AQUATIC_HEALING_BUDGET];
