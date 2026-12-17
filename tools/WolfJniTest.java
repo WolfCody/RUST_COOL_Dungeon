@@ -469,6 +469,71 @@ public final class WolfJniTest {
         System.out.println("Wolf Fracture JNI: projection, two session restores and corrupt record rejection OK");
     }
 
+    private static void fractureImpactAndRestore(int depth, int branch, int doorType, boolean live) {
+        int w = 12, n = w * w, cell = 6 * w + 6, spawn = 3 * w + 6;
+        int[] tiles = new int[n], directions = new int[n], none = new int[0];
+        boolean[] solid = new boolean[n], passable = new boolean[n];
+        float[] ceiling = new float[n];
+        Arrays.fill(directions, -1);
+        Arrays.fill(ceiling, 2.8f);
+        for (int i = 0; i < n; i++) {
+            int x = i % w, y = i / w;
+            boolean wall = x == 0 || y == 0 || x == w - 1 || y == w - 1
+                    || i == cell - 1 || i == cell + 1;
+            solid[i] = wall || i == cell;
+            passable[i] = !solid[i];
+            tiles[i] = wall ? 4 : i == cell ? doorType : 1;
+        }
+        long session = nativeCreateFromLevelV2(w, w, spawn, -1, 42L, depth, branch, 6.5f, 3.5f,
+                0f, 20, 20, new float[n], ceiling, directions, new int[n], new float[n],
+                solid, solid, passable, new boolean[n], none, tiles, none, none, none, "",
+                new float[5], live);
+        check(session != 0);
+        try {
+            float[] state = new float[STATE_FLOATS];
+            float[] model = new float[nativeAk47TriangleCount() * 3 * GPU_VERTEX_STRIDE
+                    + GPU_VIEWMODEL_METADATA_FLOATS];
+            float[] profile = new FpsRenderStats().buffer;
+            long version = nativeFractureRevision(session);
+            check(nativeStepV2(session, .1f, 0f, 0f, 0f, 0f, 0f,
+                    false, true, false, false, false, 0, 5, 1f,
+                    new float[0], state, model, profile) >= 0);
+            boolean expected = live && depth > 0 && doorType == 5;
+            int[] damage = nativeFractureSaveData(session);
+            if (expected != (damage.length > 0)) {
+                throw new AssertionError("Door fracture scope: depth=" + depth + ", branch=" + branch
+                        + ", tile=" + doorType + ", live=" + live);
+            }
+            check((nativeFractureRevision(session) != version) == expected);
+            if (expected) {
+                check(damage.length == 7 && damage[0] == cell);
+                float[] mesh = nativeFractureMeshData(session);
+                check(mesh != null && mesh.length > 12);
+                check(nativeCopyFractureDebris(session, new float[0]) > 0);
+                check(nativeRestoreFractureData(session, damage));
+                check(Arrays.equals(nativeFractureSaveData(session), damage));
+                check(Arrays.equals(nativeFractureMeshData(session), mesh));
+            } else {
+                check(!nativeRestoreFractureData(session, new int[]{cell, 2, 0, 0, 0, 0, 0}));
+                check(nativeFractureSaveData(session).length == 0);
+                check(nativeCopyFractureDebris(session, new float[0]) == 0);
+            }
+        } finally {
+            nativeDestroy(session);
+        }
+    }
+
+    private static void fractureAcrossDungeonDepths() {
+        for (int depth = 0; depth <= 26; depth++) fractureImpactAndRestore(depth, 0, 5, true);
+        fractureImpactAndRestore(12, 1, 5, true); // Mines.
+        fractureImpactAndRestore(18, 1, 5, true); // Vault.
+        fractureImpactAndRestore(22, 0, 5, false); // Wolf Live disabled.
+        for (int protectedDoor : new int[]{10, 13, 16, 21, 31}) {
+            fractureImpactAndRestore(22, 0, protectedDoor, true);
+        }
+        System.out.println("Wolf Fracture: live impacts, debris and exact restore at every depth, except town");
+    }
+
     private static void campaignLoadoutRoundTrip() {
         long from = nativeCreateV2(false);
         long to = nativeCreateV2(false);
@@ -621,6 +686,7 @@ public final class WolfJniTest {
             campaignRide(2,true,hz);
         }
         fractureRoundTrip();
+        fractureAcrossDungeonDepths();
         town(19, true, new int[0], "", 20);
         town(155, false, new int[0], "", 20);
         town(155, true, new int[0], "", 20);

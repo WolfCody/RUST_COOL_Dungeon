@@ -1,7 +1,8 @@
-# Wolf Fracture Engine — Voronoi panel prototype
+# Wolf Fracture Engine — Voronoi door panels
 
-This is a **host-testable foundation**, not an enabled campaign feature. The existing
-Surface destruction system remains untouched. A panel is divided into 96 independent convex Voronoi prisms using seeded jittered sites and half-plane clipping. Geometry is generated once in normalized X/Z space and extruded to panel thickness. The contact removes the struck piece and dents adjacent
+The current live campaign scope is recorded below. Earlier sections describe
+the staged prototype and are historical. The existing surface destruction
+system remains untouched. A panel is divided into 96 independent convex Voronoi prisms using seeded jittered sites and half-plane clipping. Geometry is generated once in normalized X/Z space and extruded to panel thickness. The contact removes the struck piece and dents adjacent
 pieces; later neighbouring contacts remove previously dented pieces. Distant
 pieces and the static frame are not affected. The render generator emits actual
 holes with exposed edges. The same state provides a nearest convex prism contact query,
@@ -120,3 +121,15 @@ Removed the extra FPS minimap, retained 2D damage and original dungeon maps. Bat
 ## Follow-up mobile hardening
 
 The saved 2D projection now derives pixels directly from the seeded site array and decoded stages without building polygons; tests compare all damage steps across four seeds. Terrain records are preflighted before restore allocates layouts, and successful restores recycle transient shards. Mesh generation and contact share the same frame boxes, with invalid geometry rejected. JNI streams the existing packed headers and cached panel slices directly into the Java array, avoiding an intermediate concatenated Rust mesh; the wire format and Java rendering contract remain unchanged. The owner confirmed a prior Android build ran smoothly, but these follow-up changes need a fresh phone test. No minimap or map-layout changes.
+
+
+## Campaign scope
+
+In live 3D play, confirmed projectile and heavy blade contacts affect eligible
+wooden doors at all positive dungeon depths, including side branches. The
+surface town (depth 0) and non-live mode are excluded. Ordinary doors in the
+underground Dwarven City are dungeon doors, not surface-town doors. Locked,
+secret, crystal, barricade and boss progression terrain are not breakable;
+partial damage keeps the normal collision contract and completely cleared
+leaves stay open across saving and returning. The per-floor save format,
+existing surface shelf interactions, and 2D gameplay rules are unchanged.
