@@ -67,6 +67,23 @@ fn arms() -> Result<&'static [MeshTriangle], ViewmodelError> {
         .map_err(|error| *error)
 }
 
+fn firearm_grip_point(
+    point: [f32; 3],
+    rotation: f32,
+    grip_scale: f32,
+    sleeve_scale: f32,
+) -> [f32; 3] {
+    let (sin, cos) = rotation.sin_cos();
+    let hand = [
+        (point[0] * cos - point[1] * sin) * grip_scale,
+        (point[0] * sin + point[1] * cos) * grip_scale,
+        point[2] * grip_scale,
+    ];
+    let t = ((-point[0] - 0.10) / 0.28).clamp(0.0, 1.0);
+    let blend = t * t * (3.0 - 2.0 * t);
+    std::array::from_fn(|axis| hand[axis] + (point[axis] * sleeve_scale - hand[axis]) * blend)
+}
+
 fn adapted_mesh(kind: ViewmodelKind) -> Result<ViewmodelMesh, ViewmodelError> {
     let mut mesh = selected_mesh(kind)?.clone();
     let mut triangles: Vec<_> = mesh
@@ -92,8 +109,18 @@ fn adapted_mesh(kind: ViewmodelKind) -> Result<ViewmodelMesh, ViewmodelError> {
             } else {
                 0.0
             };
-            for (axis, value) in point.iter_mut().enumerate() {
-                *value = anchor[axis] + *value * scale;
+            if triangle.part == MeshPart::GripPaw {
+                let fitted = firearm_grip_point(
+                    *point,
+                    mesh.dzek_grip_rotation,
+                    mesh.dzek_grip_scale,
+                    scale,
+                );
+                *point = std::array::from_fn(|axis| anchor[axis] + fitted[axis]);
+            } else {
+                for (axis, value) in point.iter_mut().enumerate() {
+                    *value = anchor[axis] + *value * scale;
+                }
             }
             point[0] -= (0.42 + (anchor[0] - 0.65).max(0.0) * 0.60) * reach;
             point[1] -= 0.34 * reach;
@@ -131,6 +158,38 @@ pub(super) fn triangle_count(kind: ViewmodelKind) -> Result<usize, ViewmodelErro
             .triangles
             .len(),
     })
+}
+
+/// Map the baked right paw's finger row onto Berserk's diagonal hilt.
+/// In the exported skin space the grip runs from pommel (0.235,-0.307,-0.391)
+/// toward the guard (0.116,-0.087,-0.703). The old rifle pose put the finger
+/// row almost perpendicular to that line. Align the closing arc to the hilt,
+/// with the palm approaching from the right rather than through the blade.
+fn berserk_grip_point(point: [f32; 3]) -> [f32; 3] {
+    // Orthonormal bases (finger row, inward palm normal, across the palm).
+    let row = [0.650, -0.760, 0.0];
+    let across = [0.760, 0.650, 0.0];
+    let target_row = [-0.298, 0.551, -0.780];
+    let inward = [-0.955, -0.172, 0.244];
+    let target_across = [0.0, 0.817, 0.577];
+    let t = |a: [f32; 3]| a.iter().zip(point).map(|(a, b)| a * b).sum::<f32>();
+    let (r, n, f) = (t(row), -point[2], t(across));
+    // Anchor close to the actual hilt, not the surrounding gauntlet bounds.
+    let anchor = [0.215, -0.177, -0.556];
+    let scale = 0.39;
+    let hand = std::array::from_fn::<_, 3, _>(|axis| {
+        anchor[axis] + scale * (target_row[axis] * r + inward[axis] * n + target_across[axis] * f)
+    });
+    // A wrist articulation must not rotate the entire elbow/sleeve into the
+    // blade. Blend the proximal forearm back toward the camera-side elbow.
+    let t = ((-point[0] - 0.10) / 0.28).clamp(0.0, 1.0);
+    let blend = t * t * (3.0 - 2.0 * t);
+    let sleeve = [
+        anchor[0] + point[2] * 0.45,
+        anchor[1] + point[1] * 0.45,
+        anchor[2] - point[0] * 0.45,
+    ];
+    std::array::from_fn(|axis| hand[axis] + (sleeve[axis] - hand[axis]) * blend)
 }
 
 /// Replace the authored paws, including their inverted-hull outlines, without
@@ -186,12 +245,27 @@ pub(super) fn replace_skinned_arms(
         let uv = triangle.uv.ok_or(ViewmodelError::InvalidWolfArmAsset)?;
         for (i, point) in triangle.points.iter().enumerate() {
             let [x, y, z] = std::array::from_fn(|axis| anchor[axis] + point[axis] * scale);
+            let position = if kind == ViewmodelKind::Berserk && hand == 0 {
+                berserk_grip_point(*point)
+            } else if kind == ViewmodelKind::Berserk {
+                // Free off-hand stays lower; the authored parry/strike palette
+                // still raises it when necessary.
+                let [x, y, z] = std::array::from_fn(|axis| anchor[axis] + point[axis] * 0.39);
+                [z, y - 0.10, -x]
+            } else if hand == 0 {
+                // Jack's firing grip also runs down the handle. Keep its own
+                // hand joint and resize only the contact, not the sleeve.
+                let [px, py, pz] = firearm_grip_point(*point, -0.90, 0.36, scale);
+                [anchor[2] + pz, anchor[1] + py + y_bias, -anchor[0] - px]
+            } else {
+                [z, y + y_bias, -x]
+            };
             let offset = count * stride + i * GPU_VIEWMODEL_VERTEX_STRIDE;
             // Inverse of the skinned rigs' glTF-to-viewmodel rest basis.
             output[offset..offset + GPU_VIEWMODEL_VERTEX_STRIDE].copy_from_slice(&[
-                z,
-                y + y_bias,
-                -x,
+                position[0],
+                position[1],
+                position[2],
                 joints[hand] as f32,
                 0.0,
                 0.0,
@@ -293,6 +367,34 @@ mod tests {
     use crate::viewmodel::{
         fps_viewmodel_triangle_count, render_selected_viewmodel_gpu, ViewmodelPose,
     };
+
+    #[test]
+    fn fitted_finger_row_follows_the_grip_and_sword_sleeve_stays_back() {
+        let a = [0.15, 0.05, 0.0];
+        let b = [0.215, -0.026, 0.0];
+        for kind in ViewmodelKind::ALL.into_iter().take(5) {
+            let mesh = selected_mesh(kind).unwrap();
+            let start = firearm_grip_point(a, mesh.dzek_grip_rotation, mesh.dzek_grip_scale, 0.85);
+            let end = firearm_grip_point(b, mesh.dzek_grip_rotation, mesh.dzek_grip_scale, 0.85);
+            assert!((0.54..=0.82).contains(&mesh.dzek_grip_scale));
+            let dx = end[0] - start[0];
+            let dy = end[1] - start[1];
+            assert!(-dy / dx.hypot(dy) > 0.70, "{kind:?}");
+        }
+        let start = berserk_grip_point(a);
+        let end = berserk_grip_point(b);
+        let direction: [f32; 3] = std::array::from_fn(|i| end[i] - start[i]);
+        let length = direction.iter().map(|v| v * v).sum::<f32>().sqrt();
+        let alignment = direction
+            .iter()
+            .zip([-0.298, 0.551, -0.780])
+            .map(|(a, b)| a * b)
+            .sum::<f32>()
+            / length;
+        assert!(alignment > 0.98);
+        let wrist = berserk_grip_point([-0.85, -0.90, 0.40]);
+        assert!(wrist[2] > -0.556);
+    }
 
     #[test]
     fn all_slots_replace_paws_only_for_dzek_and_keep_the_mobile_budget() {

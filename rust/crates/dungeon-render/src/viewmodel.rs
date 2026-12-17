@@ -132,6 +132,8 @@ struct ViewmodelMesh {
     support_bolt_side_shift: Option<f32>,
     pistol_rig: Option<PistolRig>,
     dzek_anchors: [[f32; 3]; 2],
+    dzek_grip_rotation: f32,
+    dzek_grip_scale: f32,
 }
 
 /// Presentation-only contacts and travel in the authored mesh coordinate system.
@@ -379,7 +381,8 @@ fn build_owner_firearm_mesh(
         .filter(|point| point[0] >= muzzle_hi[0] - 0.012)
         .collect();
     let (face_lo, face_hi) = contact_bounds(&muzzle_face)?;
-    let (dzek_anchors, rest) = anchor_black_wolf_arms(&mut triangles, &grip, &support)?;
+    let (dzek_anchors, rest, dzek_grip_rotation, dzek_grip_scale) =
+        anchor_black_wolf_arms(&mut triangles, &grip, &support)?;
     let (mag_x, _) = reload_reach(rest, [magazine_pivot[0], 0.0, 0.0], -0.34);
     let (bolt_x, bolt_y) = reload_reach(rest, bolt_target, 0.22);
     let support_bolt_side_shift =
@@ -401,6 +404,8 @@ fn build_owner_firearm_mesh(
         support_bolt_shift_y: bolt_y,
         support_bolt_side_shift,
         dzek_anchors,
+        dzek_grip_rotation,
+        dzek_grip_scale,
         pistol_rig: match kind {
             ViewmodelKind::Makarov | ViewmodelKind::DesertEagle => Some(PistolRig {
                 rest,
@@ -1215,11 +1220,14 @@ fn contact_bounds(points: &[[f32; 3]]) -> Result<([f32; 3], [f32; 3]), Viewmodel
     Ok((lo, hi))
 }
 
+// New-avatar anchors, legacy support rest, grip rotation and contact scale.
+type DzekArmContacts = ([[f32; 3]; 2], [f32; 3], f32, f32);
+
 fn anchor_black_wolf_arms(
     triangles: &mut Vec<MeshTriangle>,
     grip: &[[f32; 3]],
     fore_end: &[[f32; 3]],
-) -> Result<([[f32; 3]; 2], [f32; 3]), ViewmodelError> {
+) -> Result<DzekArmContacts, ViewmodelError> {
     let (glo, ghi) = contact_bounds(grip)?;
     let (flo, fhi) = contact_bounds(fore_end)?;
     // Contact faces of the actual model, with pads just outside the metal/polymer.
@@ -1243,8 +1251,45 @@ fn anchor_black_wolf_arms(
             }
         }
     }
-    let dzek_right = [right_target[0], right_target[1], ghi[2] + 0.012];
-    Ok(([dzek_right, left_target], left_target))
+    // Fit the owner's finger row (index to ring) along each actual grip
+    // rather than the universal rifle pose. Measure the top/bottom center
+    // from named geometry, independent of the gun's total dimensions.
+    let span = (ghi[1] - glo[1]).max(0.001);
+    let edge = |top: bool| {
+        let mut sum = 0.0;
+        let mut count = 0;
+        for point in grip {
+            if if top {
+                point[1] >= ghi[1] - span * 0.20
+            } else {
+                point[1] <= glo[1] + span * 0.20
+            } {
+                sum += point[0];
+                count += 1;
+            }
+        }
+        if count > 0 {
+            sum / count as f32
+        } else {
+            right_target[0]
+        }
+    };
+    let top_x = edge(true);
+    let bottom_x = edge(false);
+    let direction = (-span).atan2(bottom_x - top_x);
+    let rotation = (direction - (-0.760_f32).atan2(0.650)).clamp(-1.35, -0.25);
+    let right_scale = ((ghi[2] - glo[2] + 0.035) / 0.269).clamp(0.54, 0.82);
+    let dzek_right = [
+        (top_x + bottom_x) * 0.5,
+        glo[1] + span * 0.53,
+        ghi[2] + 0.012,
+    ];
+    Ok((
+        [dzek_right, left_target],
+        left_target,
+        rotation,
+        right_scale,
+    ))
 }
 
 fn reload_reach(rest: [f32; 3], target: [f32; 3], angle: f32) -> (f32, f32) {
@@ -1471,7 +1516,7 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
     // Keep the imported Black Wolf arms attached to the same viewmodel. The import
     // only replaces firearm geometry; hand anchors and support-arm reload motion
     // stay in model space and are uploaded in the same GPU stream.
-    let (dzek_anchors, rest) =
+    let (dzek_anchors, rest, dzek_grip_rotation, dzek_grip_scale) =
         anchor_black_wolf_arms(&mut triangles, &grip_points, &fore_end_points)?;
     let (mag_x, _) = reload_reach(rest, [magazine_pivot[0], 0.0, 0.0], -0.34);
     let (bolt_lo, bolt_hi) = contact_bounds(&bolt_points)?;
@@ -1498,6 +1543,8 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         support_bolt_side_shift: None,
         pistol_rig: None,
         dzek_anchors,
+        dzek_grip_rotation,
+        dzek_grip_scale,
     })
 }
 
@@ -1720,7 +1767,9 @@ fn build_ak102_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
 
     append_ak102_detail_geometry(&mut triangles);
     append_black_wolf_arms(&mut triangles)?;
-    let dzek_anchors = [[-0.40, -0.58, 0.16], [0.65, -0.12, -0.30]];
+    let dzek_anchors = [[-0.405, -0.315, 0.12], [0.65, -0.12, -0.30]];
+    let dzek_grip_rotation = -0.93;
+    let dzek_grip_scale = 0.72;
     Ok(ViewmodelMesh {
         triangles: triangles.into_boxed_slice(),
         muzzle_socket: [2.397, 0.235, 0.0],
@@ -1731,6 +1780,8 @@ fn build_ak102_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
         support_bolt_side_shift: None,
         pistol_rig: None,
         dzek_anchors,
+        dzek_grip_rotation,
+        dzek_grip_scale,
     })
 }
 
@@ -1892,7 +1943,7 @@ fn build_saiga12_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         },
     );
 
-    let (dzek_anchors, rest) =
+    let (dzek_anchors, rest, dzek_grip_rotation, dzek_grip_scale) =
         anchor_black_wolf_arms(&mut triangles, &grip_points, &fore_end_points)?;
     let (mag_x, _) = reload_reach(rest, [magazine_pivot[0], 0.0, 0.0], -0.34);
     let (bolt_lo, bolt_hi) = contact_bounds(&bolt_points)?;
@@ -1917,6 +1968,8 @@ fn build_saiga12_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         support_bolt_side_shift: None,
         pistol_rig: None,
         dzek_anchors,
+        dzek_grip_rotation,
+        dzek_grip_scale,
     })
 }
 
@@ -2188,7 +2241,9 @@ fn build_saiga12_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
     );
 
     append_black_wolf_arms(&mut triangles)?;
-    let dzek_anchors = [[-0.40, -0.58, 0.16], [0.65, -0.12, -0.30]];
+    let dzek_anchors = [[-0.405, -0.315, 0.12], [0.65, -0.12, -0.30]];
+    let dzek_grip_rotation = -0.93;
+    let dzek_grip_scale = 0.72;
     Ok(ViewmodelMesh {
         triangles: triangles.into_boxed_slice(),
         muzzle_socket: [2.47, 0.205, 0.0],
@@ -2199,6 +2254,8 @@ fn build_saiga12_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
         support_bolt_side_shift: None,
         pistol_rig: None,
         dzek_anchors,
+        dzek_grip_rotation,
+        dzek_grip_scale,
     })
 }
 
