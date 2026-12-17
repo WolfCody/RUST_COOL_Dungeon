@@ -68,6 +68,11 @@ public class MagicImmune extends FlavourBuff {
 		}
 	}
 
+    /** Align the legacy representation to the Rust clock without stepping actors. */
+    public void syncFromFps(float remaining) {
+        spend(remaining - cooldown());
+    }
+
 	@Override
 	public int icon() {
 		return BuffIndicator.COMBO;
