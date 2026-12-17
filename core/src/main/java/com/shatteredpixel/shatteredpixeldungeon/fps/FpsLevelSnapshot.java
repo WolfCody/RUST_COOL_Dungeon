@@ -1,5 +1,6 @@
 package com.shatteredpixel.shatteredpixeldungeon.fps;
 
+import com.badlogic.gdx.utils.IntMap;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
@@ -111,6 +112,17 @@ public final class FpsLevelSnapshot {
     public final Mob[] enemyRefs;
     public final Mob reservedGhostBoss;
     private final float[] enemyRolls;
+    private int[] enemySyncData;
+    private final ArrayList<Heap> itemSyncCandidates = new ArrayList<>();
+    private final ItemUpload itemSync = new ItemUpload();
+
+    /** Borrowed render-thread packet; both arrays have exactly the active heap count. */
+    public static final class ItemUpload {
+        private int[] records = new int[0];
+        private int[] sprites = new int[0];
+        public int[] records() { return records; }
+        public int[] sprites() { return sprites; }
+    }
     public final int totalEnemies;
     /** [cellX, cellY, Heap.Type ordinal, stack count, top-item visual kind] per visible heap. */
     public final int[] itemData;
@@ -733,6 +745,33 @@ public final class FpsLevelSnapshot {
     }
 
     /**
+     * Refresh the existing per-floor JNI input arrays in place. The calling
+     * FPS thread must transfer them synchronously before applying session-local
+     * overlays (such as destroyed shelves) to its walkability cache.
+     */
+    public void refreshCurrentTerrainForSync() {
+        Level level = requireCurrentFloor();
+        int area = width * height;
+        if (level.width() != width || level.height() != height
+                || level.map == null || level.map.length != area
+                || level.solid == null || level.solid.length != area
+                || level.passable == null || level.passable.length != area
+                || level.avoid == null || level.avoid.length != area) {
+            throw new IllegalStateException("The active campaign terrain or flags are unavailable");
+        }
+        System.arraycopy(level.map, 0, tileTypes, 0, area);
+        System.arraycopy(level.solid, 0, ballisticaSolid, 0, area);
+        System.arraycopy(level.passable, 0, passable, 0, area);
+        System.arraycopy(level.avoid, 0, avoid, 0, area);
+        boolean hasPits = level.pit != null && level.pit.length == area;
+        for (int cell = 0; cell < area; cell++) {
+            solid[cell] = ballisticaSolid[cell] || (hasPits && level.pit[cell]);
+        }
+        projectCityThrone(level, tileTypes, solid, ballisticaSolid, passable);
+        if (surfaceCarEnabled) markSurfaceCar(width, surfaceCarRow, tileTypes, solid, ballisticaSolid, passable);
+    }
+
+    /**
      * Re-copy the current legacy terrain after a trap, door, plant or other
      * original campaign cell callback changes the active floor.
      */
@@ -924,7 +963,17 @@ public final class FpsLevelSnapshot {
 
     public int[] captureCurrentEnemyData() {
         requireCurrentFloor();
-        int[] result = new int[ENEMY_RECORDS_START + enemyRefs.length * ENEMY_STRIDE];
+        return writeCurrentEnemyData(new int[ENEMY_RECORDS_START + enemyRefs.length * ENEMY_STRIDE]);
+    }
+
+    /** Stable per-floor JNI buffer, consumed before the next sync. */
+    public int[] captureCurrentEnemyDataForSync() {
+        requireCurrentFloor();
+        if (enemySyncData == null) enemySyncData = new int[ENEMY_RECORDS_START + enemyRefs.length * ENEMY_STRIDE];
+        return writeCurrentEnemyData(enemySyncData);
+    }
+
+    private int[] writeCurrentEnemyData(int[] result) {
         result[0] = ENEMY_MAX_HP_MARKER;
         for (int index = 0; index < enemyRefs.length; index++) {
             int offset = ENEMY_RECORDS_START + index * ENEMY_STRIDE;
@@ -1017,25 +1066,42 @@ public final class FpsLevelSnapshot {
         Item.updateQuickslot();
     }
 
+    private static void writeItemRecord(int[] result, int index, Heap heap, int width, Item top) {
+        int offset = index * ITEM_STRIDE;
+        result[offset] = heap.pos % width;
+        result[offset + 1] = heap.pos / width;
+        result[offset + 2] = heap.type.ordinal();
+        result[offset + 3] = Math.max(1, heap.size());
+        result[offset + 4] = fpsItemVisualKind(top);
+    }
+
+    private static int itemSpriteId(Heap heap, Item top) {
+        // ItemSprite.view(Heap) selects container art independently of the top item.
+        switch (heap.type) {
+            case CHEST: return ItemSpriteSheet.CHEST;
+            case LOCKED_CHEST: return ItemSpriteSheet.LOCKED_CHEST;
+            case CRYSTAL_CHEST: return ItemSpriteSheet.CRYSTAL_CHEST;
+            case TOMB: return ItemSpriteSheet.TOMB;
+            case SKELETON: return ItemSpriteSheet.BONES;
+            case REMAINS: return ItemSpriteSheet.REMAINS;
+            default: return top == null ? ItemSpriteSheet.SOMETHING : top.image();
+        }
+    }
+
     public int[] captureCurrentItemData() {
         Level level = requireCurrentFloor();
         Hero hero = Dungeon.hero;
         if (hero == null || level.width() != width || level.height() != height) {
             throw new IllegalStateException("The active campaign floor is unavailable for item refresh");
         }
-        final boolean carriesRose = hero.belongings.getItem(DriedRose.class) != null;
+        boolean carriesRose = hero.belongings.getItem(DriedRose.class) != null;
         int origin = hero.pos >= 0 && hero.pos < width * height ? hero.pos : level.entrance;
         ArrayList<Heap> candidates = visibleItemHeaps(level, origin, carriesRose);
         int count = Math.min(MAX_ITEMS, candidates.size());
         int[] result = new int[count * ITEM_STRIDE];
         for (int index = 0; index < count; index++) {
             Heap heap = candidates.get(index);
-            int offset = index * ITEM_STRIDE;
-            result[offset] = heap.pos % width;
-            result[offset + 1] = heap.pos / width;
-            result[offset + 2] = heap.type.ordinal();
-            result[offset + 3] = Math.max(1, heap.size());
-            result[offset + 4] = fpsItemVisualKind(presentedItem(heap, carriesRose));
+            writeItemRecord(result, index, heap, width, presentedItem(heap, carriesRose));
         }
         return result;
     }
@@ -1047,41 +1113,41 @@ public final class FpsLevelSnapshot {
         if (hero == null || level.width() != width || level.height() != height) {
             throw new IllegalStateException("The active campaign floor is unavailable for item sprite refresh");
         }
-        final boolean carriesRose = hero.belongings.getItem(DriedRose.class) != null;
+        boolean carriesRose = hero.belongings.getItem(DriedRose.class) != null;
         int origin = hero.pos >= 0 && hero.pos < width * height ? hero.pos : level.entrance;
         ArrayList<Heap> candidates = visibleItemHeaps(level, origin, carriesRose);
         int count = Math.min(MAX_ITEMS, candidates.size());
         int[] result = new int[count];
         for (int index = 0; index < count; index++) {
             Heap heap = candidates.get(index);
-            // ItemSprite.view(Heap) selects container art by heap type,
-            // independently of the item currently stored inside the container.
-            switch (heap.type) {
-                case CHEST:
-                    result[index] = ItemSpriteSheet.CHEST;
-                    continue;
-                case LOCKED_CHEST:
-                    result[index] = ItemSpriteSheet.LOCKED_CHEST;
-                    continue;
-                case CRYSTAL_CHEST:
-                    result[index] = ItemSpriteSheet.CRYSTAL_CHEST;
-                    continue;
-                case TOMB:
-                    result[index] = ItemSpriteSheet.TOMB;
-                    continue;
-                case SKELETON:
-                    result[index] = ItemSpriteSheet.BONES;
-                    continue;
-                case REMAINS:
-                    result[index] = ItemSpriteSheet.REMAINS;
-                    continue;
-                default:
-                    break;
-            }
-            Item top = presentedItem(heap, carriesRose);
-            result[index] = top == null ? ItemSpriteSheet.SOMETHING : top.image();
+            result[index] = itemSpriteId(heap, presentedItem(heap, carriesRose));
         }
         return result;
+    }
+
+    /** Build matching native item records and sprite IDs with one scan and sort. */
+    public ItemUpload captureCurrentItemsForSync() {
+        Level level = requireCurrentFloor();
+        Hero hero = Dungeon.hero;
+        if (hero == null || level.width() != width || level.height() != height) {
+            throw new IllegalStateException("The active campaign floor is unavailable for item refresh");
+        }
+        boolean carriesRose = hero.belongings.getItem(DriedRose.class) != null;
+        int origin = hero.pos >= 0 && hero.pos < width * height ? hero.pos : level.entrance;
+        collectSyncHeaps(level, origin, carriesRose, itemSyncCandidates);
+        int count = Math.min(MAX_ITEMS, itemSyncCandidates.size());
+        if (itemSync.sprites.length != count) {
+            itemSync.records = new int[count * ITEM_STRIDE];
+            itemSync.sprites = new int[count];
+        }
+        for (int index = 0; index < count; index++) {
+            Heap heap = itemSyncCandidates.get(index);
+            Item top = presentedItem(heap, carriesRose);
+            writeItemRecord(itemSync.records, index, heap, width, top);
+            itemSync.sprites[index] = itemSpriteId(heap, top);
+        }
+        itemSyncCandidates.clear();
+        return itemSync;
     }
 
     /** Return live bag contents after pickups, drops or item merges. */
@@ -1147,8 +1213,13 @@ public final class FpsLevelSnapshot {
     }
 
     private static ArrayList<Heap> visibleItemHeaps(Level level, int origin, boolean carriesRose) {
+        return visibleItemHeaps(level, origin, carriesRose, new ArrayList<>());
+    }
+
+    private static ArrayList<Heap> visibleItemHeaps(Level level, int origin, boolean carriesRose,
+                                                    ArrayList<Heap> candidates) {
         int width = level.width();
-        ArrayList<Heap> candidates = new ArrayList<>();
+        candidates.clear();
         for (int cell = 0; cell < level.length(); cell++) {
             Heap heap = level.heaps.get(cell);
             if (isVisibleFpsHeap(heap)) candidates.add(heap);
@@ -1160,6 +1231,29 @@ public final class FpsLevelSnapshot {
                 .thenComparingLong(heap -> distanceSquared(
                         heap.pos % width, heap.pos / width, origin % width, origin / width)));
         return candidates;
+    }
+
+    /** Sparse heap traversal instead of probing every tile. The original stable
+     * cell order is the last tie-breaker; malformed mod heaps use the legacy path. */
+    private static void collectSyncHeaps(Level level, int origin, boolean carriesRose,
+                                         ArrayList<Heap> candidates) {
+        candidates.clear();
+        int width = level.width();
+        synchronized (level.heaps) {
+            for (IntMap.Entry<Heap> entry : level.heaps) {
+                if (entry.key < 0 || entry.key >= level.length() || !isVisibleFpsHeap(entry.value)) continue;
+                if (entry.value.pos != entry.key) {
+                    visibleItemHeaps(level, origin, carriesRose, candidates);
+                    return;
+                }
+                candidates.add(entry.value);
+            }
+        }
+        candidates.sort(Comparator.<Heap>comparingInt(
+                heap -> carriesRose && visibleRosePetal(heap) != null ? 0 : 1)
+                .thenComparingLong(heap -> distanceSquared(
+                        heap.pos % width, heap.pos / width, origin % width, origin / width))
+                .thenComparingInt(heap -> heap.pos));
     }
 
     private static boolean isVisibleFpsHeap(Heap heap) {

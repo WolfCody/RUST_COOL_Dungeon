@@ -2837,30 +2837,27 @@ public final class RustFpsScene extends PixelScene {
         }
         throwStack = Dungeon.hero.belongings.getItem(F1.class);
         refreshTacticalItems();
-        int[] tileTypes = activeLevelSnapshot.captureCurrentTileTypes();
-        boolean[] solid = activeLevelSnapshot.captureCurrentSolid();
-        boolean[][] ballisticaFlags = activeLevelSnapshot.captureCurrentBallisticaFlags();
+        activeLevelSnapshot.refreshCurrentTerrainForSync();
         activeLevelSnapshot.refreshEnemyRoster();
-        int[] staticOccupiedCells = activeLevelSnapshot.captureCurrentStaticOccupiedCells();
-        int[] enemyData = activeLevelSnapshot.captureCurrentEnemyData();
-        int[] itemData = activeLevelSnapshot.captureCurrentItemData();
-        int[] itemSpriteIds = activeLevelSnapshot.captureCurrentItemSpriteIds();
+        activeLevelSnapshot.staticOccupiedCells = activeLevelSnapshot.captureCurrentStaticOccupiedCells();
+        int[] enemyData = activeLevelSnapshot.captureCurrentEnemyDataForSync();
+        FpsLevelSnapshot.ItemUpload items = activeLevelSnapshot.captureCurrentItemsForSync();
         activeLevelSnapshot.refreshCurrentTileVisuals();
-        currentItemSpriteIds = itemSpriteIds;
-
-        // Keep the adapter's walkability cache current for the next actor sync.
-        System.arraycopy(tileTypes, 0, activeLevelSnapshot.tileTypes, 0, tileTypes.length);
-        System.arraycopy(solid, 0, activeLevelSnapshot.solid, 0, solid.length);
-        System.arraycopy(ballisticaFlags[0], 0, activeLevelSnapshot.ballisticaSolid, 0, solid.length);
-        System.arraycopy(ballisticaFlags[1], 0, activeLevelSnapshot.passable, 0, solid.length);
-        System.arraycopy(ballisticaFlags[2], 0, activeLevelSnapshot.avoid, 0, solid.length);
-        activeLevelSnapshot.staticOccupiedCells = staticOccupiedCells;
-        applyShelfClearance();
+        currentItemSpriteIds = items.sprites();
 
         Hero hero = Dungeon.hero;
-        bridge.syncCampaignSnapshot(playerX, playerY, Math.max(0, hero.HP),
-                hero.isAlive(), tileTypes, solid, ballisticaFlags[0], ballisticaFlags[1],
-                ballisticaFlags[2], staticOccupiedCells, enemyData, itemData);
+        try {
+            // JNI copies these existing per-floor arrays synchronously.
+            bridge.syncCampaignSnapshot(playerX, playerY, Math.max(0, hero.HP),
+                    hero.isAlive(), activeLevelSnapshot.tileTypes, activeLevelSnapshot.solid,
+                    activeLevelSnapshot.ballisticaSolid, activeLevelSnapshot.passable,
+                    activeLevelSnapshot.avoid, activeLevelSnapshot.staticOccupiedCells,
+                    enemyData, items.records());
+        } finally {
+            // Rust owns shelf destruction; only the Java walkability cache
+            // receives the session-local overlay after the original flags are sent.
+            applyShelfClearance();
+        }
 
         // Rust may relocate the player to the nearest free cell if a campaign
         // callback has just made the traversed cell blocked (for example, a

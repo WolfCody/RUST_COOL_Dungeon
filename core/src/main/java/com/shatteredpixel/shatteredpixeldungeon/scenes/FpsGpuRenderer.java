@@ -825,6 +825,18 @@ public final class FpsGpuRenderer implements AutoCloseable {
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: constructor complete");
     }
 
+    /** Compatibility call shape for legacy render callers. The requested
+     * world revision is now authoritative in the bridge, not a heap array. */
+    public void render(RustFpsBridge bridge, boolean inCabin, float[] state, float[] worldVertices, float[] worldBounds,
+                       float[] weaponVertices, float[] doorPanelData, float[] fractureData, float[] fractureDebris,
+                       int fractureDebrisFloats, int carVertices, int[] itemSpriteIds,
+                       int currentTerrainMapWidth, String currentTerrainAtlasPath,
+                       String currentWaterTexturePath, FpsRenderStats frameStats) {
+        render(bridge, inCabin, state, weaponVertices, doorPanelData, fractureData, fractureDebris,
+                fractureDebrisFloats, itemSpriteIds, currentTerrainMapWidth, currentTerrainAtlasPath,
+                currentWaterTexturePath, frameStats);
+    }
+
     public void render(RustFpsBridge bridge, boolean inCabin, float[] state,
                        float[] weaponVertices,
                        float[] doorPanelData, float[] fractureData, float[] fractureDebris,
@@ -3597,6 +3609,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     @Override
     public void close() {
+        uploadedWorldBridge = null;
         if (surfaceCarMesh != null) surfaceCarMesh.dispose();
         if (worldMesh != null) {
             worldMesh.dispose();
