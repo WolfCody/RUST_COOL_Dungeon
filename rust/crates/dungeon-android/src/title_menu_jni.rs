@@ -1,6 +1,7 @@
 //! Narrow JNI adapter for the independent title renderer.
 use dungeon_render::title_menu::{
-    advance, fps_only_layout, hit, layout, raster, valid_packet, welcome_layout, PACKET, UPLOAD,
+    advance, fps_only_layout, hit, layout, raster, terminal_layout, valid_packet, welcome_layout,
+    PACKET, UPLOAD,
 };
 use jni::objects::{JByteArray, JClass, JFloatArray};
 use jni::sys::{jboolean, jfloat, jint, jlong};
@@ -41,6 +42,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustT
         match data[6] {
             2.0 => fps_only_layout(view, false),
             3.0 => fps_only_layout(view, true),
+            4.0 | 5.0 => terminal_layout(view, data[6] == 5.0),
             0.0 | 1.0 => welcome_layout(view, data[6] == 1.0),
             _ => None,
         }

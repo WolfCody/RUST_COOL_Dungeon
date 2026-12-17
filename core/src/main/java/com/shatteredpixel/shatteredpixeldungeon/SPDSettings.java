@@ -48,7 +48,7 @@ public class SPDSettings extends GameSettings {
 	}
 	
 	public static boolean wolfLive() {
-		return getBoolean("wolf_live", false);
+		return getBoolean("wolf_live", true);
 	}
 
 	public static void wolfLive(boolean enabled) {
@@ -56,7 +56,7 @@ public class SPDSettings extends GameSettings {
 	}
 
 	public static boolean wolfProfiler() {
-		return getBoolean("wolf_profiler", false);
+		return getBoolean("wolf_profiler", true);
 	}
 
 	public static void wolfProfiler(boolean enabled) {

@@ -23,18 +23,12 @@ package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Badges;
-import com.shatteredpixel.shatteredpixeldungeon.Chrome;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
-import com.shatteredpixel.shatteredpixeldungeon.messages.Languages;
-import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
-import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
-import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndSettings;
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndWolfLab;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndVictoryCongrats;
-import com.watabou.noosa.Camera;
-import com.watabou.noosa.ColorBlock;
 import com.watabou.noosa.Game;
 import com.watabou.noosa.audio.Music;
 import com.watabou.utils.RectF;
@@ -49,9 +43,7 @@ public class TitleScene extends PixelScene {
                 new float[]{1, 1}, false);
         uiCamera.visible = false;
         RectF safe = Game.platform.getSafeInsets(PlatformSupport.INSET_ALL).scale(1f / defaultZoom);
-        WolfTitleMenu terminal = WolfTitleMenu.create(safe);
-        if (terminal != null) add(terminal);
-        else addSingleEntryFallback(this, safe, null, RustFpsScene::startNewRunFromTitle);
+        add(WolfTitleMenu.create(safe));
         Dungeon.daily = Dungeon.dailyReplay = false;
         Badges.loadGlobal();
         if (Badges.isUnlocked(Badges.Badge.VICTORY) && !SPDSettings.victoryNagged()) {
@@ -61,33 +53,16 @@ public class TitleScene extends PixelScene {
         fadeIn();
     }
 
-    // The fallback has the same single entry, even when native is unavailable.
-    static void addSingleEntryFallback(PixelScene scene, RectF safe, String message, Runnable enter) {
-        int w = Camera.main.width, h = Camera.main.height;
-        scene.add(new ColorBlock(w, h, 0xFF101719));
-        float left = safe.left, top = safe.top;
-        float sw = Math.max(1f, w - left - safe.right), sh = Math.max(1f, h - top - safe.bottom);
-        RenderedTextBlock title = renderTextBlock("RUST COOL DUNGEON", 12);
-        title.setPos(left + (sw - title.width()) / 2f, top + sh * .08f);
-        scene.add(title);
-        if (message != null) {
-            RenderedTextBlock body = renderTextBlock(6);
-            body.text(message, Math.max(1, (int)(sw * .85f)));
-            body.setPos(left + (sw - body.width()) / 2f, top + sh * .25f);
-            scene.add(body);
-        }
-        StyledButton button = new StyledButton(Chrome.Type.GREY_BUTTON_TR,
-                Messages.get(TitleScene.class, "wolf_fps")) {
-            @Override protected void onClick() { enter.run(); }
-            @Override protected boolean onLongClick() { openSettings(); return true; }
-        };
-        button.setRect(left + sw * .075f, top + sh * .79f, sw * .85f, sh * .14f);
-        scene.add(button);
+    static void openSettings() {
+        ShatteredPixelDungeon.scene().addToFront(new WndSettings());
     }
 
-    static void openSettings() {
-        if (Messages.lang().status() == Languages.Status.X_UNFINISH) WndSettings.last_index = 5;
-        ShatteredPixelDungeon.scene().add(new WndSettings());
+    static void openLab() {
+        ShatteredPixelDungeon.scene().addToFront(new WndWolfLab());
+    }
+
+    static void openProject() {
+        Game.platform.openURI(PROJECT_URL);
     }
 
     @Override protected void onBackPressed() {

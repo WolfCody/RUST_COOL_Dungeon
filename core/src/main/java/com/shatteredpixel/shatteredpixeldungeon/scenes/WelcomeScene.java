@@ -89,9 +89,7 @@ public class WelcomeScene extends PixelScene {
         RectF safe = Game.platform.getSafeInsets(PlatformSupport.INSET_ALL).scale(1f / defaultZoom);
         String message = welcomeMessage(previousVersion);
         Runnable enter = () -> continueFromWelcome(previousVersion);
-        WolfTitleMenu terminal = WolfTitleMenu.createWelcome(safe, message, enter);
-        if (terminal != null) add(terminal);
-        else TitleScene.addSingleEntryFallback(this, safe, message, enter);
+        add(WolfTitleMenu.createWelcome(safe, message, enter));
         showWelcomeNotices();
         fadeIn();
     }

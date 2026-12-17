@@ -634,6 +634,19 @@ public final class WolfJniTest {
             check((RustTitleBridge.nativeFrame(p,144,256,0L,0f,-1,-1,false,false,pixels)
                     & RustTitleBridge.UPLOAD)!=0);
         }
+        for (int mode = 4; mode <= 5; mode++) {
+            check(RustTitleBridge.nativeLayout(new float[]{400,180,16,5,10,3,mode}, p));
+            check(p[0] + p[2] / 2f < .5f);
+            for (int i = 0; i < 12; i++) {
+                int off = i * 4;
+                boolean visible = i == 0 || i == 4 || i == 5 || i == 7;
+                check((p[off + 2] > 0f) == visible);
+                if (visible) check(RustTitleBridge.nativeHit(p, p[off] + p[off+2]/2f,
+                        p[off+1] + p[off+3]/2f, false) == i);
+            }
+            check((RustTitleBridge.nativeFrame(p,256,144,0L,0f,-1,-1,false,false,pixels)
+                    & RustTitleBridge.UPLOAD)!=0);
+        }
         System.out.println("Wolf title and welcome layout, hit testing, cadence and native raster OK");
     }
 
