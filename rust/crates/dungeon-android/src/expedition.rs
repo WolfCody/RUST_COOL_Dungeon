@@ -1,7 +1,9 @@
 //! Campaign-specific, session-local effects. No level generation or save I/O.
+use super::corrosive_cloud::{CorrosiveCloud, CorrosivePolicy};
 use super::*;
+use dungeon_core::grid::Grid;
 use dungeon_core::lift_lab::CampaignRide;
-use dungeon_fps::consumable::PotionImpact;
+use dungeon_fps::consumable::{ExoticDrinkKind, PotionImpact};
 use dungeon_render::world_mesh::throwable;
 use dungeon_render::world_mesh::transit;
 
@@ -9,6 +11,7 @@ use dungeon_render::world_mesh::transit;
 struct PotionFlight {
     appearance: u8,
     impact: PotionImpact,
+    corrosive: Option<CorrosivePolicy>,
 }
 
 const MAX_POTION_FIELDS: usize = 4;
@@ -28,6 +31,7 @@ pub(super) struct Expedition {
     item: dungeon_fps::throwable::Throwable,
     potion: Option<PotionFlight>,
     fields: [Option<PotionField>; MAX_POTION_FIELDS],
+    corrosion: CorrosiveCloud,
     purity_cells: Vec<jint>,
     sound: bool,
     identifies_potion: bool,
@@ -174,7 +178,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
     if fx.lift.is_none() {
         // Header type 1 suppresses grenade model/light while only a cloud lives.
-        if fx.vertices.is_empty() && fx.fields.iter().any(Option::is_some) {
+        if fx.vertices.is_empty()
+            && (fx.fields.iter().any(Option::is_some) || fx.corrosion.visible())
+        {
             fx.vertices.resize(12, 0.);
             fx.vertices[5] = 1.;
         }
@@ -188,6 +194,31 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
                 field.impact.tint(),
             )
             .is_err()
+            {
+                return 0;
+            }
+        }
+    }
+    if fx.lift.is_none() && fx.corrosion.visible() {
+        // At most 16 occupied cells and two motes per cell; stays under the dynamic upload cap.
+        for (cell, &volume) in fx
+            .corrosion
+            .cells()
+            .iter()
+            .enumerate()
+            .filter(|(_, volume)| **volume > 0)
+            .take(16)
+        {
+            if fx.vertices.len() + 72 * 12 > (1 + 4608) * 12 {
+                break;
+            }
+            let x = (cell % session.width) as f32 + 0.5;
+            let y = (cell / session.width) as f32 + 0.5;
+            let z = session
+                .height_field
+                .floor_at(x, y)
+                .map_or(0., |tile| tile.height);
+            if throwable::corrosion_motes(&mut fx.vertices, [x, y, z], volume as f32 / 25.).is_err()
             {
                 return 0;
             }
@@ -237,6 +268,13 @@ impl AndroidFpsSession {
     }
 
     pub(super) fn advance_throw(&mut self) -> Result<(), String> {
+        if self.expedition.corrosion.visible() {
+            let grid = Grid::new(self.width, self.height).map_err(|error| error.to_string())?;
+            self.expedition
+                .corrosion
+                .step(grid, &self.solid, &mut self.runtime)
+                .map_err(|error| error.to_string())?;
+        }
         if !self.expedition.item.busy() && self.expedition.fields.iter().all(Option::is_none) {
             return Ok(());
         }
@@ -271,9 +309,41 @@ impl AndroidFpsSession {
             self.expedition.item.finish_contact();
             self.expedition.sound = true;
             self.expedition.identifies_potion = potion.impact != PotionImpact::Splash;
+            if let Some(policy) = potion.corrosive {
+                let grid = Grid::new(self.width, self.height).map_err(|error| error.to_string())?;
+                let here = Vec2::new(origin.x, origin.y);
+                if self
+                    .expedition
+                    .corrosion
+                    .seed(grid, &self.solid, here, policy)
+                    .map_err(|error| error.to_string())?
+                {
+                    self.expedition.corrosion.expose(grid, &mut self.runtime);
+                    let player = self.runtime.player_controller();
+                    let pos = player.position();
+                    let floor = self
+                        .height_field
+                        .floor_at(origin.x, origin.y)
+                        .map_or(origin.z, |ground| ground.height);
+                    self.expedition.identifies_potion = self.runtime.player_blindness_remaining()
+                        <= 0.0
+                        && field_reaches(
+                            Vec3::new(pos.x, pos.y, player.floor_height() + 0.8),
+                            16.0,
+                            Vec3::new(origin.x, origin.y, floor + 0.4),
+                            trace,
+                        );
+                } else {
+                    self.expedition.identifies_potion = false;
+                }
+                return Ok(());
+            }
             if potion.impact == PotionImpact::Purity {
                 self.expedition.purity_cells =
                     purity_reach(&self.solid, self.width, self.height, origin);
+                self.expedition
+                    .corrosion
+                    .clear(&self.expedition.purity_cells);
                 for field in &mut self.expedition.fields {
                     if field.is_some_and(|field| {
                         field.impact != PotionImpact::Purity
@@ -484,8 +554,111 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Some(PotionFlight {
             appearance: source.appearance.label,
             impact,
+            corrosive: None,
         }),
     )
+}
+
+fn corrosive_policy(
+    session: &AndroidFpsSession,
+    depth: jint,
+    immune: jlong,
+) -> Option<CorrosivePolicy> {
+    let bits = u64::try_from(immune).ok()?;
+    if !(0..=30).contains(&depth) || bits >> (session.runtime.enemies().len() + 1) != 0 {
+        return None;
+    }
+    Some(CorrosivePolicy {
+        depth,
+        immune: bits,
+    })
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeReserveCorrosiveThrow(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    appearance: jint,
+    count: jint,
+    depth: jint,
+    immune: jlong,
+) -> jint {
+    let Ok(appearance) = u8::try_from(appearance) else {
+        return 0;
+    };
+    if appearance >= 12 {
+        return 0;
+    }
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    if !session.live {
+        return 0;
+    }
+    let Some(policy) = corrosive_policy(session, depth, immune) else {
+        return 0;
+    };
+    session.reserve_payload(
+        count,
+        Some(PotionFlight {
+            appearance,
+            impact: PotionImpact::Corrosive,
+            corrosive: Some(policy),
+        }),
+    )
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeConfirmCorrosiveDrink(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    token: jlong,
+    depth: jint,
+    immune: jlong,
+) -> jboolean {
+    let Ok(token) = u64::try_from(token) else {
+        return 0;
+    };
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    if !session.live
+        || !session.runtime.player_health().vitals().is_alive()
+        || !session
+            .runtime
+            .exotic_drink_receipt()
+            .is_some_and(|receipt| {
+                receipt.token == token && receipt.kind == ExoticDrinkKind::CorrosiveGas
+            })
+    {
+        return 0;
+    }
+    let Some(policy) = corrosive_policy(session, depth, immune) else {
+        return 0;
+    };
+    let Ok(grid) = Grid::new(session.width, session.height) else {
+        return 0;
+    };
+    let origin = session.runtime.player_controller().position();
+    if !session
+        .expedition
+        .corrosion
+        .seed(grid, &session.solid, origin, policy)
+        .unwrap_or(false)
+    {
+        return 0;
+    }
+    session
+        .expedition
+        .corrosion
+        .expose(grid, &mut session.runtime);
+    u8::from(session.runtime.acknowledge_scroll_receipt(token))
 }
 
 #[allow(unsafe_code)]
@@ -520,7 +693,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     get_session_mut(&mut guard, handle).map_or(0, |s| {
         i32::from(s.expedition.item.busy())
             | (i32::from(mem::take(&mut s.expedition.sound)) << 1)
-            | (i32::from(s.expedition.fields.iter().any(Option::is_some)) << 2)
+            | (i32::from(
+                s.expedition.fields.iter().any(Option::is_some) || s.expedition.corrosion.visible(),
+            ) << 2)
             | (i32::from(mem::take(&mut s.expedition.identifies_potion)) << 3)
     })
 }
@@ -737,6 +912,7 @@ mod tests {
                 Some(PotionFlight {
                     appearance: 0,
                     impact,
+                    corrosive: None,
                 }),
             );
             assert!(token > 0);

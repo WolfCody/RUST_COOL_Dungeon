@@ -785,6 +785,19 @@ public final class RustFpsBridge implements AutoCloseable {
         return nativeReserveThrow(handle, count);
     }
 
+    public int reserveCorrosiveThrow(int appearance, int count, int depth, long immunity) {
+        requireOpen();
+        return nativeReserveCorrosiveThrow(handle, appearance, count, depth, immunity);
+    }
+
+    public boolean confirmCorrosiveDrink(long token, int depth, long immunity) {
+        requireOpen();
+        return nativeConfirmCorrosiveDrink(handle, token, depth, immunity);
+    }
+
+    private static native int nativeReserveCorrosiveThrow(long handle, int appearance, int count, int depth, long immunity);
+    private static native boolean nativeConfirmCorrosiveDrink(long handle, long token, int depth, long immunity);
+
     public int reservePotionThrow(int[] potions, int[] scrolls, int appearance, int count) {
         requireOpen();
         return nativeReservePotionThrow(handle, potions, scrolls, appearance, count);

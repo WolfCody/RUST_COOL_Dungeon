@@ -14,6 +14,7 @@ pub mod combat;
 pub mod combat_adrenaline;
 pub mod consumable;
 pub mod controller;
+mod corrosive;
 pub mod dev_console;
 pub mod drink_fx;
 pub mod enemy;

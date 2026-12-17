@@ -183,6 +183,7 @@ pub struct FpsEnemyUnit {
     blindness_remaining: f32,
     amok: crate::amok::Amok,
     last_rival_damage_source: Option<u64>,
+    corrosion: crate::corrosive::CorrosiveExposure,
     // Positive is departing flight, negative is the immune target's Terror fallback.
     dread_remaining: f32,
     dread_sight: f32,
@@ -233,6 +234,7 @@ impl FpsEnemyUnit {
             blindness_remaining: 0.0,
             amok: crate::amok::Amok::default(),
             last_rival_damage_source: None,
+            corrosion: Default::default(),
             dread_remaining: 0.0,
             dread_sight: 8.0,
             dread_escaped: false,
@@ -297,6 +299,7 @@ impl FpsEnemyUnit {
             self.brain.wake_from_lullaby();
         }
         if !alive {
+            self.corrosion = Default::default();
             self.dread_remaining = 0.0;
             self.amok = crate::amok::Amok::default();
             self.siren_charm_remaining = 0.0;
@@ -600,6 +603,7 @@ impl ChargePulseClock {
 
 #[derive(Debug, PartialEq)]
 pub struct FpsRuntime {
+    player_corrosion: crate::corrosive::CorrosiveExposure,
     player: PlayerController,
     player_health: FpsTargetState,
     weapon: WeaponState,
@@ -663,6 +667,7 @@ impl FpsRuntime {
         Self {
             player: self.player,
             player_health: self.player_health.clone(),
+            player_corrosion: self.player_corrosion,
             weapon: self.weapon,
             combat_profile: self.combat_profile,
             enemy_projectiles: self
@@ -739,6 +744,7 @@ impl FpsRuntime {
         Ok(Self {
             player,
             player_health,
+            player_corrosion: Default::default(),
             weapon,
             combat_profile,
             enemy_projectiles: ProjectileSystem::with_first_id(1 << 63),
@@ -1068,6 +1074,7 @@ impl FpsRuntime {
     }
 
     fn cleanse_player(&mut self) {
+        self.player_corrosion = Default::default();
         for kind in [StatusKind::Burning, StatusKind::Poison, StatusKind::Slow] {
             self.player_health.status_effects_mut().clear(kind);
         }
@@ -1385,6 +1392,7 @@ impl FpsRuntime {
             self.prism = crate::prism::Guard::default();
             self.player_blindness_remaining = 0.0;
             self.cleansing_remaining = 0.0;
+            self.player_corrosion = Default::default();
             self.magical_sight_remaining = 0.0;
             self.anti_magic_remaining = 0.0;
             self.icy_touch_remaining = 0.0;
@@ -1765,6 +1773,7 @@ impl FpsRuntime {
                         // The campaign owns saved equipment, buffs and progression.
                         ExoticDrinkKind::Mastery
                         | ExoticDrinkKind::FeatherFall
+                        | ExoticDrinkKind::CorrosiveGas
                         | ExoticDrinkKind::Might
                         | ExoticDrinkKind::ArcaneArmor
                         | ExoticDrinkKind::DivineInspiration
@@ -2984,6 +2993,26 @@ impl FpsRuntime {
         Ok(())
     }
 
+    pub fn expose_to_corrosive_gas(
+        &mut self,
+        depth: i32,
+        player_affected: bool,
+        mut enemy_affected: impl FnMut(usize, Vec2) -> bool,
+    ) {
+        if player_affected
+            && self.player_health.vitals().is_alive()
+            && self.potion_remaining(PotionTimer::Purity) <= 0.0
+            && self.cleansing_remaining <= 0.0
+        {
+            self.player_corrosion.expose(depth);
+        }
+        for (index, enemy) in self.enemies.iter_mut().enumerate() {
+            if enemy.is_living_hostile() && enemy_affected(index, enemy.brain.position()) {
+                enemy.corrosion.expose(depth);
+            }
+        }
+    }
+
     pub fn apply_pulse(
         &mut self,
         mut affected: impl FnMut(Vec3) -> bool,
@@ -3156,6 +3185,7 @@ impl FpsRuntime {
             self.prism = crate::prism::Guard::default();
             self.player_blindness_remaining = 0.0;
             self.cleansing_remaining = 0.0;
+            self.player_corrosion = Default::default();
             self.magical_sight_remaining = 0.0;
             self.anti_magic_remaining = 0.0;
             self.icy_touch_remaining = 0.0;
@@ -3444,10 +3474,27 @@ impl FpsRuntime {
             environmental,
             damage,
         )?;
+        apply_corrosion_tick(
+            &mut self.player_corrosion,
+            &mut self.player_health,
+            input.delta_seconds,
+            player_id,
+            environmental,
+            damage,
+        )?;
         for enemy in &mut self.enemies {
             let hp_before = enemy.health.vitals().hp();
             let died =
                 advance_realtime_status(&mut enemy.health, input.delta_seconds, &[], damage)?;
+            let corroded = apply_corrosion_tick(
+                &mut enemy.corrosion,
+                &mut enemy.health,
+                input.delta_seconds,
+                player_id,
+                &[],
+                damage,
+            )?;
+            let died = died.or(corroded.then_some(player_id));
             if enemy.health.vitals().hp() < hp_before {
                 enemy.brain.wake_from_lullaby();
             }
@@ -4106,6 +4153,7 @@ impl FpsRuntime {
             self.prism = crate::prism::Guard::default();
             self.player_blindness_remaining = 0.0;
             self.cleansing_remaining = 0.0;
+            self.player_corrosion = Default::default();
             self.magical_sight_remaining = 0.0;
             self.anti_magic_remaining = 0.0;
             self.icy_touch_remaining = 0.0;
@@ -4176,6 +4224,36 @@ impl FpsRuntime {
 }
 
 /// Tick real-time effects through the canonical target damage pipeline.
+fn apply_corrosion_tick(
+    effect: &mut crate::corrosive::CorrosiveExposure,
+    target: &mut FpsTargetState,
+    delta: f32,
+    source_id: u64,
+    environmental: &[f32],
+    feedback: &mut Vec<FpsDamageFeedback>,
+) -> Result<bool, FpsRuntimeError> {
+    let Some(damage) = effect.step(delta, target.vitals().is_alive()) else {
+        return Ok(false);
+    };
+    let event = FpsDamageEvent {
+        source_id,
+        target_id: target.target_id(),
+        damage,
+        kind: FpsDamageKind::Corrosion,
+    };
+    let result = target
+        .apply_damage_event(
+            event,
+            DamageModifiers {
+                pre_resistance_multipliers: environmental,
+                ..DamageModifiers::neutral()
+            },
+        )
+        .map_err(FpsRuntimeError::Damage)?;
+    feedback.push(FpsDamageFeedback::from_resolution(event, result));
+    Ok(result.target_died)
+}
+
 fn advance_realtime_status(
     target: &mut FpsTargetState,
     delta_seconds: f32,

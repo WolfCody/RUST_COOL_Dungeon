@@ -55,6 +55,8 @@ use std::mem;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
+#[path = "corrosive_cloud.rs"]
+mod corrosive_cloud;
 #[path = "expedition.rs"]
 mod expedition;
 #[path = "surface_vehicle.rs"]
