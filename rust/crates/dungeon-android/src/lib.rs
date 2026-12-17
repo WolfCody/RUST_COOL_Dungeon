@@ -5,6 +5,7 @@
 //! deterministic compatibility tests.
 
 mod ballistica_jni;
+mod fog_jni;
 mod fps_runtime;
 mod frame_profile;
 

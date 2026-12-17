@@ -169,13 +169,53 @@ public class FogOfWar extends Image {
 	private boolean[] mapped;
 	
 	private void updateTexture( boolean[] visible, boolean[] visited, boolean[] mapped ) {
+		moveToUpdating();
+		Pixmap fog = texture.bitmap;
+		raster(fog, visible, visited, mapped, SPDSettings.brightness(), true);
+		texture.bitmap(fog);
+	}
+
+	private static volatile boolean nativeAvailable = true;
+	private int[] regions = new int[16];
+
+	private static native boolean nativePaint(int width, int[] tiles, boolean[] visible,
+			boolean[] visited, boolean[] mapped, boolean[] discoverable, int[] regions,
+			int words, boolean bright, int stride, java.nio.ByteBuffer pixels);
+
+	// Both paths operate on the same dirty queue and produce a single texture upload.
+	boolean raster(Pixmap fog, boolean[] visible, boolean[] visited, boolean[] mapped,
+			int brightness, boolean useNative) {
 		this.visible = visible;
 		this.visited = visited;
 		this.mapped = mapped;
+		fog.setBlending(Pixmap.Blending.None);
+		if (useNative && nativeAvailable && mapWidth == Dungeon.level.width()
+				&& mapHeight == Dungeon.level.height() && fog.getFormat() == Pixmap.Format.RGBA8888
+				&& fog.getWidth() >= pWidth && fog.getHeight() >= pHeight) {
+			int count = updating.size();
+			if (regions.length < count * 4) regions = new int[count * 4];
+			for (int i = 0; i < count; i++) {
+				Rect r = updating.get(i);
+				regions[4*i] = r.left;
+				regions[4*i+1] = r.top;
+				regions[4*i+2] = r.right;
+				regions[4*i+3] = r.bottom;
+			}
+			try {
+				com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary.ensureLoaded();
+				java.nio.ByteBuffer pixels = fog.getPixels();
+				if (pixels.isDirect() && !pixels.isReadOnly() && nativePaint(mapWidth,
+						Dungeon.level.map, visible, visited, mapped, Dungeon.level.discoverable,
+						regions, count * 4, brightness > 0, fog.getWidth(), pixels)) return true;
+			} catch (UnsatisfiedLinkError | NoClassDefFoundError missing) {
+				nativeAvailable = false;
+			}
+		}
+		rasterJava(fog, brightness);
+		return false;
+	}
 
-		moveToUpdating();
-
-		int brightness = SPDSettings.brightness();
+	private void rasterJava(Pixmap fog, int brightness) {
 		if (brightness <= 0){
 			VISITED = 0x99000000;
 			MAPPED = 0x99193366;
@@ -193,8 +233,6 @@ public class FogOfWar extends Image {
 			}
 		}
 
-		Pixmap fog = texture.bitmap;
-		fog.setBlending(Pixmap.Blending.None);
 
 		int cell;
 		
@@ -285,8 +323,6 @@ public class FogOfWar extends Image {
 			
 		}
 		
-		texture.bitmap(fog);
-
 	}
 	
 	private boolean wall(int cell) {

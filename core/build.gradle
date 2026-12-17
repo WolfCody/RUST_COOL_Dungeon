@@ -48,6 +48,7 @@ def campaignChecks = tasks.register('testCampaignJni') {
     HallsArenaParity: 'levels.HallsArenaParityTest',
     CavesArenaParity: 'levels.CavesArenaParityTest',
     ElectricityParity: 'actors.blobs.ElectricityParityTest',
+    FogParity: 'tiles.FogParityTest',
     TrapPlacementParity: 'levels.painters.TrapPlacementParityTest',
     LootDeckParity: 'items.LootDeckParityTest',
     MobRotationParity: 'actors.mobs.MobRotationParityTest',
