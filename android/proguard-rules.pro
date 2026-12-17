@@ -142,3 +142,7 @@
 -keep class com.shatteredpixel.shatteredpixeldungeon.levels.painters.BiomePainter {
     native <methods>;
 }
+
+-keep class com.shatteredpixel.shatteredpixeldungeon.levels.painters.MineGold {
+    native <methods>;
+}

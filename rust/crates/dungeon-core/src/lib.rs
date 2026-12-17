@@ -60,6 +60,7 @@ pub mod water_overlay;
 
 pub mod lift_lab;
 pub mod loot_deck;
+pub mod mine_gold;
 pub mod mob_rotation;
 
 pub mod grocery_lab;

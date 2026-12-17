@@ -52,6 +52,11 @@ public class MiningLevelPainter extends CavesPainter {
 
 	@Override
 	protected void generateGold(Level level, ArrayList<Room> rooms) {
+		Integer remaining = MineGold.place(level, rooms, goldToAdd);
+		if (remaining != null) {
+			goldToAdd = remaining;
+			return;
+		}
 		//we start by counting all the gold purposefully made by rooms
 		for (int i = 0; i < level.length(); i++){
 			if (level.map[i] == Terrain.WALL_DECO) {

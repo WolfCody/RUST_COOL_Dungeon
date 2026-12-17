@@ -16,6 +16,7 @@ mod grass_overlay_jni;
 mod grocery;
 mod loot_deck_jni;
 mod maze_jni;
+mod mine_gold_jni;
 mod mob_navigation_jni;
 mod mob_rotation_jni;
 mod patch_jni;
