@@ -76,7 +76,7 @@ final class AndroidJukeboxTrack implements SpatialTrack {
     private int duration;
     private float lastLeft = -1f, lastRight = -1f;
     private final JukeboxVolumeRamp volume = new JukeboxVolumeRamp();
-    private final Runnable mixTick = this::advanceVolume;
+    private final Runnable mixTick = this::apply;
     private final Runnable sample = this::samplePosition;
     private final Runnable timeout = this::fail;
 
@@ -195,51 +195,40 @@ final class AndroidJukeboxTrack implements SpatialTrack {
     private void apply() {
         if (closed || !ready || player == null) return;
         Mix mix = requested;
+        if (!playing && !mix.playing) return;
         try {
-            if (!mix.playing) {
-                if (playing) {
-                    player.pause();
-                    playing = false;
-                    AUDIO.removeCallbacks(mixTick);
-                    volume.reset();
-                    AUDIO.removeCallbacks(sample);
-                    position = new Position(player.getCurrentPosition(), duration, 0L);
-                }
-                return;
-            }
-            // Retarget from the current level rather than sending abrupt
-            // stereo steps each time the render thread turns or moves.
-            volume.target(mix.gain, mix.pan, SystemClock.uptimeMillis());
+            long now = SystemClock.uptimeMillis();
+            volume.target(mix.playing ? mix.gain : 0f, mix.pan, now);
             AUDIO.removeCallbacks(mixTick);
-            boolean ramping = writeVolume();
-            if (ramping) AUDIO.postDelayed(mixTick, 12L);
+            boolean ramping = writeVolume(now);
             if (!playing) {
+                // The device's default/stale volume must never leak into the
+                // first decoded samples when a track starts or resumes.
                 player.start();
                 playing = true;
                 samplePosition();
+            } else if (!mix.playing && !ramping) {
+                // Do not cut across a nonzero waveform on a range/power change.
+                player.pause();
+                playing = false;
+                AUDIO.removeCallbacks(sample);
+                position = new Position(player.getCurrentPosition(), duration, 0L);
+                return;
             }
+            if (ramping) AUDIO.postDelayed(mixTick, 12L);
         } catch (RuntimeException unavailable) {
             fail();
         }
     }
 
-    private boolean writeVolume() {
-        boolean ramping = volume.advance(SystemClock.uptimeMillis());
+    private boolean writeVolume(long now) {
+        boolean ramping = volume.advance(now);
         if (volume.left != lastLeft || volume.right != lastRight) {
             player.setVolume(volume.left, volume.right);
             lastLeft = volume.left;
             lastRight = volume.right;
         }
         return ramping;
-    }
-
-    private void advanceVolume() {
-        if (closed || !playing || player == null) return;
-        try {
-            if (writeVolume()) AUDIO.postDelayed(mixTick, 12L);
-        } catch (RuntimeException unavailable) {
-            fail();
-        }
     }
 
     private void samplePosition() {

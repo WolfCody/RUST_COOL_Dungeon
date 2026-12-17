@@ -128,6 +128,42 @@ impl Speaker {
     }
 }
 
+/// Device mix policy shared by both town scenes. Preserve the outdoor range,
+/// independent car budget and doorway attenuation supplied by `Speaker`.
+#[derive(Clone, Copy, Default)]
+pub struct DeviceMix {
+    pub gain: f32,
+    pub pan: f32,
+    pub audible: bool,
+}
+
+impl DeviceMix {
+    pub fn step(self, spatial: (f32, f32), volume: i32, driving: bool, elapsed: f32) -> Self {
+        let master = volume.clamp(0, 10) as f32 * 0.1;
+        let target = spatial.0 * master * master * if driving { 0.22 } else { 0.52 };
+        if !self.audible && target < 0.007 {
+            return Self::default();
+        }
+        let dt = if elapsed.is_finite() {
+            elapsed.clamp(0.0, 0.1)
+        } else {
+            0.0
+        };
+        let weight = -(-dt / 0.070).exp_m1();
+        let gain = self.gain + (target - self.gain) * weight;
+        let pan = self.pan + (spatial.1 - self.pan) * weight;
+        if target <= 0.002 && gain <= 0.002 {
+            Self::default()
+        } else {
+            Self {
+                gain,
+                pan,
+                audible: true,
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,6 +260,34 @@ mod tests {
             assert!((sp.mix(19.5, 12.001, 0.0).0 - sp.mix(19.5, 11.999, 0.0).0).abs() < 0.002);
             assert_eq!(sp.mix(sx - 16.0, sy, 0.0), (0.0, 0.0));
         }
+    }
+
+    #[test]
+    fn device_mix_preserves_headroom_and_hysteresis() {
+        let dt = 1.0 / 60.0;
+        let mut mix = DeviceMix::default().step((0.001, 0.7), 10, true, dt);
+        assert!(!mix.audible);
+        for _ in 0..70 {
+            mix = mix.step((1.0, 0.85), 10, true, dt);
+        }
+        assert!(mix.audible && (0.21..=0.22).contains(&mix.gain));
+        let old_pan = mix.pan;
+        mix = mix.step((1.0, -0.85), 10, true, dt);
+        assert!(mix.pan > 0.0 && mix.pan < old_pan);
+        for _ in 0..70 {
+            mix = mix.step((0.020, 0.0), 10, true, dt);
+        }
+        assert!(mix.audible && mix.gain < 0.007);
+        for _ in 0..25 {
+            mix = mix.step((0.0, 0.0), 10, true, dt);
+        }
+        assert!(!mix.audible && mix.gain == 0.0);
+        assert!(!mix.step((0.020, 0.0), 10, true, dt).audible);
+        for _ in 0..70 {
+            mix = mix.step((1.0, 0.0), 5, false, dt);
+        }
+        assert!((mix.gain - 0.52 * 0.25).abs() < 0.001);
+        assert_eq!(mix.step((1.0, 0.0), 5, false, f32::NAN).gain, mix.gain);
     }
 
     #[test]
