@@ -28,6 +28,19 @@ public final class JukeboxVolumeRampTest {
         near(ramp.right, 0f);
         ramp.reset();
         near(ramp.left + ramp.right, 0f);
-        System.out.println("Jukebox stereo ramp: startup, retarget, settle and invalid gain OK");
+        ramp.target(.5f, 0f, 300L);
+        ramp.advance(348L);
+        ramp.target(0f, 0f, 348L);
+        if (!ramp.advance(372L)) throw new AssertionError("would pause before silence");
+        near(ramp.left, .25f);
+        // Rapid range re-entry reverses the fade without a gain step.
+        ramp.target(.5f, 0f, 372L);
+        ramp.advance(372L);
+        near(ramp.left, .25f);
+        ramp.advance(420L);
+        ramp.target(0f, 0f, 420L);
+        if (ramp.advance(468L)) throw new AssertionError("silence must permit pause");
+        near(ramp.left + ramp.right, 0f);
+        System.out.println("Jukebox stereo ramp: smooth startup, reversal, fade to pause, invalid gain OK");
     }
 }

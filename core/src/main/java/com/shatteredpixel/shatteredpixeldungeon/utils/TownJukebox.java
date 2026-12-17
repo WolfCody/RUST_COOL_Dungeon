@@ -22,10 +22,11 @@ public final class TownJukebox {
     private static native int nativeCell(int width, int height, boolean wall);
     private static native boolean nativeReachable(int width, int height, int selected, int hero);
     private static native int nativePlaylist(int saved, int action);
-    private static native long nativeMix(int width, int height, float x, float y, float yaw);
+    private static native long nativeStepMix(int width, int height, float x, float y, float yaw,
+            int volume, boolean driving, float elapsed, long previous);
 
     private final SurfaceTownLevel level;
-    private final TownJukeboxMix mix = new TownJukeboxMix();
+    private long mixState;
     private volatile int saved;
     private boolean powered;
     private boolean powerKnown;
@@ -151,10 +152,8 @@ public final class TownJukebox {
             return;
         }
 
-        long spatial = nativeMix(level.width(), level.height(), x, y, yaw);
-        mix.update(Float.intBitsToFloat((int)(spatial >>> 32)), Float.intBitsToFloat((int)spatial),
-                volume, driving, Game.elapsed);
-        if (!mix.audible) {
+        mixState = nativeStepMix(level.width(), level.height(), x, y, yaw, volume, driving, Game.elapsed, mixState);
+        if (mixState == 0) {
             pause();
             return;
         }
@@ -177,12 +176,13 @@ public final class TownJukebox {
         }
         if (player != null) {
             nextMix -= Game.elapsed;
-            float gain = mix.gain * trackLevel;
+            float gain = Float.intBitsToFloat((int)(mixState >>> 32) & 0x7fff_ffff) * trackLevel;
+            float pan = Float.intBitsToFloat((int)mixState);
             if (!sentPlaying || (nextMix <= 0f && (Math.abs(sentGain - gain) >= 0.001f
-                    || Math.abs(sentPan - mix.pan) >= 0.018f))) {
-                player.mix(gain, mix.pan, true);
+                    || Math.abs(sentPan - pan) >= 0.018f))) {
+                player.mix(gain, pan, true);
                 sentGain = gain;
-                sentPan = mix.pan;
+                sentPan = pan;
                 sentPlaying = true;
                 nextMix = 1f / 30f;
             }
@@ -237,7 +237,7 @@ public final class TownJukebox {
     public void pause() {
         if (player != null && sentPlaying) player.mix(0f, 0f, false);
         sentPlaying = false;
-        mix.reset();
+        mixState = 0;
     }
 
     /** The two scenes share this level and the last position, not a live player. */
@@ -254,7 +254,7 @@ public final class TownJukebox {
         sentPlaying = false;
         sentGain = -1f;
         nextMix = 0f;
-        mix.reset();
+        mixState = 0;
         if (old != null) {
             if (keepPosition) {
                 position = old.positionSeconds();
