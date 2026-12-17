@@ -44,6 +44,9 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
 import com.shatteredpixel.shatteredpixeldungeon.levels.painters.CavesPainter;
 import com.shatteredpixel.shatteredpixeldungeon.levels.painters.Painter;
+import com.shatteredpixel.shatteredpixeldungeon.tiles.DungeonTileSheet;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
+import com.watabou.utils.SparseArray;
 import com.shatteredpixel.shatteredpixeldungeon.levels.traps.Trap;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
@@ -129,11 +132,61 @@ public class CavesBossLevel extends Level {
 		return null;
 	}
 
+	private static volatile boolean rustArenaAvailable = true;
+
+	static native long nativeBuildArena(long seed, long draws, boolean chasm, boolean stronger,
+			int[] terrain, boolean[] route, int[] flags, long floors);
+
 	@Override
 	protected boolean build() {
-
 		setSize(WIDTH, HEIGHT);
+		boolean[] pass = new boolean[length];
+		if (!tryRustArena(pass)) {
+			buildJavaTerrain();
+			for (int i = 0; i < length; i++) {
+				pass[i] = map[i] == Terrain.EMPTY || map[i] == Terrain.EMPTY_SP || map[i] == Terrain.EMPTY_DECO;
+			}
+		}
+		addExitAndVisuals();
+		// Preserve the existing native pathfinding call and its public distance
+		// map, including custom pylon position lists.
+		PathFinder.buildDistanceMap(16 + 25*width(), pass);
+		for (int i : pylonPositions) {
+			if (PathFinder.distance[i] == Integer.MAX_VALUE) return false;
+		}
+		return true;
+	}
 
+	private boolean tryRustArena(boolean[] pass) {
+		if (!rustArenaAvailable || getClass() != CavesBossLevel.class || WIDTH != 33 || HEIGHT != 42
+				|| !boundsMatch(gate,14,13,19,14) || !boundsMatch(mainArena,5,14,28,37)
+				|| transitions == null || !transitions.isEmpty()
+				|| DungeonTileSheet.directVisuals == null
+				|| DungeonTileSheet.directVisuals.getClass() != SparseArray.class) return false;
+		long floors = 0;
+		for (int tile = 0; tile < Long.SIZE; tile++) {
+			if (DungeonTileSheet.floorTile(tile)) floors |= 1L << tile;
+		}
+		final long floorMask = floors;
+		try {
+			RustLibrary.ensureLoaded();
+			if (!Random.runNativeBatch((seed, draws) -> nativeBuildArena(seed, draws,
+					feeling == Feeling.CHASM, Dungeon.isChallenged(Challenges.STRONGER_BOSSES),
+					map, pass, Terrain.flags, floorMask))) return false;
+		} catch (UnsatisfiedLinkError | NoClassDefFoundError missing) {
+			rustArenaAvailable = false;
+			return false;
+		}
+		transitions.add(new LevelTransition(this, 16 + 25*width(), LevelTransition.Type.REGULAR_ENTRANCE));
+		return true;
+	}
+
+	private static boolean boundsMatch(Rect rect, int left, int top, int right, int bottom) {
+		return rect != null && rect.getClass() == Rect.class && rect.left == left && rect.top == top
+				&& rect.right == right && rect.bottom == bottom;
+	}
+
+	private void buildJavaTerrain() {
 		Painter.fill(this, gate, Terrain.CUSTOM_DECO);
 
 		//set up main boss arena
@@ -173,6 +226,9 @@ public class CavesBossLevel extends Level {
 		Painter.fill(this, 16, 5, 1, 6, Terrain.EMPTY_SP);
 		Painter.fill(this, 15, 0, 3, 3, Terrain.EXIT);
 
+	}
+
+	private void addExitAndVisuals() {
 		int exitCell = 16 + 2*width();
 		LevelTransition exit = new LevelTransition(this, exitCell, LevelTransition.Type.REGULAR_EXIT);
 		exit.set(14, 0, 18, 2);
@@ -193,19 +249,6 @@ public class CavesBossLevel extends Level {
 		customVisuals = customArenaVisuals = new ArenaVisuals();
 		customVisuals.setRect(0, 12, width(), 27);
 		customTiles.add(customVisuals);
-
-		//ensures that all pylons can be reached without stepping over water or wires
-		boolean[] pass = new boolean[length];
-		for (int i = 0; i < length; i++){
-			pass[i] = map[i] == Terrain.EMPTY || map[i] == Terrain.EMPTY_SP || map[i] == Terrain.EMPTY_DECO;
-		}
-		PathFinder.buildDistanceMap(16 + 25*width(), pass);
-		for (int i : pylonPositions){
-			if (PathFinder.distance[i] == Integer.MAX_VALUE){
-				return false;
-			}
-		}
-		return true;
 
 	}
 
