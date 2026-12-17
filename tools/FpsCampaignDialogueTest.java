@@ -537,6 +537,20 @@ public final class FpsCampaignDialogueTest {
                 Arrays.copyOf(original, original.length - 1), Arrays.copyOf(current, current.length - 1));
     }
 
+    static void ordinaryCampaignEntry() throws Exception {
+        initFloor(2, 1024);
+        RustFpsScene.cancelPendingNewRun();
+        var hero = Dungeon.hero;
+        var level = Dungeon.level;
+        check(RustFpsScene.consumePendingNewRun(), "ordinary save must enter 3D without a launch flag");
+        check(Game.switchingScene() && field(Game.class, "sceneClass").get(game()) == RustFpsScene.class,
+                "ordinary campaign selected classic scene");
+        check(Dungeon.hero == hero && Dungeon.level == level, "campaign ownership changed");
+        field(Game.class, "requestedReset").setBoolean(game(), false);
+        field(RustFpsScene.class, "pendingLevelSnapshot").set(null, null);
+        System.out.println("PASS ordinary campaign enters 3D without a special launch flag");
+    }
+
     public static void main(String[] args)throws Exception {
         boot(args[0]);
         try {
@@ -549,6 +563,7 @@ public final class FpsCampaignDialogueTest {
             divination();
             foresight();
             quickReturn();
+            ordinaryCampaignEntry();
             pitLanding(false, false);
             pitLanding(true, false);
             pitLanding(false, true);

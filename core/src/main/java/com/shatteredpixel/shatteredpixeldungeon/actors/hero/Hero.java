@@ -2559,7 +2559,8 @@ public class Hero extends Char {
 			}
 
 			Item item = Random.element( items );
-			Dungeon.level.drop( item, cell ).sprite.drop( pos );
+			Heap dropped = Dungeon.level.drop( item, cell );
+            if (dropped.sprite != null && GameScene.isGameSceneActive()) dropped.sprite.drop(pos);
 			items.remove( item );
 		}
 

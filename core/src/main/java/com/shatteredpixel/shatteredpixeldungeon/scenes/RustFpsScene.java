@@ -414,8 +414,7 @@ public final class RustFpsScene extends PixelScene {
             launchNewRunOnFirstFloor = true;
             ShatteredPixelDungeon.switchScene(HeroSelectScene.class);
         } else {
-            // The save-slot screen offers a separate FPS new-run action.
-            // Do not turn an ordinary continue action into an FPS launch.
+            // Every selection in the save-slot screen opens the 3D campaign.
             launchNewRunOnFirstFloor = false;
             ShatteredPixelDungeon.switchNoFade(StartScene.class);
         }
@@ -426,8 +425,7 @@ public final class RustFpsScene extends PixelScene {
         launchFpsAfterGeneratedFloor = false;
         int slot = GamesInProgress.firstEmpty();
         if (slot <= 0) {
-            // Keep the old arena preview available when every save slot is occupied.
-            ShatteredPixelDungeon.switchNoFade(RustFpsScene.class);
+            ShatteredPixelDungeon.switchNoFade(StartScene.class);
             return;
         }
         GamesInProgress.selectedClass = null;
@@ -464,9 +462,8 @@ public final class RustFpsScene extends PixelScene {
 
     /** Called once the real dungeon floor has completed generation. */
     public static boolean consumePendingNewRun() {
-        if (!launchNewRunOnFirstFloor && !launchFpsAfterGeneratedFloor) {
-            return false;
-        }
+        // All generated or restored campaign floors now enter FPS, including
+        // ordinary save-slot continuations and resurrection.
         launchNewRunOnFirstFloor = false;
         launchFpsAfterGeneratedFloor = false;
         if (Dungeon.hero != null && Dungeon.hero.buff(Chasm.Falling.class) != null) {
@@ -857,8 +854,7 @@ public final class RustFpsScene extends PixelScene {
         try {
             pendingLevelSnapshot = FpsLevelSnapshot.captureCurrentFloor();
         } catch (IllegalStateException error) {
-            // InterlevelScene can continue the generated campaign in 2D.
-            // A manual FPS request leaves the current scene intact.
+            // Keep the original save intact on a rejected snapshot.
             com.watabou.utils.RuntimeDiagnostics.mark("FPS entry rejected: " + error.getMessage());
             ShatteredPixelDungeon.reportException(error);
             return false;
@@ -3951,24 +3947,35 @@ public final class RustFpsScene extends PixelScene {
         if (drivingSurfaceCar) stopSurfaceDrive(false);
         clearInputState();
         finishTacticalScroll();
-        returnArtifactRechargeTo2D();
-        returnPrismTo2D();
-        returnCleansingTo2D();
-        returnMagicalSightTo2D();
-        returnBarkskinTo2D();
-        returnArcaneArmorTo2D();
         syncCampaignStateBack();
-        RustGameModeBridge.leaveFpsMode();
-        if (activeLevelSnapshot != null) {
-            ShatteredPixelDungeon.switchNoFade(GameScene.class, new Game.SceneChangeCallback() {
-                @Override public void beforeCreate() {}
-                @Override public void afterCreate() {
-                    if (Game.scene() instanceof GameScene) ((GameScene)Game.scene()).showFpsReturnButton();
-                }
-            });
-        } else {
-            ShatteredPixelDungeon.switchNoFade(TitleScene.class);
+        if (activeLevelSnapshot != null && Dungeon.hero != null
+                && com.shatteredpixel.shatteredpixeldungeon.windows.WndResurrect.instance != null) {
+            // The original Ankh selection is still a compatibility tool.
+            returnArtifactRechargeTo2D();
+            returnPrismTo2D();
+            returnCleansingTo2D();
+            returnMagicalSightTo2D();
+            returnBarkskinTo2D();
+            returnArcaneArmorTo2D();
+            captureRealtimeStatus(Dungeon.hero);
+            RustGameModeBridge.leaveFpsMode();
+            ShatteredPixelDungeon.switchNoFade(GameScene.class);
+            return;
         }
+        if (activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+                && Dungeon.hero != null && Dungeon.hero.isAlive()) {
+            try {
+                Dungeon.saveAll();
+            } catch (java.io.IOException error) {
+                campaignStateSynced = false;
+                ShatteredPixelDungeon.reportException(error);
+                backpackStatus = "SAVE FAILED - TRY AGAIN";
+                setInventoryOpen(true);
+                return;
+            }
+        }
+        RustGameModeBridge.leaveFpsMode();
+        ShatteredPixelDungeon.switchNoFade(TitleScene.class);
     }
 
     @Override
@@ -5673,7 +5680,7 @@ public final class RustFpsScene extends PixelScene {
             if (pads.blade) font.getData().setScale(Math.min(scale * .8f, width / 855f));
             if (pads.readouts != null) font.getData().setScale(Math.min(scale * .80f, pads.pack.w(width) / 54f));
             if (!redMoon) drawLabel(batch, font, inventoryOpen ? "CLOSE" : "PACK", pads.pack, width, height);
-            drawLabel(batch, font, redMoon ? "EXIT" : "2D", pads.exit, width, height);
+            drawLabel(batch, font, "MENU", pads.exit, width, height);
             font.getData().setScale(scale);
             batch.end();
         }
@@ -5693,7 +5700,8 @@ public final class RustFpsScene extends PixelScene {
             drawLabel(batch, font, "YOU DIED", plate.x(width), height * 0.582f,
                     plate.w(width), Align.center);
             font.setColor(0.91f, 0.86f, 0.74f, 1.0f);
-            drawLabel(batch, font, activeLevelSnapshot == null ? "BACK TO MENU" : "RETURN TO 2D",
+            drawLabel(batch, font, com.shatteredpixel.shatteredpixeldungeon.windows.WndResurrect.instance != null
+                    ? "RESURRECT" : "BACK TO MENU",
                     FpsHudLayout.DEATH_EXIT, width, height);
             batch.end();
         }

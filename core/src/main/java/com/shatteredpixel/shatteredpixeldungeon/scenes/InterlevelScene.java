@@ -521,7 +521,17 @@ public class InterlevelScene extends PixelScene {
 			
 			if ((timeLeft -= Game.elapsed) <= 0) {
 				if (!RustFpsScene.consumePendingNewRun()) {
-					Game.switchScene(GameScene.class);
+                    if (RustFpsScene.isCampaignLandingFloor(Dungeon.level)) {
+                        Game.switchScene(GameScene.class);
+                    } else {
+                        ShatteredPixelDungeon.switchNoFade(TitleScene.class, new Game.SceneChangeCallback() {
+                            @Override public void beforeCreate() {}
+                            @Override public void afterCreate() {
+                                Game.scene().add(new com.shatteredpixel.shatteredpixeldungeon.windows.WndError(
+                                        "Unable to open the 3D floor. Your save has been retained."));
+                            }
+                        });
+                    }
 				}
 				KeyEvent.clearListeners(); //removes potential listener for continue
 				thread = null;

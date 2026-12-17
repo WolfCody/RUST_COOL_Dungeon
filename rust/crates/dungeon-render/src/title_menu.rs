@@ -112,6 +112,24 @@ pub fn welcome_layout(view: [f32; 6], changes: bool) -> Option<[f32; PACKET]> {
     Some(out)
 }
 
+/// Production menu has exactly one action. Preserve the classic packet ABI
+/// for older clients, while reserving the welcome area only when needed.
+pub fn fps_only_layout(view: [f32; 6], briefing: bool) -> Option<[f32; PACKET]> {
+    let mut out = welcome_layout(view, false)?;
+    let wide = view[0] - view[2].min(view[0] * 0.2) - view[4].min(view[0] * 0.2)
+        >= view[1] - view[3].min(view[1] * 0.2) - view[5].min(view[1] * 0.2);
+    if wide {
+        out[2] = out[4] + out[6] - out[0];
+    }
+    out[4..48].fill(0.0);
+    if !briefing {
+        // Keep the corridor unobstructed; the small reserved text strip
+        // never overlaps the entry action.
+        out[59] *= 0.1;
+    }
+    Some(out)
+}
+
 fn inside(rect: &[f32], x: f32, y: f32) -> bool {
     x >= rect[0] && x < rect[0] + rect[2] && y >= rect[1] && y < rect[1] + rect[3]
 }
@@ -129,7 +147,7 @@ pub fn hit(packet: &[f32; PACKET], x: f32, y: f32, hidden: bool) -> i32 {
 pub fn valid_packet(packet: &[f32; PACKET]) -> bool {
     (0.4..=3.5).contains(&packet[64].abs())
         && packet[..64].chunks_exact(4).enumerate().all(|(i, r)| {
-            if packet[64] < 0.0 && (2..12).contains(&i) && r == [0.0; 4] {
+            if packet[64] < 0.0 && (1..12).contains(&i) && r == [0.0; 4] {
                 return true;
             }
             r.iter().all(|v| v.is_finite() && *v >= 0.0)
@@ -484,5 +502,33 @@ mod tests {
         ));
         assert_ne!(a, b);
         assert!(!raster(&p, 256, 144, state, &mut b[..8]));
+    }
+}
+
+#[cfg(test)]
+mod fps_only_tests {
+    use super::*;
+
+    #[test]
+    fn only_entry_is_hittable_and_rasterizable() {
+        for view in [
+            [400.0, 180.0, 16.0, 5.0, 10.0, 3.0],
+            [180.0, 400.0, 8.0, 28.0, 0.0, 20.0],
+            [80.0, 80.0, 100.0, 100.0, 100.0, 100.0],
+        ] {
+            for briefing in [false, true] {
+                let p = fps_only_layout(view, briefing).expect("layout");
+                assert!(valid_packet(&p));
+                assert_eq!(p[4..48], [0.0; 44]);
+                assert_eq!(hit(&p, p[0] + p[2] / 2.0, p[1] + p[3] / 2.0, false), 0);
+                for x in 0..100 {
+                    for y in 0..100 {
+                        let id = hit(&p, x as f32 / 100.0, y as f32 / 100.0, false);
+                        assert!(id == -1 || id == 0);
+                    }
+                }
+                assert!(raster(&p, 256, 144, 0, &mut vec![0; 256 * 144 * 4]));
+            }
+        }
     }
 }

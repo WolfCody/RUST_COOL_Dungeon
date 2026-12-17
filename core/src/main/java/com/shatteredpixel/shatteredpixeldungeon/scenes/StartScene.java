@@ -35,7 +35,7 @@ import com.shatteredpixel.shatteredpixeldungeon.ui.ExitButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
-import com.shatteredpixel.shatteredpixeldungeon.ui.TitleBackground;
+import com.watabou.noosa.ColorBlock;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Window;
 import com.shatteredpixel.shatteredpixeldungeon.windows.IconTitle;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndGameInProgress;
@@ -67,8 +67,7 @@ public class StartScene extends PixelScene {
 		int h = Camera.main.height;
 		RectF insets = getCommonInsets();
 
-		TitleBackground BG = new TitleBackground(w, h);
-		add( BG );
+		add(new ColorBlock(w, h, 0xFF101719));
 
 		w -= insets.left + insets.right;
 		h -= insets.top + insets.bottom;
@@ -155,20 +154,6 @@ public class StartScene extends PixelScene {
 			btnSort.setRect(slotLeft, yPos, btnSort.reqWidth() + 4, 12);
 		}
 		if (games.size() >= 2) add(btnSort);
-
-		// Keep the FPS test mode reachable from the save-slot screen too.
-		// This screen is the first menu shown when saved runs already exist.
-		StyledButton btnFpsMode = new StyledButton(Chrome.Type.GREY_BUTTON_TR, "FPS MODE") {
-			@Override
-			protected void onClick() {
-				super.onClick();
-				RustFpsScene.startNewRunFromSlotPicker();
-			}
-		};
-		float fpsButtonWidth = Math.max(58, btnFpsMode.reqWidth() + 6);
-		btnFpsMode.setRect(Camera.main.width - insets.right - fpsButtonWidth - 4,
-				Camera.main.height - insets.bottom - 19, fpsButtonWidth, 16);
-		add(btnFpsMode);
 
 		fadeIn();
 		

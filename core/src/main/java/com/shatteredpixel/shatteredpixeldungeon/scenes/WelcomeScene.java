@@ -23,31 +23,21 @@ package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Badges;
-import com.shatteredpixel.shatteredpixeldungeon.Chrome;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.Rankings;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
-import com.shatteredpixel.shatteredpixeldungeon.effects.BannerSprites;
-import com.shatteredpixel.shatteredpixeldungeon.effects.Fireball;
 import com.shatteredpixel.shatteredpixeldungeon.journal.Document;
 import com.shatteredpixel.shatteredpixeldungeon.journal.Journal;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Languages;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
-import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
-import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
-import com.shatteredpixel.shatteredpixeldungeon.ui.TitleBackground;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndError;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndHardNotification;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndSettings;
-import com.watabou.glwrap.Blending;
 import com.watabou.input.ControllerHandler;
-import com.watabou.noosa.Camera;
-import com.watabou.noosa.ColorBlock;
 import com.watabou.noosa.Game;
-import com.watabou.noosa.Image;
 import com.watabou.noosa.audio.Music;
 import com.watabou.utils.FileUtils;
 import com.watabou.utils.RectF;
@@ -96,160 +86,23 @@ public class WelcomeScene extends PixelScene {
 
 		uiCamera.visible = false;
 
-		boolean update = previousVersion != 0 && !SPDSettings.intro();
-		RectF safe = Game.platform.getSafeInsets(PlatformSupport.INSET_ALL).scale(1f / defaultZoom);
-		WolfTitleMenu terminal = WolfTitleMenu.createWelcome(safe, welcomeMessage(previousVersion),
-				update ? Messages.get(this, "continue") : Messages.get(TitleScene.class, "enter"),
-				() -> continueFromWelcome(previousVersion),
-				RustFpsScene::startNewRunFromTitle,
-				update ? () -> openChanges(previousVersion) : null);
-		if (terminal != null) {
-			add(terminal);
-			showWelcomeNotices();
-			fadeIn();
-			return;
-		}
+        RectF safe = Game.platform.getSafeInsets(PlatformSupport.INSET_ALL).scale(1f / defaultZoom);
+        String message = welcomeMessage(previousVersion);
+        Runnable enter = () -> continueFromWelcome(previousVersion);
+        WolfTitleMenu terminal = WolfTitleMenu.createWelcome(safe, message, enter);
+        if (terminal != null) add(terminal);
+        else TitleScene.addSingleEntryFallback(this, safe, message, enter);
+        showWelcomeNotices();
+        fadeIn();
+    }
 
-		int w = Camera.main.width;
-		int h = Camera.main.height;
-		RectF insets = getCommonInsets();
-
-		TitleBackground BG = new TitleBackground(w, h);
-		add( BG );
-
-		//darkens the arches
-		add(new ColorBlock(w, h, 0x44000000));
-
-		w -= insets.left + insets.right;
-		h -= insets.top + insets.bottom;
-
-		Image title = BannerSprites.get( landscape() ? BannerSprites.Type.TITLE_LAND : BannerSprites.Type.TITLE_PORT);
-		add( title );
-
-		float topRegion = Math.max(title.height - 6, h*0.45f);
-
-		title.x = insets.left + (w - title.width()) / 2f;
-		title.y = insets.top + 2 + (topRegion - title.height()) / 2f;
-
-		align(title);
-
-		if (landscape()){
-			placeTorch(title.x + 30, title.y + 35);
-			placeTorch(title.x + title.width - 30, title.y + 35);
-		} else {
-			placeTorch(title.x + 16, title.y + 70);
-			placeTorch(title.x + title.width - 16, title.y + 70);
-		}
-
-		Image signs = new Image(BannerSprites.get( landscape() ? BannerSprites.Type.TITLE_GLOW_LAND : BannerSprites.Type.TITLE_GLOW_PORT)){
-			private float time = 0;
-			@Override
-			public void update() {
-				super.update();
-				am = Math.max(0f, (float)Math.sin( time += Game.elapsed ));
-				if (time >= 1.5f*Math.PI) time = 0;
-			}
-			@Override
-			public void draw() {
-				Blending.setLightMode();
-				super.draw();
-				Blending.setNormalMode();
-			}
-		};
-		signs.x = title.x + (title.width() - signs.width())/2f;
-		signs.y = title.y;
-		add( signs );
-		
-		StyledButton okay = new StyledButton(Chrome.Type.GREY_BUTTON_TR, Messages.get(this, "continue")){
-			@Override
-			protected void onClick() {
-				super.onClick();
-				continueFromWelcome(previousVersion);
-			}
-		};
-
-		float buttonY = insets.top + Math.min(topRegion + (PixelScene.landscape() ? 60 : 120), h - 24);
-
-		float buttonAreaWidth = landscape() ? PixelScene.MIN_WIDTH_L-6 : PixelScene.MIN_WIDTH_P-2;
-		float btnAreaLeft = insets.left + (w - buttonAreaWidth) / 2f;
-
-		StyledButton fpsMode = new StyledButton(Chrome.Type.GREY_BUTTON_TR, "FPS MODE"){
-			@Override
-			protected void onClick() {
-				super.onClick();
-				RustFpsScene.startNewRunFromTitle();
-			}
-		};
-
-		if (previousVersion != 0 && !SPDSettings.intro()){
-			StyledButton changes = new StyledButton(Chrome.Type.GREY_BUTTON_TR, Messages.get(TitleScene.class, "changes")){
-				@Override
-				protected void onClick() {
-					super.onClick();
-					openChanges(previousVersion);
-				}
-			};
-			float continueWidth = buttonAreaWidth * 0.38f;
-			float changesWidth = buttonAreaWidth * 0.28f;
-			float fpsWidth = buttonAreaWidth - continueWidth - changesWidth - 4;
-			okay.setRect(btnAreaLeft, buttonY, continueWidth, 20);
-			add(okay);
-
-			changes.setRect(okay.right()+2, buttonY, changesWidth, 20);
-			changes.icon(Icons.get(Icons.CHANGES));
-			add(changes);
-
-			fpsMode.setRect(changes.right()+2, buttonY, fpsWidth, 20);
-			add(fpsMode);
-		} else {
-			okay.text(Messages.get(TitleScene.class, "enter"));
-			float continueWidth = buttonAreaWidth * 0.58f;
-			okay.setRect(btnAreaLeft, buttonY, continueWidth, 20);
-			okay.icon(Icons.get(Icons.ENTER));
-			add(okay);
-
-			fpsMode.setRect(okay.right()+2, buttonY, buttonAreaWidth - continueWidth - 2, 20);
-			add(fpsMode);
-		}
-
-		RenderedTextBlock text = PixelScene.renderTextBlock(6);
-		String message = welcomeMessage(previousVersion);
-
-		text.text(message, Math.min(w-20, 300));
-		float titleBottom = title.y + title.height();
-		float textSpace = okay.top() - titleBottom - 4;
-		text.setPos(insets.left + (w - text.width()) / 2f, (titleBottom + 2) + (textSpace - text.height())/2);
-		add(text);
-
-		showWelcomeNotices();
-	}
-
-	private void continueFromWelcome(int previousVersion) {
-		if (previousVersion == 0 || SPDSettings.intro()){
-
-			if (previousVersion > 0){
-				updateVersion(previousVersion);
-			}
-
-			SPDSettings.version(ShatteredPixelDungeon.versionCode);
-			GamesInProgress.selectedClass = null;
-			GamesInProgress.curSlot = GamesInProgress.firstEmpty();
-			if (GamesInProgress.curSlot == -1 || Rankings.INSTANCE.totalNumber > 0){
-				SPDSettings.intro(false);
-				ShatteredPixelDungeon.switchScene(TitleScene.class);
-			} else {
-				ShatteredPixelDungeon.switchScene(HeroSelectScene.class);
-			}
-		} else {
-			updateVersion(previousVersion);
-			ShatteredPixelDungeon.switchScene(TitleScene.class);
-		}
-	}
-
-	private void openChanges(int previousVersion) {
-		updateVersion(previousVersion);
-		ShatteredPixelDungeon.switchScene(ChangesScene.class);
-	}
+    private void continueFromWelcome(int previousVersion) {
+        if (previousVersion > 0) updateVersion(previousVersion);
+        else SPDSettings.version(ShatteredPixelDungeon.versionCode);
+        if (SPDSettings.intro() && (!GamesInProgress.checkAll().isEmpty()
+                || Rankings.INSTANCE.totalNumber > 0)) SPDSettings.intro(false);
+        RustFpsScene.startNewRunFromTitle();
+    }
 
 	private String welcomeMessage(int previousVersion) {
 		String message;
@@ -291,15 +144,6 @@ public class WelcomeScene extends PixelScene {
 		if (SPDSettings.language() == Languages.ARABIC){
 			addToFront(new WndSettings.WndArabicWarn());
 		}
-	}
-
-	private void placeTorch( float x, float y ) {
-		Fireball fb = new Fireball();
-		fb.x = x - fb.width()/2f;
-		fb.y = y - fb.height();
-
-		align(fb);
-		add( fb );
 	}
 
 	private void updateVersion(int previousVersion){
