@@ -9,6 +9,7 @@ trap 'rm -rf "$work"' EXIT
 
 tests=(
     FpsTargetedScrollTest FpsPotionCatalogTest FpsHealingPotionTest
+    FpsMightElixirTest FpsHoneyedElixirTest
     FpsRechargingTest FpsMirrorImageTest FpsExoticStaminaTest FpsMasteryPotionTest
     FpsAquaticElixirTest FpsMysticalEnergyTest FpsPassageTest FpsCampaignDialogueTest FpsProximityTest
 )

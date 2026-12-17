@@ -6663,13 +6663,39 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     )
 }
 
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeReserveHoneyedElixir(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    quantity: jint,
+    no_healing: jboolean,
+    hero_level: jint,
+) -> jlong {
+    let Ok(level) = u16::try_from(hero_level) else {
+        return 0;
+    };
+    if !(1..=30).contains(&level) {
+        return 0;
+    }
+    reserve_exotic_drink(
+        handle,
+        dungeon_fps::consumable::ExoticDrinkKind::HoneyedHealing as jint,
+        1,
+        quantity,
+        false,
+        Some((no_healing != 0, level)),
+    )
+}
+
 fn reserve_exotic_drink(
     handle: jlong,
     direct_code: jint,
     visual_label: jint,
     quantity: jint,
     has_target: bool,
-    aqua_policy: Option<(bool, u16)>,
+    healing_policy: Option<(bool, u16)>,
 ) -> jlong {
     use dungeon_fps::consumable::ExoticDrinkKind;
     let Ok(code) = u8::try_from(direct_code) else {
@@ -6696,10 +6722,16 @@ fn reserve_exotic_drink(
     {
         return 0;
     }
-    let reserved = if let Some((no_healing, level)) = aqua_policy {
-        session
-            .runtime
-            .start_aquatic_elixir(count, no_healing, level)
+    let reserved = if let Some((no_healing, level)) = healing_policy {
+        match kind {
+            ExoticDrinkKind::AquaticRejuvenation => session
+                .runtime
+                .start_aquatic_elixir(count, no_healing, level),
+            ExoticDrinkKind::HoneyedHealing => session
+                .runtime
+                .start_honeyed_elixir(count, no_healing, level),
+            _ => return 0,
+        }
     } else if has_target {
         session
             .runtime

@@ -6,6 +6,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Blob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.BlobImmunity;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfExperience;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfMight;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 
 /** Apply the durable progression result, without invoking legacy potion UI. */
@@ -19,6 +20,15 @@ final class FpsPotionCampaignReceipt {
             if (blob == null || blob.volume <= 0) continue;
             for (int i = 0; i < count; i++) blob.clear(cells[i]);
         }
+    }
+
+    static boolean applyMight(Hero hero, RustFpsBridge bridge) {
+        if (hero == null || !hero.isAlive() || bridge.state()[RustFpsBridge.PLAYER_HP] < 1f) return false;
+        // Use the current Rust HP, not the possibly stale HP from the last campaign sync.
+        hero.HP = Math.min(hero.HT, (int)bridge.state()[RustFpsBridge.PLAYER_HP]);
+        ElixirOfMight.applyProgression(hero);
+        bridge.syncPotionVitals(hero.HP, hero.HT);
+        return true;
     }
 
     static void apply(int receiptIdentity, Hero hero, RustFpsBridge bridge) {

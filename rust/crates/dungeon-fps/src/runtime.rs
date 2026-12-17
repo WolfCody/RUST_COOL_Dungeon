@@ -1095,6 +1095,21 @@ impl FpsRuntime {
         )
     }
 
+    pub fn start_honeyed_elixir(
+        &mut self,
+        count: u16,
+        no_healing: bool,
+        hero_level: u16,
+    ) -> Result<u64, UseError> {
+        self.reserve_exotic_drink(
+            ExoticDrinkKind::HoneyedHealing,
+            1,
+            count,
+            false,
+            Some((no_healing, hero_level)),
+        )
+    }
+
     fn reserve_exotic_drink(
         &mut self,
         kind: ExoticDrinkKind,
@@ -1103,7 +1118,11 @@ impl FpsRuntime {
         has_campaign_target: bool,
         campaign_healing_policy: Option<(bool, u16)>,
     ) -> Result<u64, UseError> {
-        if (kind == ExoticDrinkKind::AquaticRejuvenation) != campaign_healing_policy.is_some() {
+        if matches!(
+            kind,
+            ExoticDrinkKind::AquaticRejuvenation | ExoticDrinkKind::HoneyedHealing
+        ) != campaign_healing_policy.is_some()
+        {
             return Err(UseError::InvalidBinding);
         }
         if (kind == ExoticDrinkKind::Mastery) != has_campaign_target {
@@ -1207,8 +1226,24 @@ impl FpsRuntime {
                             self.exotic_stamina_remaining =
                                 self.exotic_stamina_remaining.max(100.0);
                         }
-                        // The campaign owns the gear and the persisted landing buff.
-                        ExoticDrinkKind::Mastery | ExoticDrinkKind::FeatherFall => {}
+                        // The campaign owns saved equipment, buffs and progression.
+                        ExoticDrinkKind::Mastery
+                        | ExoticDrinkKind::FeatherFall
+                        | ExoticDrinkKind::Might => {}
+                        ExoticDrinkKind::HoneyedHealing => {
+                            let Ok((effects, campaign_effects, heal_amount)) =
+                                self.healing_potion_outcome(pending.no_healing, pending.hero_level)
+                            else {
+                                self.cancel_uncommitted_cast();
+                                return;
+                            };
+                            *self.player_health.status_effects_mut() = effects;
+                            self.player_status_effects = campaign_effects;
+                            self.player_blindness_remaining = 0.0;
+                            if heal_amount > 0 {
+                                self.heal_player(heal_amount);
+                            }
+                        }
                         ExoticDrinkKind::AquaticRejuvenation => {
                             if pending.no_healing {
                                 let mut effects = *self.player_health.status_effects();
@@ -1263,6 +1298,33 @@ impl FpsRuntime {
         }
     }
 
+    fn healing_potion_outcome(
+        &self,
+        no_healing: bool,
+        hero_level: u16,
+    ) -> Result<(StatusEffects, PlayerStatusEffects, i32), UseError> {
+        let mut effects = *self.player_health.status_effects();
+        let mut campaign_effects = self.player_status_effects;
+        let mut heal_amount = 0;
+        // FPS analogue of the original healing potion. The short combat
+        // action restores the original budget immediately, capped at max HP.
+        effects.clear(StatusKind::Poison);
+        effects.clear(StatusKind::Slow);
+        for kind in [
+            EnemyStatusEffect::Weakness,
+            EnemyStatusEffect::Vulnerable,
+            EnemyStatusEffect::Cripple,
+        ] {
+            campaign_effects.remaining_seconds[kind.snapshot_slot()] = 0.0;
+        }
+        if no_healing {
+            apply_pharmacophobia(&mut effects, self.player_id(), hero_level)?;
+        } else {
+            heal_amount = (0.8 * self.player_health.vitals().max_hp() as f32 + 14.0) as i32;
+        }
+        Ok((effects, campaign_effects, heal_amount))
+    }
+
     fn commit_drink(
         &mut self,
         mut slot: TacticalSlot,
@@ -1284,22 +1346,8 @@ impl FpsRuntime {
         let mut heal_amount = 0;
         let mut campaign_effects = self.player_status_effects;
         if healing {
-            // FPS analogue of the original healing potion. The short combat
-            // action restores the original budget immediately, capped at max HP.
-            effects.clear(StatusKind::Poison);
-            effects.clear(StatusKind::Slow);
-            for kind in [
-                EnemyStatusEffect::Weakness,
-                EnemyStatusEffect::Vulnerable,
-                EnemyStatusEffect::Cripple,
-            ] {
-                campaign_effects.remaining_seconds[kind.snapshot_slot()] = 0.0;
-            }
-            if no_healing {
-                apply_pharmacophobia(&mut effects, self.player_id(), hero_level)?;
-            } else {
-                heal_amount = (0.8 * self.player_health.vitals().max_hp() as f32 + 14.0) as i32;
-            }
+            (effects, campaign_effects, heal_amount) =
+                self.healing_potion_outcome(no_healing, hero_level)?;
         } else if let DrinkEffect::Status(kind, duration, potency) = effect {
             if !matches!(identity.code, 3..=5) || self.potion_remaining(PotionTimer::Purity) <= 0.0
             {
@@ -1991,13 +2039,12 @@ impl FpsRuntime {
         self.weapon.add_reserve_ammo(amount)
     }
 
-    /// Restore health from a field medkit without reviving a dead operator.
-    /// A durable campaign level-up owns max HP; apply its post-potion result.
+    /// Mirror authoritative campaign vitals after applying progression rewards.
     pub fn sync_campaign_player_vitals(&mut self, hp: i32, max_hp: i32) -> bool {
         if !self.player_health.vitals().is_alive() || hp <= 0 || max_hp < hp {
             return false;
         }
-        self.player_health.ensure_campaign_max_health(max_hp);
+        self.player_health.set_campaign_max_hp(max_hp);
         self.player_health.sync_campaign_health(hp, true);
         true
     }
@@ -4546,6 +4593,47 @@ mod tests {
     }
 
     #[test]
+    fn honeyed_elixir_reserves_and_applies_real_healing_policy_only_at_contact() {
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        for challenge in [false, true] {
+            let mut game = runtime(Vec2::new(5.5, 5.5));
+            game.player_health.sync_campaign_health(10, true);
+            game.apply_status_effect(1, StatusKind::Slow, 10.0, 0, 1)
+                .unwrap();
+            let canceled = game.start_honeyed_elixir(2, challenge, 1).unwrap();
+            assert!(game.cancel_identify_scroll(canceled));
+            assert_eq!(game.tactical_slot().selected().unwrap().count, 2);
+            assert_eq!(game.player_health.vitals().hp(), 10);
+
+            let token = game.start_honeyed_elixir(2, challenge, 1).unwrap();
+            for _ in 0..59 {
+                game.step(input(STEP, false, &[], None), grid).unwrap();
+                assert_eq!(game.player_health.vitals().hp(), 10);
+                assert!(game.exotic_drink_receipt().is_none());
+            }
+            game.step(input(STEP, false, &[], None), grid).unwrap();
+            assert_eq!(
+                game.exotic_drink_receipt().unwrap().kind,
+                ExoticDrinkKind::HoneyedHealing
+            );
+            assert_eq!(game.exotic_drink_receipt().unwrap().remaining_count, 1);
+            assert!(game.scroll_receipt().is_none());
+            assert_eq!(
+                game.player_health.vitals().hp(),
+                if challenge { 10 } else { 100 }
+            );
+            assert!(!game.player_realtime_status().is_active(StatusKind::Slow));
+            assert_eq!(
+                game.player_realtime_status().is_active(StatusKind::Poison),
+                challenge
+            );
+            assert!(game.acknowledge_scroll_receipt(token));
+            assert!(!game.acknowledge_scroll_receipt(token));
+        }
+    }
+
+    #[test]
     fn aquatic_elixir_heals_only_on_grounded_water_and_persists_its_budget() {
         let mut game = runtime(Vec2::new(5.5, 5.5));
         game.player_health.sync_campaign_health(10, true);
@@ -4620,6 +4708,37 @@ mod tests {
         assert_eq!(game.aquatic_healing_budget(), 0);
         assert!(game.player_realtime_status().is_active(StatusKind::Poison));
         assert!(game.acknowledge_scroll_receipt(token));
+    }
+
+    #[test]
+    fn might_publishes_only_a_typed_drink_receipt_at_contact() {
+        let mut game = runtime(Vec2::new(5.0, 5.0));
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let token = game
+            .start_exotic_drink(ExoticDrinkKind::Might, 0, 2)
+            .unwrap();
+        for _ in 0..59 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+            assert!(!game.has_committed_consumable(token));
+        }
+        game.step(input(STEP, false, &[], None), collision).unwrap();
+        assert_eq!(game.scroll_receipt(), None);
+        assert_eq!(
+            game.exotic_drink_receipt(),
+            Some(ExoticDrinkReceipt {
+                kind: ExoticDrinkKind::Might,
+                token,
+                remaining_count: 1,
+            })
+        );
+        assert!(game.acknowledge_scroll_receipt(token));
+        assert!(!game.acknowledge_scroll_receipt(token));
+
+        // Campaign progression is authoritative, even if a temporary buff expires.
+        assert!(game.sync_campaign_player_vitals(10, 25));
+        assert!(game.sync_campaign_player_vitals(10, 20));
+        assert_eq!(game.heal_player(99), 10);
     }
 
     #[test]

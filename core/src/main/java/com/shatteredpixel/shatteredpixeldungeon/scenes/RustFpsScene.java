@@ -24,6 +24,7 @@ import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.items.Gold;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfFeatherFall;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfHoneyedHealing;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.Potion;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ExoticScroll;
@@ -1506,6 +1507,8 @@ public final class RustFpsScene extends PixelScene {
         long token;
         if (exoticCode == FpsExoticPotionCatalog.AQUATIC_REJUVENATION) {
             token = bridge.reserveAquaticElixir(item.quantity(), noHealing, Dungeon.hero.lvl);
+        } else if (exoticCode == FpsExoticPotionCatalog.HONEYED_HEALING) {
+            token = bridge.reserveHoneyedElixir(item.quantity(), noHealing, Dungeon.hero.lvl);
         } else if (exoticCode > 0) {
             token = bridge.reserveExoticDrink(exoticCode, appearance, item.quantity());
         } else {
@@ -1673,6 +1676,19 @@ public final class RustFpsScene extends PixelScene {
                 if (valid && exoticCode == FpsExoticPotionCatalog.FEATHER_FALL) {
                     valid = Dungeon.hero != null && Dungeon.hero.isAlive() && ownsReservedConsumable();
                     if (valid) ElixirOfFeatherFall.applyProtection(Dungeon.hero);
+                }
+                if (valid && exoticCode == FpsExoticPotionCatalog.MIGHT) {
+                    valid = ownsReservedConsumable()
+                            && FpsPotionCampaignReceipt.applyMight(Dungeon.hero, bridge);
+                }
+                if (valid && exoticCode == FpsExoticPotionCatalog.HONEYED_HEALING
+                        && Dungeon.hero != null && Dungeon.hero.isAlive()
+                        && bridge.state()[RustFpsBridge.PLAYER_ALIVE] > 0.5f) {
+                    Hero hero = Dungeon.hero;
+                    hero.HP = Math.min(hero.HT, Math.max(1, (int)bridge.state()[RustFpsBridge.PLAYER_HP]));
+                    com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfHealing.cure(hero);
+                    ((ElixirOfHoneyedHealing)tacticalScrollSource).nourish(hero);
+                    bridge.syncPotionVitals(hero.HP, hero.HT);
                 }
                 if (valid) {
                     revealTacticalItem(tacticalScrollSource);
@@ -1926,6 +1942,13 @@ public final class RustFpsScene extends PixelScene {
         }
 
         Hero hero = Dungeon.hero;
+        int preRewardMaxHp = hero.HT;
+        int stepHp = Math.max(0, Math.min(preRewardMaxHp,
+                Math.round(state[RustFpsBridge.PLAYER_HP])));
+        boolean rustPlayerAlive = state[RustFpsBridge.PLAYER_ALIVE] >= 0.5f && stepHp > 0;
+        // Mob.die can level up the saved hero. Start such progression with the
+        // current native HP instead of applying its reward to last frame's HP.
+        if (rustPlayerAlive) hero.HP = stepHp;
         boolean campaignContentChanged = false;
         Tengu phaseBoss = null;
         DM300 pendingPylonCharge = null;
@@ -2027,10 +2050,6 @@ public final class RustFpsScene extends PixelScene {
             }
         }
 
-        int restoredHp = Math.max(0, Math.min(hero.HT,
-                Math.round(state[RustFpsBridge.PLAYER_HP])));
-        boolean rustPlayerAlive = state[RustFpsBridge.PLAYER_ALIVE] >= 0.5f
-                && restoredHp > 0;
         if (!rustPlayerAlive) {
             boolean wasAlive = hero.isAlive();
             hero.HP = 0;
@@ -2052,7 +2071,9 @@ public final class RustFpsScene extends PixelScene {
                 hero.sprite.place(heroCell);
             }
         }
-        hero.HP = restoredHp;
+        if (hero.HT != preRewardMaxHp && hero.isAlive() && bridge != null) {
+            bridge.syncPotionVitals(hero.HP, hero.HT);
+        }
         applyFpsStatusEffects(hero, state);
         // Defer activation until every old native slot has been reconciled;
         // otherwise a newly activated pylon could be mistaken for a dead one.

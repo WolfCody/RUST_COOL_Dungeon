@@ -49,15 +49,17 @@ public class ElixirOfMight extends Elixir {
 	public void apply( Hero hero ) {
 		identify();
 		
-		hero.STR++;
+		applyProgression(hero);
 		hero.sprite.showStatusWithIcon(CharSprite.POSITIVE, "1", FloatingText.STRENGTH);
 		
-		Buff.affect(hero, HTBoost.class).reset();
-		HTBoost boost = Buff.affect(hero, HTBoost.class);
-		boost.reset();
-		
-		hero.updateHT( true );
 		GLog.p( Messages.get(this, "msg", hero.STR()) );
+	}
+
+	/** Mutate the saved hero, without invoking a turn-based sprite or scene. */
+	public static void applyProgression(Hero hero) {
+		hero.STR++;
+		Buff.affect(hero, HTBoost.class).reset();
+		hero.updateHT(true);
 
 		Badges.validateStrengthAttained();
 		Badges.validateDuelistUnlock();
