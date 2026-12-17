@@ -144,12 +144,22 @@ These checks do not replace Android playtesting.
 - **Throw:** No exotic throw effects are enabled. Unsupported items stay
   in the inventory and cannot resolve as the ordinary ingredient.
 
+- **Read:** Dread uses a typed rune receipt. Visible hostile targets flee
+  at twice their movement rate for up to 20 seconds; damage subtracts five
+  seconds of panic. A target outside sight at least six cells away escapes,
+  granting the original half XP via campaign destruction, with no death loot
+  or FPS salvage. Dread-immune targets fall back to non-lethal Terror if
+  eligible. Boss/quest protections are preserved. Active flight is mirrored
+  to the original saved mob buff and can continue in 2D. Steering and sight
+  use the current 3D simulation; this does not reproduce 2D tile pathfinding
+  or apply to neutral NPCs excluded from the native hostile roster.
+
 ## Separate catalog still to port
 
 | Family | Items |
 | --- | --- |
 | 5 exotic potions | Corrosive Gas, Dragon's Breath, Shrouding Fog, Snap Freeze, Storm Clouds |
-| 3 exotic scrolls | Challenge, Dread, Siren's Song |
+| 2 exotic scrolls | Challenge, Siren's Song |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
 | 3 elixirs | Dragon's Blood, Icy Touch, Toxic Essence |
 

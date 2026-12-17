@@ -361,6 +361,7 @@ const BARKSKIN_OUTPUT_FLOATS: usize = MAGICAL_SIGHT_OUTPUT_FLOATS + 1;
 const ARCANE_ARMOR_OUTPUT_FLOATS: usize = BARKSKIN_OUTPUT_FLOATS + 2;
 const BARRIER_OUTPUT_FLOATS: usize = ARCANE_ARMOR_OUTPUT_FLOATS + 2;
 const ANTI_MAGIC_OUTPUT_FLOATS: usize = BARRIER_OUTPUT_FLOATS + 1;
+const DREAD_OUTPUT_FLOATS: usize = ANTI_MAGIC_OUTPUT_FLOATS + MAX_RENDERED_ENEMIES;
 
 fn nearby_secret_door(tiles: &[i32], width: usize, height: usize, pos: Vec2) -> Option<usize> {
     const SECRET_DOOR: i32 = 16; // Legacy campaign Terrain.SECRET_DOOR.
@@ -426,11 +427,12 @@ fn valid_output_len(len: usize) -> bool {
         || len == ARCANE_ARMOR_OUTPUT_FLOATS
         || len == BARRIER_OUTPUT_FLOATS
         || len == ANTI_MAGIC_OUTPUT_FLOATS
+        || len == DREAD_OUTPUT_FLOATS
 }
 
-fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; ANTI_MAGIC_OUTPUT_FLOATS - OUTPUT_FLOATS] {
+fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; DREAD_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    let mut tail = [0.0; ANTI_MAGIC_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    let mut tail = [0.0; DREAD_OUTPUT_FLOATS - OUTPUT_FLOATS];
     tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
         session
             .runtime
@@ -543,11 +545,21 @@ fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; ANTI_MAGIC_OUTPUT_FLOAT
     tail[ARCANE_ARMOR_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.barrier() as f32;
     tail[ARCANE_ARMOR_OUTPUT_FLOATS + 1 - OUTPUT_FLOATS] = session.runtime.barrier_loss();
     tail[BARRIER_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.anti_magic_remaining();
+    write_dread_readout(
+        session,
+        &mut tail[ANTI_MAGIC_OUTPUT_FLOATS - OUTPUT_FLOATS..],
+    );
     tail
 }
 
 // Append the marks after the live debris, preserving every existing JNI offset.
 // Java reuses its array, so both counts are always sent, even on empty frames.
+fn write_dread_readout(session: &AndroidFpsSession, output: &mut [f32]) {
+    for (word, enemy) in output.iter_mut().zip(session.runtime.enemies()) {
+        *word = enemy.dread_readout();
+    }
+}
+
 fn pellet_fx_header(snapshot: &[jfloat; OUTPUT_FLOATS]) -> usize {
     let count = (snapshot[DEBRIS_COUNT] as usize).min(DEBRIS_CAPACITY);
     DEBRIS_START + count * DEBRIS_STRIDE
@@ -6898,6 +6910,93 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             && session
                 .runtime
                 .claim_divine_inspiration(token, tier, boosted),
+    )
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeConfirmDread(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    token: jlong,
+    sight: jfloat,
+    policies: JFloatArray<'_>,
+    output: JFloatArray<'_>,
+) -> jboolean {
+    let Ok(token) = u64::try_from(token) else {
+        return 0;
+    };
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    let len = session.runtime.enemies().len();
+    if !session.live
+        || env.get_array_length(&policies).ok() != Some(len as jint)
+        || env.get_array_length(&output).ok() != Some(DREAD_OUTPUT_FLOATS as jint)
+    {
+        return 0;
+    }
+    let mut rules = [0.; MAX_RENDERED_ENEMIES];
+    if env
+        .get_float_array_region(&policies, 0, &mut rules[..len])
+        .is_err()
+    {
+        return 0;
+    }
+    let mut scratch = std::array::from_fn(|_| FpsEnemySense::default());
+    let Ok(senses) = session.enemy_senses(&mut scratch) else {
+        return 0;
+    };
+    if !session
+        .runtime
+        .confirm_dread(token, sight, &rules[..len], senses)
+    {
+        return 0;
+    }
+    let mut words = [0.; MAX_RENDERED_ENEMIES];
+    write_dread_readout(session, &mut words);
+    u8::from(
+        env.set_float_array_region(&output, ANTI_MAGIC_OUTPUT_FLOATS as jint, &words)
+            .is_ok(),
+    )
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeRestoreDread(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    sight: jfloat,
+    remaining: JFloatArray<'_>,
+    output: JFloatArray<'_>,
+) -> jboolean {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    let len = session.runtime.enemies().len();
+    if !session.live
+        || env.get_array_length(&remaining).ok() != Some(len as jint)
+        || env.get_array_length(&output).ok() != Some(DREAD_OUTPUT_FLOATS as jint)
+    {
+        return 0;
+    }
+    let mut words = [0.; MAX_RENDERED_ENEMIES];
+    if env
+        .get_float_array_region(&remaining, 0, &mut words[..len])
+        .is_err()
+        || !session.runtime.restore_dread(sight, &words[..len])
+    {
+        return 0;
+    }
+    words.fill(0.);
+    write_dread_readout(session, &mut words);
+    u8::from(
+        env.set_float_array_region(&output, ANTI_MAGIC_OUTPUT_FLOATS as jint, &words)
+            .is_ok(),
     )
 }
 

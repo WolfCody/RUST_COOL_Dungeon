@@ -127,6 +127,9 @@ import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfEnc
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndTitledMessage;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Dread;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Terror;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfDread;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.ArcaneArmor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Barrier;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.AK102;
@@ -1043,6 +1046,7 @@ public final class RustFpsScene extends PixelScene {
                 // Hide reserved actors and inactive pylons until the original encounter spawns/activates them.
                 syncCampaignChangesToRust(lastCampaignWorldX, lastCampaignWorldY);
             }
+            if (!resumedAlchemy) importCampaignDread();
         }
 
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: constructing GPU frame layer");
@@ -1203,7 +1207,12 @@ public final class RustFpsScene extends PixelScene {
     private static final int EXOTIC_ANTI_MAGIC = 7;
     private static final int EXOTIC_METAMORPHOSIS = 10;
 
+    private static final int EXOTIC_DREAD = 8;
+    private static final float DREAD_ESCAPED = -1024f;
+    private final boolean[] mirroredDread = new boolean[RustFpsBridge.MAX_ENEMIES];
+
     private static int directExoticScrollCode(Item item) {
+        if (item instanceof ScrollOfDread) return EXOTIC_DREAD;
         if (item instanceof ScrollOfPrismaticImage) {
             return EXOTIC_PRISM;
         }
@@ -2293,6 +2302,79 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
+    private static int dreadPolicy(Mob mob) {
+        if (mob == null || !mob.isAlive() || mob.alignment != Char.Alignment.ENEMY
+                || Dungeon.level == null || !Dungeon.level.mobs.contains(mob)) return 0;
+        if (!mob.isImmune(Dread.class) && !mob.properties().contains(Char.Property.BOSS)
+                && !mob.properties().contains(Char.Property.MINIBOSS)) return 1;
+        return mob.isImmune(Terror.class) ? 0 : 2;
+    }
+
+    private boolean confirmCampaignDread(long token) {
+        if (!live || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()
+                || Dungeon.hero == null || !Dungeon.hero.isAlive()) return false;
+        Mob[] roster = activeLevelSnapshot.enemyRefs;
+        float[] policy = new float[roster.length];
+        for (int i = 0; i < roster.length; i++) {
+            int rule = dreadPolicy(roster[i]);
+            if (rule == 1) policy[i] = 1f;
+            if (rule == 2) policy[i] = -Terror.DURATION * Math.min(1f, roster[i].resist(Terror.class));
+        }
+        if (!bridge.confirmDread(token, Math.max(1, Math.min(32, Dungeon.hero.viewDistance)), policy)) return false;
+        for (int i = 0; i < roster.length; i++) {
+            float remaining = bridge.state()[RustFpsBridge.DREAD_START + i];
+            if (policy[i] != 0 && remaining != 0f) {
+                mirrorCampaignDread(roster[i], remaining);
+                mirroredDread[i] = true;
+            }
+        }
+        return true;
+    }
+
+    private void importCampaignDread() {
+        if (!live || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()
+                || Dungeon.hero == null) return;
+        Mob[] roster = activeLevelSnapshot.enemyRefs;
+        float[] remaining = null;
+        for (int i = 0; i < roster.length; i++) {
+            Mob mob = roster[i];
+            int policy = dreadPolicy(mob);
+            if (policy == 0) continue;
+            Dread dread = mob.buff(Dread.class);
+            Terror terror = mob.buff(Terror.class);
+            float value = policy == 1 && dread != null && dread.object == Dungeon.hero.id()
+                    ? Math.min(20, dread.turnsForFps())
+                    : terror != null && terror.object == Dungeon.hero.id()
+                        ? -Math.max(0f, Math.min(120f, terror.cooldown())) : 0f;
+            if (value == 0f) continue;
+            if (remaining == null) remaining = new float[roster.length];
+            remaining[i] = value;
+        }
+        if (remaining != null) {
+            if (bridge.restoreDread(Math.max(1, Math.min(32, Dungeon.hero.viewDistance)), remaining)) {
+                for (int i = 0; i < remaining.length; i++) mirroredDread[i] = remaining[i] != 0f;
+            }
+        }
+    }
+
+    private static void mirrorCampaignDread(Mob mob, float remaining) {
+        int caster = Dungeon.hero.id();
+        if (remaining > 0f) {
+            Dread dread = mob.buff(Dread.class);
+            if (dread == null) dread = Buff.affect(mob, Dread.class);
+            dread.syncTurnsFromFps((int) Math.ceil(remaining), caster);
+        } else if (remaining < 0f && remaining != DREAD_ESCAPED) {
+            Terror terror = mob.buff(Terror.class);
+            if (terror == null) terror = Buff.affect(mob, Terror.class);
+            terror.syncDurationFromFps(-remaining, caster);
+        } else if (remaining == 0f) {
+            Dread dread = mob.buff(Dread.class);
+            if (dread != null && dread.object == caster) dread.detach();
+            Terror terror = mob.buff(Terror.class);
+            if (terror != null && terror.object == caster) terror.detach();
+        }
+    }
+
     private void finishTacticalScroll() {
         if (tacticalScrollToken == 0 || bridge == null) return;
         int status = bridge.tacticalScroll(tacticalScrollToken, 0);
@@ -2411,6 +2493,9 @@ public final class RustFpsScene extends PixelScene {
                     valid = valid && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
                             && Dungeon.hero.isAlive() && bridge.state()[RustFpsBridge.PLAYER_ALIVE] > 0.5f;
                 }
+                if (valid && exoticScrollCode == EXOTIC_DREAD) {
+                    valid = confirmCampaignDread(tacticalScrollToken);
+                }
                 if (valid && exoticScrollCode == EXOTIC_PRISM) {
                     valid = prismCampaignCompatible()
                             && Dungeon.hero != null && Dungeon.hero.isAlive()
@@ -2447,6 +2532,9 @@ public final class RustFpsScene extends PixelScene {
                         revealTacticalItem(source);
                         mirrorAntiMagicToCampaign();
                         showFpsHudFeedback("ANTI-MAGIC / ACTIVE");
+                    } else if (exoticScrollCode == EXOTIC_DREAD) {
+                        revealTacticalItem(source);
+                        showFpsHudFeedback("DREAD / HOSTILES FLEEING");
                     } else if (source instanceof ScrollOfPsionicBlast) {
                         revealTacticalItem(source);
                         com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.BLAST);
@@ -2703,6 +2791,27 @@ public final class RustFpsScene extends PixelScene {
 
                 int base = RustFpsBridge.ENEMY_DATA_START
                         + index * RustFpsBridge.ENEMY_DATA_STRIDE;
+                float dread = state[RustFpsBridge.DREAD_START + index];
+                if (dread == DREAD_ESCAPED) {
+                    mirroredDread[index] = false;
+                    if (dreadPolicy(mob) == 1) {
+                        int destination = nearestCampaignWalkableCell(state[base], state[base + 1]);
+                        if (destination >= 0) mob.pos = destination;
+                        // Same path as Dread.act: half EXP, original destroy hooks, no die loot or FPS salvage.
+                        mob.EXP /= 2;
+                        mob.destroy();
+                        Dungeon.level.mobs.remove(mob);
+                    } else {
+                        mirrorCampaignDread(mob, 0f);
+                    }
+                    // If policy changed during the flight, reconcile back to the still-live campaign actor.
+                    campaignContentChanged = true;
+                    continue;
+                }
+                if (dread != 0f || mirroredDread[index]) {
+                    mirrorCampaignDread(mob, dread);
+                    mirroredDread[index] = dread != 0f;
+                }
                 int restoredMobHp = Math.max(0, Math.min(mob.HT,
                         Math.round(state[base + 2])));
                 int rivalSourceSlot = (int) state[RustFpsBridge.RAGE_DAMAGE_SOURCE_START + index] - 1;
