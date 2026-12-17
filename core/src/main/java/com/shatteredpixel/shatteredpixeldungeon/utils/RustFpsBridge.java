@@ -609,6 +609,12 @@ public final class RustFpsBridge implements AutoCloseable {
         return nativeRealtimeStatus(handle, words, false) ? words : null;
     }
 
+    public boolean claimDivineInspiration(long token, int tier, int boosted) {
+        return handle != 0 && nativeClaimDivineInspiration(handle, token, tier, boosted);
+    }
+
+    private static native boolean nativeClaimDivineInspiration(long handle, long token, int tier, int boosted);
+
     public boolean confirmArcaneArmor(long token, int level) {
         if (handle == 0 || !nativeConfirmArcaneArmor(handle, token, level)) return false;
         long[] words = realtimeStatus();

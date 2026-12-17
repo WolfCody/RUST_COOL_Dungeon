@@ -156,6 +156,22 @@ public class PotionOfDivineInspiration extends ExoticPotion {
 
 	}
 
+	/** Apply the original permanent tracker and potion talents after the FPS cast is confirmed. */
+	public void applyConfirmedFpsTier(Hero hero, int tier) {
+		Buff.affect(hero, DivineInspirationTracker.class).setBoosted(tier);
+		for (int i = 1; i <= hero.talents.size(); i++) {
+			if (hero.talentPointsAvailable(i) > 0) {
+				StatusPane.talentBlink = 10f;
+				WndHero.lastIdx = 1;
+				break;
+			}
+		}
+		if (!anonymous) {
+			Catalog.countUse(PotionOfDivineInspiration.class);
+			if (Random.Float() < talentChance) Talent.onPotionUsed(hero, hero.pos, talentFactor);
+		}
+	}
+
 	public static class DivineInspirationTracker extends Buff {
 
 		{

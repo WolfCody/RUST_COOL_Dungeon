@@ -60,6 +60,11 @@ These checks do not replace Android playtesting.
   refreshes without stacking, survives 3D save/restore, and is independent of
   ordinary Haste. Stamina has a direct typed receipt; its color is cosmetic.
 - **Use on gear:** Mastery permanently lowers the strength requirement of an eligible weapon or armor by 2. The bottle is retained if canceled or if the target leaves inventory; already-mastered gear and Spirit Bow are excluded.
+- **Drink:** Divine Inspiration offers a paused 3D tier picker and adds two
+  permanent talent points to a chosen tier (available when that tier unlocks).
+  Already boosted tiers are disabled. Canceling even an unidentified potion
+  keeps the bottle and its label; only the confirmed drink identifies and
+  debits it. The original saved talent tracker works in either mode.
 - **Read:** Divination reveals up to four unknown potion, scroll, and ring
   types using the original campaign knowledge selection. Its typed 450 ms
   receipt is independent of ordinary Identify; the original exotic/base
@@ -121,7 +126,7 @@ These checks do not replace Android playtesting.
 
 | Family | Items |
 | --- | --- |
-| 7 exotic potions | Corrosive Gas, Divine Inspiration, Dragon's Breath, Shielding, Shrouding Fog, Snap Freeze, Storm Clouds |
+| 6 exotic potions | Corrosive Gas, Dragon's Breath, Shielding, Shrouding Fog, Snap Freeze, Storm Clouds |
 | 6 exotic scrolls | Anti-Magic, Challenge, Dread, Enchantment, Metamorphosis, Siren's Song |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
 | 3 elixirs | Dragon's Blood, Icy Touch, Toxic Essence |
