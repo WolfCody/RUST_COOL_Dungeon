@@ -70,6 +70,11 @@ These checks do not replace Android playtesting.
   reading animation. Canceling either picker or losing the target retains
   the scroll. The original campaign item stores the enchantment; this does
   not port any remaining 2D-only combat procs to 3D.
+- **Read:** Anti-Magic grants 20 seconds of magic immunity after the normal
+  3D scroll animation. Native magic bolts and the corresponding negative
+  effects are blocked; physical damage and ordinary healing are unchanged.
+  Reading another scroll is blocked during immunity. Remaining time survives
+  saves and campaign mode changes.
 - **Read:** Divination reveals up to four unknown potion, scroll, and ring
   types using the original campaign knowledge selection. Its typed 450 ms
   receipt is independent of ordinary Identify; the original exotic/base
@@ -137,7 +142,7 @@ These checks do not replace Android playtesting.
 | Family | Items |
 | --- | --- |
 | 5 exotic potions | Corrosive Gas, Dragon's Breath, Shrouding Fog, Snap Freeze, Storm Clouds |
-| 5 exotic scrolls | Anti-Magic, Challenge, Dread, Metamorphosis, Siren's Song |
+| 4 exotic scrolls | Challenge, Dread, Metamorphosis, Siren's Song |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
 | 3 elixirs | Dragon's Blood, Icy Touch, Toxic Essence |
 

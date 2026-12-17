@@ -233,6 +233,7 @@ public class GameScene extends PixelScene {
 			return;
 		}
 
+		RustFpsScene.adoptAntiMagicIn2D(Dungeon.hero);
 		fpsLandingCovered = RustFpsScene.isCampaignLandingFloor(Dungeon.level);
 		Dungeon.level.playLevelMusic();
 		if (Dungeon.level instanceof SurfaceTownLevel) {

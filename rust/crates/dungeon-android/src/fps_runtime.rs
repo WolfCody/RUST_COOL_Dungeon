@@ -360,6 +360,7 @@ const MAGICAL_SIGHT_OUTPUT_FLOATS: usize = CLEANSING_OUTPUT_FLOATS + 1;
 const BARKSKIN_OUTPUT_FLOATS: usize = MAGICAL_SIGHT_OUTPUT_FLOATS + 1;
 const ARCANE_ARMOR_OUTPUT_FLOATS: usize = BARKSKIN_OUTPUT_FLOATS + 2;
 const BARRIER_OUTPUT_FLOATS: usize = ARCANE_ARMOR_OUTPUT_FLOATS + 2;
+const ANTI_MAGIC_OUTPUT_FLOATS: usize = BARRIER_OUTPUT_FLOATS + 1;
 
 fn nearby_secret_door(tiles: &[i32], width: usize, height: usize, pos: Vec2) -> Option<usize> {
     const SECRET_DOOR: i32 = 16; // Legacy campaign Terrain.SECRET_DOOR.
@@ -424,11 +425,12 @@ fn valid_output_len(len: usize) -> bool {
         || len == BARKSKIN_OUTPUT_FLOATS
         || len == ARCANE_ARMOR_OUTPUT_FLOATS
         || len == BARRIER_OUTPUT_FLOATS
+        || len == ANTI_MAGIC_OUTPUT_FLOATS
 }
 
-fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; BARRIER_OUTPUT_FLOATS - OUTPUT_FLOATS] {
+fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; ANTI_MAGIC_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    let mut tail = [0.0; BARRIER_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    let mut tail = [0.0; ANTI_MAGIC_OUTPUT_FLOATS - OUTPUT_FLOATS];
     tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
         session
             .runtime
@@ -540,6 +542,7 @@ fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; BARRIER_OUTPUT_FLOATS -
     tail[BARKSKIN_OUTPUT_FLOATS + 1 - OUTPUT_FLOATS] = remaining;
     tail[ARCANE_ARMOR_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.barrier() as f32;
     tail[ARCANE_ARMOR_OUTPUT_FLOATS + 1 - OUTPUT_FLOATS] = session.runtime.barrier_loss();
+    tail[BARRIER_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.anti_magic_remaining();
     tail
 }
 

@@ -12,6 +12,7 @@ pub enum ExoticScrollKind {
     PrismaticImage = 5,
     PsionicBlast = 6,
     Enchantment = 9,
+    AntiMagic = 7,
 }
 
 impl TryFrom<u8> for ExoticScrollKind {
@@ -26,6 +27,7 @@ impl TryFrom<u8> for ExoticScrollKind {
             5 => Ok(Self::PrismaticImage),
             6 => Ok(Self::PsionicBlast),
             9 => Ok(Self::Enchantment),
+            7 => Ok(Self::AntiMagic),
             _ => Err(UseError::Unsupported),
         }
     }
@@ -122,7 +124,7 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
-        if self.player_blindness_remaining > 0.0 {
+        if self.player_blindness_remaining > 0.0 || self.anti_magic_remaining > 0.0 {
             return Err(UseError::Unsupported);
         }
         if self.hands_busy()
@@ -172,6 +174,9 @@ impl FpsRuntime {
                 .clear(StatusKind::Invisibility);
             if pending.kind == ExoticScrollKind::MysticalEnergy {
                 self.artifact_recharge.refresh();
+            }
+            if pending.kind == ExoticScrollKind::AntiMagic {
+                self.start_anti_magic();
             }
             self.exotic_scroll_receipt = Some(ExoticScrollReceipt {
                 token: pending.reservation.token,
