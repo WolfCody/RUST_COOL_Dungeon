@@ -209,7 +209,12 @@ pub fn claw_layout(
         [0.516, 0.143, 0.178, 0.055], // nearest
         [0.260, 0.760, 0.480, 0.044], // debuffs
         [0.260, 0.810, 0.480, 0.044], // temporary effects
-        [stick_x - stick_w * 0.5, stick_y - stick_h * 0.5, stick_w, stick_h],
+        [
+            stick_x - stick_w * 0.5,
+            stick_y - stick_h * 0.5,
+            stick_w,
+            stick_h,
+        ],
         [cx - wheel_rx, cy - wheel_ry, 2.0 * wheel_rx, 2.0 * wheel_ry],
     ];
     for (dst, bounds) in out[CLAW_INPUT_FLOATS..].chunks_exact_mut(4).zip(readouts) {
