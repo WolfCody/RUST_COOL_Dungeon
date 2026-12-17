@@ -138,12 +138,14 @@ public class Chasm implements Hero.Doom {
 		ElixirOfFeatherFall.FeatherBuff b = hero.buff(ElixirOfFeatherFall.FeatherBuff.class);
 		
 		if (b != null){
-			hero.sprite.emitter().burst( Speck.factory( Speck.JET ), 20);
+            if (GameScene.isGameSceneActive() && hero.sprite != null) {
+                hero.sprite.emitter().burst(Speck.factory(Speck.JET), 20);
+            }
 			b.processFall();
 			return;
 		}
 		
-		PixelScene.shake( 4, 1f );
+        if (GameScene.isGameSceneActive()) PixelScene.shake(4, 1f);
 
 		Dungeon.level.occupyCell(hero );
 		Buff.prolong( hero, Cripple.class, Cripple.DURATION );

@@ -466,12 +466,13 @@ public final class RustFpsScene extends PixelScene {
         // ordinary save-slot continuations and resurrection.
         launchNewRunOnFirstFloor = false;
         launchFpsAfterGeneratedFloor = false;
-        if (Dungeon.hero != null && Dungeon.hero.buff(Chasm.Falling.class) != null) {
-            // The original landing needs a live campaign sprite and UI for
-            // landing damage, Feather Fall and the original Ankh/death flow.
-            // Resume FPS immediately after that one original buff resolves.
+        if (Dungeon.hero != null && (!Dungeon.hero.isAlive()
+                || Dungeon.hero.buff(Chasm.Falling.class) != null)) {
             fpsLandingLevel = Dungeon.level;
             return false;
+        }
+        if (Dungeon.hero != null && Dungeon.level != null) {
+            CampaignFloorArrival.prepareForFps();
         }
         return enterFromCurrentLevel();
     }
@@ -487,7 +488,11 @@ public final class RustFpsScene extends PixelScene {
         Game.runOnRenderThread(() -> {
             if (fpsLandingLevel == landing) {
                 fpsLandingLevel = null;
-                GameScene.finishFpsLanding(landing, hero);
+                if (Game.scene() instanceof FpsRecoveryScene) {
+                    ((FpsRecoveryScene) Game.scene()).finishLanding(landing, hero);
+                } else {
+                    GameScene.finishFpsLanding(landing, hero);
+                }
             }
         });
     }
@@ -3950,7 +3955,7 @@ public final class RustFpsScene extends PixelScene {
         syncCampaignStateBack();
         if (activeLevelSnapshot != null && Dungeon.hero != null
                 && com.shatteredpixel.shatteredpixeldungeon.windows.WndResurrect.instance != null) {
-            // The original Ankh selection is still a compatibility tool.
+            // Preserve the original Ankh selection without starting a classic world.
             returnArtifactRechargeTo2D();
             returnPrismTo2D();
             returnCleansingTo2D();
@@ -3959,13 +3964,15 @@ public final class RustFpsScene extends PixelScene {
             returnArcaneArmorTo2D();
             captureRealtimeStatus(Dungeon.hero);
             RustGameModeBridge.leaveFpsMode();
-            ShatteredPixelDungeon.switchNoFade(GameScene.class);
+            ShatteredPixelDungeon.switchNoFade(FpsRecoveryScene.class);
             return;
         }
         if (activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
                 && Dungeon.hero != null && Dungeon.hero.isAlive()) {
             try {
                 Dungeon.saveAll();
+                com.shatteredpixel.shatteredpixeldungeon.Badges.saveGlobal();
+                com.shatteredpixel.shatteredpixeldungeon.journal.Journal.saveGlobal();
             } catch (java.io.IOException error) {
                 campaignStateSynced = false;
                 ShatteredPixelDungeon.reportException(error);

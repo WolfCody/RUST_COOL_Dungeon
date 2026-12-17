@@ -2492,6 +2492,9 @@ public class Hero extends Char {
 				Game.runOnRenderThread(new Callback() {
 					@Override
 					public void call() {
+                        // FPS waits on its death screen until the player opens
+                        // the recovery tool. Do not allocate an unattached window.
+                        if (Game.scene() instanceof RustFpsScene && !RustFpsScene.isCampaignDialogueOpen()) return;
 						GameScene.show( new WndResurrect(finalAnkh) );
 					}
 				});

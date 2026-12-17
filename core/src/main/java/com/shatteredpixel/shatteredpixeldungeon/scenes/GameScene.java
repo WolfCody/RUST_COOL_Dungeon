@@ -604,29 +604,11 @@ public class GameScene extends PixelScene {
 				break;
 			case DESCEND:
 			case FALL:
-				if (Dungeon.hero.isAlive()) {
-					Badges.validateNoKilling();
-				}
+                CampaignFloorArrival.validateArrival();
 				break;
 		}
 
-		ArrayList<Item> dropped = Dungeon.droppedItems.get( Dungeon.depth );
-		if (dropped != null) {
-			for (Item item : dropped) {
-				int pos = Dungeon.level.randomRespawnCell( null );
-				if (pos == -1) pos = Dungeon.level.entrance();
-				if (item instanceof Potion) {
-					((Potion) item).shatter(pos);
-				} else if (item instanceof Plant.Seed && !Dungeon.isChallenged(Challenges.NO_HERBALISM)) {
-					Dungeon.level.plant((Plant.Seed) item, pos);
-				} else if (item instanceof Honeypot) {
-					Dungeon.level.drop(((Honeypot) item).shatter(null, pos), pos);
-				} else {
-					Dungeon.level.drop(item, pos);
-				}
-			}
-			Dungeon.droppedItems.remove( Dungeon.depth );
-		}
+		CampaignFloorArrival.resolveDroppedItems();
 
 		Dungeon.hero.next();
 		com.watabou.utils.RuntimeDiagnostics.mark("GameScene.create: initial hero action started");
@@ -643,129 +625,17 @@ public class GameScene extends PixelScene {
 		}
 		Camera.main.panTo(hero.center(), 2.5f);
 
-		if (InterlevelScene.mode != InterlevelScene.Mode.NONE) {
-			if (Dungeon.depth == Statistics.deepestFloor
-					&& (InterlevelScene.mode == InterlevelScene.Mode.DESCEND || InterlevelScene.mode == InterlevelScene.Mode.FALL)) {
-				GLog.h(Messages.get(this, "descend"), Dungeon.depth);
-				Sample.INSTANCE.play(Assets.Sounds.DESCEND);
-				
-				for (Char ch : Actor.chars()){
-					if (ch instanceof DriedRose.GhostHero){
-						((DriedRose.GhostHero) ch).sayAppeared();
-					}
-				}
-
-				int spawnersAbove = Statistics.spawnersAlive;
-				if (spawnersAbove > 0 && Dungeon.depth <= 25) {
-					for (Mob m : Dungeon.level.mobs) {
-						if (m instanceof DemonSpawner && ((DemonSpawner) m).spawnRecorded) {
-							spawnersAbove--;
-						}
-					}
-
-					if (spawnersAbove > 0) {
-						GLog.newLine();
-						if (Dungeon.bossLevel()) {
-							GLog.n(Messages.get(this, "spawner_warn_final"));
-						} else {
-							GLog.n(Messages.get(this, "spawner_warn"));
-						}
-					}
-				}
-				
-			} else if (InterlevelScene.mode == InterlevelScene.Mode.RESET) {
-				GLog.h(Messages.get(this, "warp"));
-			} else if (InterlevelScene.mode == InterlevelScene.Mode.RESURRECT) {
-				GLog.h(Messages.get(this, "resurrect"), Dungeon.depth);
-			} else if (Dungeon.depth == 0 && Dungeon.level instanceof com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel) {
-				GLog.h(Messages.get(this, "return_town"));
-			} else {
-				GLog.h(Messages.get(this, "return"), Dungeon.depth);
-			}
-
-			if (Dungeon.hero.hasTalent(Talent.ROGUES_FORESIGHT)
-					&& Dungeon.level instanceof RegularLevel && Dungeon.branch == 0){
-				int reqSecrets = Dungeon.level.feeling == Level.Feeling.SECRETS ? 2 : 1;
-				for (Room r : ((RegularLevel) Dungeon.level).rooms()){
-					if (r instanceof SecretRoom) reqSecrets--;
-				}
-
-				//75%/100% chance, use level's seed so that we get the same result for the same level
-				//offset seed slightly to avoid output patterns
-				Random.pushGenerator(Dungeon.seedCurDepth()+1);
-					if (reqSecrets <= 0 && Random.Int(4) < 2+Dungeon.hero.pointsInTalent(Talent.ROGUES_FORESIGHT)){
-						GLog.p(Messages.get(this, "secret_hint"));
-					}
-				Random.popGenerator();
-			}
-
-			boolean unspentTalents = false;
-			for (int i = 1; i <= Dungeon.hero.talents.size(); i++){
-				if (Dungeon.hero.talentPointsAvailable(i) > 0){
-					unspentTalents = true;
-					break;
-				}
-			}
-			if (unspentTalents){
-				GLog.newLine();
-				GLog.w( Messages.get(Dungeon.hero, "unspent") );
-				StatusPane.talentBlink = 10f;
-				WndHero.lastIdx = 1;
-			}
-
-			switch (Dungeon.level.feeling) {
-				case CHASM:
-					GLog.w(Dungeon.level.feeling.desc());
-					Notes.add(Notes.Landmark.CHASM_FLOOR);
-					break;
-				case WATER:
-					GLog.w(Dungeon.level.feeling.desc());
-					Notes.add(Notes.Landmark.WATER_FLOOR);
-					break;
-				case GRASS:
-					GLog.w(Dungeon.level.feeling.desc());
-					Notes.add(Notes.Landmark.GRASS_FLOOR);
-					break;
-				case DARK:
-					GLog.w(Dungeon.level.feeling.desc());
-					Notes.add(Notes.Landmark.DARK_FLOOR);
-					break;
-				case LARGE:
-					GLog.w(Dungeon.level.feeling.desc());
-					Notes.add(Notes.Landmark.LARGE_FLOOR);
-					break;
-				case TRAPS:
-					GLog.w(Dungeon.level.feeling.desc());
-					Notes.add(Notes.Landmark.TRAPS_FLOOR);
-					break;
-				case SECRETS:
-					GLog.w(Dungeon.level.feeling.desc());
-					Notes.add(Notes.Landmark.SECRETS_FLOOR);
-					break;
-			}
-
-			for (Mob mob : Dungeon.level.mobs) {
-				if (!mob.buffs(ChampionEnemy.class).isEmpty()) {
-					GLog.w(Messages.get(ChampionEnemy.class, "warn"));
-				}
-			}
-
-			if (Dungeon.hero.buff(AscensionChallenge.class) != null){
-				Dungeon.hero.buff(AscensionChallenge.class).saySwitch();
-			}
-
-			DimensionalSundial.sundialWarned = true;
-			if (DimensionalSundial.spawnMultiplierAtCurrentTime() > 1){
-				GLog.w(Messages.get(DimensionalSundial.class, "warning"));
-			} else {
-				DimensionalSundial.sundialWarned = false;
-			}
-
-			InterlevelScene.mode = InterlevelScene.Mode.NONE;
-			com.watabou.utils.RuntimeDiagnostics.mark("GameScene.create: campaign transition processing ready");
-
-			
-		}
+        boolean entering = InterlevelScene.mode != InterlevelScene.Mode.NONE;
+        CampaignFloorArrival.finishArrival();
+        if (entering) {
+            for (int i = 1; i <= Dungeon.hero.talents.size(); i++) {
+                if (Dungeon.hero.talentPointsAvailable(i) > 0) {
+                    StatusPane.talentBlink = 10f;
+                    WndHero.lastIdx = 1;
+                    break;
+                }
+            }
+        }
 
 		if (Rankings.INSTANCE.totalNumber > 0 &&
 				!Document.ADVENTURERS_GUIDE.isPageRead(Document.GUIDE_DIEING)){
@@ -1484,6 +1354,7 @@ public class GameScene extends PixelScene {
 	}
 	
 	public static void show( Window wnd ) {
+        if (FpsRecoveryScene.showWindow(wnd)) return;
 		if (RustFpsScene.showCampaignWindow(wnd)) return;
 		if (scene != null) {
 			cancel();
@@ -1712,7 +1583,7 @@ public class GameScene extends PixelScene {
 	}
 	
 	public static WndBag selectItem( WndBag.ItemSelector listener ) {
-		if (RustFpsScene.isCampaignDialogueOpen()) {
+        if (RustFpsScene.isCampaignDialogueOpen() || Game.scene() instanceof FpsRecoveryScene) {
 			WndBag wnd = WndBag.getBag(listener);
 			show(wnd);
 			return wnd;

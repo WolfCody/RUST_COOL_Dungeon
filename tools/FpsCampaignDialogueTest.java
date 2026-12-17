@@ -353,34 +353,39 @@ public final class FpsCampaignDialogueTest {
             field(Game.class, "requestedReset").setBoolean(game(), false);
             method(InterlevelScene.class, "fall").invoke(new InterlevelScene());
             check(Dungeon.depth == 3 && hero == Dungeon.hero, "wrong destination or hero");
-            check(!RustFpsScene.consumePendingNewRun(), "landing needs original sprite and UI");
-            GameScene landing = new GameScene();
+            check(!RustFpsScene.consumePendingNewRun(), "landing requires the recovery tool");
+            FpsRecoveryScene landing = new FpsRecoveryScene();
             scene(landing);
             landing.create();
             try {
-                // Even a render before the one-shot buff runs must not draw the old world.
+                check(!GameScene.isGameSceneActive() && GameScene.scene == null,
+                        "recovery created a classic world");
                 int clears = colorClears;
                 landing.draw();
-                check(colorClears == clears + 1, "2D rendered before landing");
+                check(colorClears == clears + 1, "landing did not remain black");
                 var protection = hero.buff(ElixirOfFeatherFall.FeatherBuff.class);
                 float beforeLanding = protection == null ? 0f : protection.cooldown();
-                var falling = hero.buff(Chasm.Falling.class);
-                check(falling != null, "original landing buff missing");
+                check(hero.buff(Chasm.Falling.class) != null, "original landing buff missing");
                 com.watabou.utils.Random.pushGenerator(19L);
                 try {
-                    check(falling.act() && hero.buff(Chasm.Falling.class) == null,
-                            "original landing not resolved exactly once");
+                    landing.update();
                 } finally {
                     com.watabou.utils.Random.popGenerator();
                 }
+                check(hero.buff(Chasm.Falling.class) == null, "original landing not resolved once");
                 if (fatal) {
                     check(hero.HP == 0, "fixture must die from the landing");
                     drain();
-                    check(!Game.switchingScene() && GameScene.interfaceBlockingHero()
-                            && !field(GameScene.class, "fpsLandingCovered").getBoolean(landing),
+                    check(!Game.switchingScene() && WndResurrect.instance instanceof WndResurrect,
                             "fatal landing hid the resurrection dialog or resumed FPS");
+                    check(members(landing).stream().anyMatch(w -> w instanceof WndResurrect),
+                            "Ankh window not attached to recovery");
+                    WndBag.ItemSelector selector = (WndBag.ItemSelector) field(WndResurrect.class, "itemSelector")
+                            .get(WndResurrect.instance);
+                    check(GameScene.selectItem(selector) != null, "recovery item picker unavailable");
+                    check(!GameScene.isGameSceneActive(), "resurrection opened 2D");
                     WndResurrect.instance = null;
-                    System.out.println("PASS fatal 3D pit landing shows the original resurrection dialog");
+                    System.out.println("PASS fatal 3D pit landing shows Ankh UI without a classic world");
                     return;
                 }
                 check(featherFall ? hero.HP == hp && hero.buff(Bleeding.class) == null
@@ -390,14 +395,14 @@ public final class FpsCampaignDialogueTest {
                         && hero.buff(ElixirOfFeatherFall.FeatherBuff.class) == protection
                         && Math.abs(protection.cooldown() - (beforeLanding - 10f)) < 0.01f,
                         "landing did not spend ten turns of saved protection");
-                landing.draw();
-                check(colorClears == clears + 2, "2D flashed between actor and render callback");
-                drain();
+                int landedHP = hero.HP;
                 landing.update();
+                check(hero.HP == landedHP, "landing applied twice");
+                drain();
                 check(Game.switchingScene() && field(Game.class, "sceneClass").get(game()) == RustFpsScene.class,
                         "survivor did not immediately queue FPS");
                 landing.draw();
-                check(colorClears == clears + 3, "2D flashed while switching to FPS");
+                check(colorClears == clears + 2, "classic world flashed while switching to FPS");
             } finally {
                 field(Game.class, "requestedReset").setBoolean(game(), false);
                 landing.destroy();
@@ -542,10 +547,17 @@ public final class FpsCampaignDialogueTest {
         RustFpsScene.cancelPendingNewRun();
         var hero = Dungeon.hero;
         var level = Dungeon.level;
+        var item = new Gold(17);
+        Dungeon.droppedItems.put(Dungeon.depth, new ArrayList<>(java.util.List.of(item)));
+        InterlevelScene.mode = InterlevelScene.Mode.DESCEND;
         check(RustFpsScene.consumePendingNewRun(), "ordinary save must enter 3D without a launch flag");
         check(Game.switchingScene() && field(Game.class, "sceneClass").get(game()) == RustFpsScene.class,
                 "ordinary campaign selected classic scene");
         check(Dungeon.hero == hero && Dungeon.level == level, "campaign ownership changed");
+        check(Dungeon.droppedItems.get(Dungeon.depth) == null
+                && level.heaps.valueList().stream().anyMatch(h -> h.items.contains(item)),
+                "headless arrival lost a fallen item");
+        check(InterlevelScene.mode == InterlevelScene.Mode.NONE, "arrival bookkeeping not cleared");
         field(Game.class, "requestedReset").setBoolean(game(), false);
         field(RustFpsScene.class, "pendingLevelSnapshot").set(null, null);
         System.out.println("PASS ordinary campaign enters 3D without a special launch flag");

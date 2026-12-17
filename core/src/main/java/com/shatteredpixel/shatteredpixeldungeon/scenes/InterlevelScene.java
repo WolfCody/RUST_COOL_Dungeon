@@ -522,7 +522,7 @@ public class InterlevelScene extends PixelScene {
 			if ((timeLeft -= Game.elapsed) <= 0) {
 				if (!RustFpsScene.consumePendingNewRun()) {
                     if (RustFpsScene.isCampaignLandingFloor(Dungeon.level)) {
-                        Game.switchScene(GameScene.class);
+                        Game.switchScene(FpsRecoveryScene.class);
                     } else {
                         ShatteredPixelDungeon.switchNoFade(TitleScene.class, new Game.SceneChangeCallback() {
                             @Override public void beforeCreate() {}
