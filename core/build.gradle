@@ -59,6 +59,7 @@ def campaignChecks = tasks.register('testCampaignJni') {
         dependsOn testClasses, hostLibrary
         classpath = sourceSets.test.runtimeClasspath
         mainClass = "com.shatteredpixel.shatteredpixeldungeon.${testClass}"
+        if (label == 'TextureMemory') args rootProject.projectDir.absolutePath
         jvmArgs '-Xcheck:jni', "-Djava.library.path=${hostTarget}/debug"
     }
     campaignChecks.configure { dependsOn comparison }

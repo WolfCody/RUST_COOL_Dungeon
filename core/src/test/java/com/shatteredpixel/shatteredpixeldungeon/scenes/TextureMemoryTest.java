@@ -9,6 +9,10 @@ import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import com.watabou.gltextures.SmartTexture;
 import com.watabou.gltextures.TextureCache;
+import com.watabou.glwrap.Vertexbuffer;
+import com.watabou.noosa.TextureFilm;
+import com.watabou.noosa.Tilemap;
+import java.nio.FloatBuffer;
 
 import java.lang.reflect.Proxy;
 import java.nio.file.Path;
@@ -19,16 +23,79 @@ public final class TextureMemoryTest {
         if (!value) throw new AssertionError(message);
     }
 
+    private static final class Layer extends Tilemap {
+        Layer(SmartTexture texture) {
+            super(texture, new TextureFilm(texture, 1, 1));
+        }
+        FloatBuffer storage() { return quads; }
+        Vertexbuffer upload() {
+            prepareQuadStorage();
+            updateVertices();
+            if (buffer == null) buffer = new Vertexbuffer(quads);
+            else buffer.updateVertices(quads);
+            return buffer;
+        }
+    }
+
+    private static void tilemapMemory(SmartTexture texture) throws Exception {
+        Layer layer = new Layer(texture);
+        int[] tiles = new int[128 * 128];
+        layer.map(tiles, 128);
+        check(layer.storage() == null && layer.image(0, 0) != null, "logical map must not allocate quads");
+        Vertexbuffer owner = layer.upload();
+        FloatBuffer original = layer.storage();
+        check(original.isDirect() && original.capacity() * Float.BYTES == 1024 * 1024,
+                "one classic layer uses 1 MiB of direct vertex storage");
+        check(original.get(16) == 1f && original.get(17) == 0f, "quad geometry parity");
+        tiles[0] = -1;
+        layer.map(tiles, 128);
+        layer.upload();
+        check(layer.storage() == original && original.get(0) == 0 && original.get(4) == 0,
+                "same-size remap must reuse and clear invisible quad");
+        layer.destroy();
+        var vertices = Vertexbuffer.class.getDeclaredField("vertices");
+        vertices.setAccessible(true);
+        check(layer.storage() == null && vertices.get(owner) == null, "destroy releases both buffer owners");
+        check(layer.image(0, 0) == null && layer.image(1, 0) != null, "logical custom visuals survive");
+        layer.map(tiles, 128);
+        check(layer.storage() == null, "FPS remap must not allocate classic geometry");
+        Vertexbuffer orphan = layer.upload();
+        layer.kill();
+        Vertexbuffer.clear();
+        check(layer.storage() == null && vertices.get(orphan) == null, "killed layer released at scene switch");
+        layer.revive();
+        layer.upload();
+        check(layer.storage() != null, "classic layer can render again");
+        layer.destroy();
+        System.out.println("Classic tilemap: 1 MiB per 128x128 layer allocated only on draw; scene handoff and remaps verified");
+    }
+
+    private static void titleAssets(Path root) {
+        Path title = root.resolve("core/src/main/assets/splashes/title");
+        SmartTexture[] atlases = new SmartTexture[4];
+        String[] names = {"archs.png", "back_clusters.png", "mid_mixed.png", "front_small.png"};
+        for (int i = 0; i < names.length; i++) atlases[i] = TextureCache.get(title.resolve(names[i]).toString());
+        long bytes = TextureCache.residentPixmapBytes();
+        check(bytes >= 3L * 1024 * 1024, "title atlases were decoded");
+        for (SmartTexture atlas : atlases) atlas.bind();
+        check(TextureCache.residentPixmapBytes() == 0, "actual title asset CPU copies released");
+        TextureCache.evictFileTextures();
+        for (SmartTexture atlas : atlases) check(atlas.id == -1, "title atlas GPU allocation retired");
+        System.out.println("Actual title atlases: " + bytes + " native pixel bytes released; four GPU textures evicted");
+    }
+
     public static void main(String[] args) throws Exception {
         GdxNativesLoader.load();
         Path path = java.nio.file.Files.createTempFile("wolf-texture-", ".png");
         int[] uploads = {0};
         int[] id = {0};
+        int[] deletes = {0};
         Gdx.files = (Files) Proxy.newProxyInstance(Files.class.getClassLoader(),
                 new Class<?>[]{Files.class}, (proxy, method, values) -> new FileHandle((String) values[0]));
         Gdx.gl = (GL20) Proxy.newProxyInstance(GL20.class.getClassLoader(),
                 new Class<?>[]{GL20.class}, (proxy, method, values) -> {
-                    if (method.getName().equals("glGenTexture")) return ++id[0];
+                    if (method.getName().equals("glGenTexture") || method.getName().equals("glGenBuffer")) return ++id[0];
+                    if (method.getName().equals("glDeleteTexture")) deletes[0]++;
                     if (method.getName().equals("glTexImage2D")) uploads[0]++;
                     return null;
                 });
@@ -54,6 +121,15 @@ public final class TextureMemoryTest {
             check(mutable.getPixel(0, 0) == 0x44112233, "mutable pixels survive");
             asset.bind();
             check(uploads[0] == before + 2 && asset.bitmap == null, "asset restored lazily");
+            int mutableId = mutable.id;
+            int deleted = deletes[0];
+            TextureCache.evictFileTextures();
+            check(asset.id == -1 && mutable.id == mutableId && deletes[0] == deleted + 1,
+                    "FPS handoff evicts only reloadable GPU textures");
+            check(TextureCache.get(path.toString()) == asset, "cached identity must survive handoff");
+            asset.bind();
+            check(uploads[0] == before + 3 && asset.bitmap == null, "evicted texture restored on bind");
+            tilemapMemory(mutable);
             Pixmap replacement = new Pixmap(4, 4, Pixmap.Format.RGBA8888);
             replacement.drawPixel(0, 0, 0xABCDEF12);
             asset.bitmap(replacement);
@@ -64,6 +140,7 @@ public final class TextureMemoryTest {
             TextureCache.clear();
             check(TextureCache.residentPixmapBytes() == 0, "all storage released");
             System.out.println("Texture cache: 8 MiB released after upload and FPS trim; exact pixels and lazy EGL restore verified");
+            if (args.length > 0) titleAssets(Path.of(args[0]));
         } finally {
             TextureCache.clear();
             java.nio.file.Files.deleteIfExists(path);

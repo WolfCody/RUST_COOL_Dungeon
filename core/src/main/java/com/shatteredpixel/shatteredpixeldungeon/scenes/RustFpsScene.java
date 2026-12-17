@@ -886,6 +886,9 @@ public final class RustFpsScene extends PixelScene {
     @Override
     public void create() {
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: begin");
+        // Release cached classic GPU textures before building the FPS HUD/world.
+        // Asset wrappers survive and any needed texture uploads on first bind.
+        com.watabou.gltextures.TextureCache.evictFileTextures();
         super.create();
         // No need to keep decoded copies of classic assets during FPS rendering.
         com.watabou.gltextures.TextureCache.trimFilePixels();

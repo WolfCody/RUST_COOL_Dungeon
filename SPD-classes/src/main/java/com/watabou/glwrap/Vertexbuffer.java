@@ -98,7 +98,10 @@ public class Vertexbuffer {
 
 	public void delete(){
 		synchronized (buffers) {
-			Gdx.gl.glDeleteBuffer( id );
+			if (id != -1) Gdx.gl.glDeleteBuffer( id );
+			id = -1;
+			vertices = null;
+			updateStart = updateEnd = -1;
 			buffers.remove(this);
 		}
 	}

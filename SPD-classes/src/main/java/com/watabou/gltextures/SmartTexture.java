@@ -129,6 +129,14 @@ public class SmartTexture extends Texture {
 		return bytes;
 	}
 	
+	/** Evict a reproducible GPU allocation without invalidating its Java identity. */
+	synchronized void evictFileTexture() {
+		if (assetPath == null) return;
+		if (id != -1) super.delete();
+		id = -1;
+		releaseFilePixels();
+	}
+
 	public synchronized int getPixel( int x, int y ){
 		int color = pixelMap().getPixel(x, y);
 		// convert from libGdx RGBA to Noosa ARGB

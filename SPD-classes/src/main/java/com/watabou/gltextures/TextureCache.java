@@ -147,6 +147,12 @@ public class TextureCache {
 		return bytes;
 	}
 
+	/** Render-thread handoff: unload classic file textures from both CPU and GPU.
+	 * Any texture subsequently needed by the FPS HUD or 2D is recreated on bind. */
+	public synchronized static void evictFileTextures() {
+		for (SmartTexture tx : all.values()) tx.evictFileTexture();
+	}
+
 	public synchronized static long residentPixmapBytes() {
 		long bytes = 0;
 		for (SmartTexture tx : all.values()) bytes += tx.residentPixelBytes();

@@ -52,7 +52,7 @@ public class Tilemap extends Visual {
 	private volatile Rect updated;
 	private boolean fullUpdate;
 	private Rect updating;
-	private int topLeftUpdating;
+	private int topLeftUpdating = -1;
 	private int bottomRightUpdating;
 
 	public Tilemap( Object tx, TextureFilm tileset ) {
@@ -71,7 +71,7 @@ public class Tilemap extends Visual {
 		updated = new Rect();
 	}
 
-	public void map( int[] data, int cols ) {
+	public synchronized void map( int[] data, int cols ) {
 
 		this.data = data;
 
@@ -82,7 +82,8 @@ public class Tilemap extends Visual {
 		width = cellW * mapWidth;
 		height = cellH * mapHeight;
 
-		quads = Quad.createSet( size );
+		// Map data is also queried by FPS campaign logic. Do not allocate
+		// classic rendering storage until the first actual 2D draw.
 
 		updateMap();
 	}
@@ -110,6 +111,19 @@ public class Tilemap extends Visual {
 	private synchronized void moveToUpdating(){
 		updating = new Rect(updated);
 		updated.setEmpty();
+	}
+
+	/** Allocate only for visible classic tilemaps; reuse the exact-size buffer
+	 * across map changes and preserve the logical tile data on scene teardown. */
+	protected synchronized void prepareQuadStorage() {
+		if (quads != null && quads.capacity() == size * 16) return;
+		if (buffer != null) {
+			buffer.delete();
+			buffer = null;
+		}
+		quads = Quad.createSet(size);
+		updated.set(0, 0, mapWidth, mapHeight);
+		fullUpdate = true;
 	}
 
 	protected void updateVertices() {
@@ -194,15 +208,18 @@ public class Tilemap extends Visual {
 	//private int topLeft, bottomRight, length;
 
 	@Override
-	public void draw() {
+	public synchronized void draw() {
 
+		if (size == 0) return;
 		super.draw();
+		prepareQuadStorage();
 
 		if (!updated.isEmpty()) {
 			updateVertices();
-			if (buffer == null)
+			if (buffer == null) {
 				buffer = new Vertexbuffer(quads);
-			else {
+				fullUpdate = false;
+			} else {
 				if (fullUpdate) {
 					buffer.updateVertices(quads);
 					fullUpdate = false;
@@ -232,10 +249,21 @@ public class Tilemap extends Visual {
 	}
 
 	@Override
-	public void destroy() {
+	public synchronized void kill() {
+		super.kill();
+		// Actor callbacks may kill/erase a custom map outside the GL thread.
+		// Vertexbuffer.clear() retires the orphaned GL buffer at scene switch.
+		quads = null;
+	}
+
+	@Override
+	public synchronized void destroy() {
 		super.destroy();
-		if (buffer != null)
-			buffer.delete();
+		if (buffer != null) buffer.delete();
+		buffer = null;
+		quads = null;
+		// Keep data/tileset: retained CustomTilemap objects still answer
+		// campaign image/water queries in FPS without any vertex storage.
 	}
 
 	protected boolean needsRender(int pos){
