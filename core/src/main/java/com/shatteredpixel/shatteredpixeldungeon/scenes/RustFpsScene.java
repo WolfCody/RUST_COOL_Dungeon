@@ -23,6 +23,7 @@ import com.watabou.glscripts.Script;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.items.Gold;
+import com.shatteredpixel.shatteredpixeldungeon.items.Waterskin;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfFeatherFall;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfHoneyedHealing;
@@ -412,6 +413,7 @@ public final class RustFpsScene extends PixelScene {
     private int lastMagicalSightCell = -1;
     private final int[] magicalSightSpans = new int[(MagicalSight.DISTANCE * 2 + 1) * 2];
     private long tacticalScrollToken;
+    private Waterskin reservedWaterskin;
     private int tacticalScrollQuantity;
     private int tacticalDivineTier;
     private FpsMetamorphosis.Choice tacticalMetamorphosis;
@@ -1503,8 +1505,51 @@ public final class RustFpsScene extends PixelScene {
         refreshTacticalItems();
     }
 
-    /** UI only forwards the owned item and saved appearance; Rust resolves effects. */
+    private boolean waterskinStillOwned(Waterskin source) {
+        return source != null && canTransferCampaignDefense()
+                && source.hasWater() && isCampaignItemOwned(source);
+    }
+
+    private boolean startWaterskin(Waterskin source) {
+        if (!waterskinStillOwned(source)) {
+            showFpsHudFeedback(source.hasWater() ? "WATERSKIN UNAVAILABLE"
+                    : Messages.get(Waterskin.class, "empty"));
+        } else if (reservedWaterskin != null || tacticalScrollToken != 0 || dartsEquipped
+                || bridge.waterskin(1) != 1) {
+            showFpsHudFeedback("WATERSKIN UNAVAILABLE");
+        } else {
+            reservedWaterskin = source;
+            if (inventoryOpen) setInventoryOpen(false);
+        }
+        return true;
+    }
+
+    private void finishWaterskin(boolean leaving) {
+        Waterskin source = reservedWaterskin;
+        if (source == null || bridge == null) return;
+        int status = bridge.waterskin(0);
+        boolean owned = waterskinStillOwned(source);
+        if (status == 0 && !leaving && owned) return;
+        // Acknowledge before any campaign callback so a scene teardown cannot
+        // apply the same contact twice. The drinking hand still lowers in Rust.
+        reservedWaterskin = null;
+        bridge.waterskin(2);
+        float[] state = bridge.state();
+        if (status != 1 || !owned || state[RustFpsBridge.PLAYER_ALIVE] < .5f) return;
+        Hero hero = Dungeon.hero;
+        hero.HP = Math.min(hero.HT, Math.round(state[RustFpsBridge.PLAYER_HP]));
+        mirrorBarrierToCampaign();
+        if (source.consumeForFps(hero)) {
+            bridge.syncPotionVitals(hero.HP, hero.HT);
+            importCampaignBarrier();
+            com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.DRINK);
+        }
+    }
+
+    /** UI only forwards the owned item and saved appearance; Rust resolves the contact. */
     private boolean useTacticalItem(Item item) {
+        if (item instanceof Waterskin && tacticalScrollSource == null)
+            return startWaterskin((Waterskin)item);
         if (tacticalFamily(item) < 0 && tacticalScrollSource == null) return false;
         if (!live || bridge == null || Dungeon.hero == null || !Dungeon.hero.isAlive()) return true;
         if (tacticalScrollToken != 0) {
@@ -2953,6 +2998,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private void syncCampaignStateBack() {
+        finishWaterskin(true);
         copyCampaignLoadout();
         if (campaignStateSynced || bridge == null || activeLevelSnapshot == null
                 || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) {
@@ -4889,6 +4935,7 @@ public final class RustFpsScene extends PixelScene {
             advanceForesight(fixedSteps);
             advanceFeatherFall(fixedSteps);
             finishTacticalScroll();
+            finishWaterskin(false);
             revealMagicalSightTerrain();
             mirrorArcaneArmorToCampaign();
             mirrorAntiMagicToCampaign();

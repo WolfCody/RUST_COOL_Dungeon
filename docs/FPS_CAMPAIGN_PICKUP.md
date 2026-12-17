@@ -30,11 +30,12 @@ drop covered with salvage when the pack is full, correct-depth unlock, the
 original dust/candle effects, denied stale/hidden pickups, intact piles on a
 full pack, and the Amulet choice/return path.
 
-## Planned: lightweight 3D waterskin
+## First-person waterskin
 
-Keep the existing waterskin item and saved water volume. Use one low-poly
-mesh with one material and a small shared atlas region; reuse the same mesh
-for preview and the first-person drink animation, without a new world pass
-or per-frame allocations. Test both handing the model back to the equipped
-item after the animation and that a canceled drink never spends water.
-This is a future visual and interaction task, not part of auto-pickup.
+Use the ordinary waterskin from a 3D quick slot or the backpack. The support
+paw raises a separate low-poly leather model, drinks, then lowers it through
+the existing native viewmodel pass. There is no new texture or world pass.
+Rust decides contact and interruption; only the original campaign item can
+spend the saved water and apply the standard dew healing/shield effects.
+Leaving before contact, becoming incapacitated, or losing the source item
+does not spend water. No save-format changes.

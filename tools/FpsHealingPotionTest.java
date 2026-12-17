@@ -4,6 +4,7 @@ import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.Waterskin;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfHealing;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
@@ -97,7 +98,44 @@ public final class FpsHealingPotionTest {
                 check(i == slots.length - 1 ? !Dungeon.hero.belongings.backpack.contains(potion)
                         : potion.quantity() == slots.length - 1 - i, "stack was not debited exactly once");
             }
+            Waterskin skin = Dungeon.hero.belongings.getItem(Waterskin.class);
+            if (skin == null) {
+                skin = new Waterskin();
+                check(skin.collect(Dungeon.hero.belongings.backpack), "could not collect waterskin");
+            }
+            skin.fill();
+            Dungeon.hero.HP = 1;
+            sync.invoke(fps, x, y);
+            Method finishWater = sceneMethod("finishWaterskin", boolean.class);
+            Field reservedWater = field(RustFpsScene.class, "reservedWaterskin");
+            String filled = skin.status();
+            check((boolean) use.invoke(fps, skin) && reservedWater.get(fps) == skin,
+                    "waterskin was not reserved through the real inventory action");
+            for (int i = 0; i < 4; i++) {
+                step(bridge);
+                finishWater.invoke(fps, false);
+            }
+            check(skin.status().equals(filled) && !hasSkinPalette(bridge),
+                    "water spent before contact or the hand did not animate");
+            finishWater.invoke(fps, true);
+            check(reservedWater.get(fps) == null && skin.status().equals(filled)
+                    && bridge.waterskin(0) == -1, "interrupted drink spent water");
+            check((boolean) use.invoke(fps, skin) && reservedWater.get(fps) == skin,
+                    "waterskin could not restart after cancellation");
+            for (int i = 0; i < 12; i++) {
+                step(bridge);
+                finishWater.invoke(fps, false);
+            }
+            String spent = skin.status();
+            check(reservedWater.get(fps) == null && !spent.equals(filled), "contact did not debit water");
+            check(bridge.state()[RustFpsBridge.PLAYER_HP] > 1, "dew did not heal native HP");
+            for (int i = 0; i < 16; i++) {
+                step(bridge);
+                finishWater.invoke(fps, false);
+            }
+            check(skin.status().equals(spent) && hasSkinPalette(bridge),
+                    "receipt repeated or the original model did not return");
         }
-        System.out.println("FPS healing JNI: repeated use, exact campaign debit, rifle and both blades OK");
+        System.out.println("FPS healing JNI: repeated use, exact campaign debit, rifle, both blades and waterskin OK");
     }
 }

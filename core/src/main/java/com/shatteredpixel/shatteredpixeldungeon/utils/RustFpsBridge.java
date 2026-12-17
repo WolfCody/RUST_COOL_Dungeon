@@ -808,6 +808,18 @@ public final class RustFpsBridge implements AutoCloseable {
 
     private static native int nativeMagicalSightSpans(long handle, int cell, int[] spans);
 
+    /** 1: start, 0: contact status, 2: release reservation/acknowledge. */
+    public int waterskin(int command) {
+        requireOpen();
+        try {
+            return nativeWaterskin(handle, command);
+        } catch (UnsatisfiedLinkError olderNativeLibrary) {
+            return -1;
+        }
+    }
+
+    private static native int nativeWaterskin(long handle, int command);
+
     public void syncPotionVitals(int hp, int maxHp) {
         requireOpen();
         if (nativeSyncPotionVitals(handle, hp, maxHp)) state[PLAYER_HP] = hp;

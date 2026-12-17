@@ -12,6 +12,17 @@ const RINGS: [(f32, f32); 6] = [
     (0.18, 0.032),
     (0.19, 0.042),
 ];
+// The reference flask is broad and flat rather than a cylindrical bottle.
+// A few muted leather panels, a dark cord and a warm stopper read at low res.
+const SKIN_RINGS: [(f32, f32); 6] = [
+    (-0.092, 0.052),
+    (-0.064, 0.112),
+    (0.043, 0.102),
+    (0.115, 0.030),
+    (0.159, 0.023),
+    (0.174, 0.033),
+];
+pub(super) const WATERSKIN_VISUAL: u8 = COLORS.len() as u8;
 pub(super) const EXTRA_TRIANGLES: usize = SIDES * (RINGS.len() - 1) * 2 + SIDES * 2;
 
 const COLORS: [[f32; 3]; 12] = [
@@ -39,7 +50,8 @@ pub struct DrinkVisual {
 
 impl DrinkVisual {
     pub(super) fn validate(self) -> Result<(), ViewmodelError> {
-        if self.appearance as usize >= COLORS.len()
+        if self.appearance > WATERSKIN_VISUAL
+            || (self.appearance == WATERSKIN_VISUAL && self.shatter.is_some())
             || !(0.0..=1.0).contains(&self.reach)
             || !(0.0..=1.0).contains(&self.tilt)
             || self.shatter.is_some_and(|t| !(0.0..=1.0).contains(&t))
@@ -79,18 +91,40 @@ impl DrinkVisual {
                 center[2] + p[2],
             ]
         };
-        let rings = RINGS.map(|(height, radius)| {
+        let skin = self.appearance == WATERSKIN_VISUAL;
+        let profile = if skin { SKIN_RINGS } else { RINGS };
+        let rings = profile.map(|(height, radius)| {
             core::array::from_fn::<_, SIDES, _>(|side| {
                 let (s, c) = (core::f32::consts::TAU * side as f32 / SIDES as f32).sin_cos();
-                transform([radius * c, height, radius * s])
+                transform([
+                    radius * c,
+                    height,
+                    radius * s * if skin { 0.62 } else { 1.0 },
+                ])
             })
         });
-        let color = COLORS[self.appearance as usize];
-        let cork = [0.33, 0.24, 0.13];
+        let color = if skin {
+            [0.43, 0.23, 0.11]
+        } else {
+            COLORS[self.appearance as usize]
+        };
+        let cork = if skin {
+            [0.56, 0.39, 0.22]
+        } else {
+            [0.33, 0.24, 0.13]
+        };
         let mut count = 0;
         for ring in 0..RINGS.len() - 1 {
-            let tint = if ring == RINGS.len() - 2 { cork } else { color };
             for side in 0..SIDES {
+                let tint = if ring == RINGS.len() - 2 {
+                    cork
+                } else if skin && ring == 3 {
+                    [0.19, 0.12, 0.07]
+                } else if skin && matches!(side, 0 | 4) {
+                    [0.31, 0.15, 0.07]
+                } else {
+                    color
+                };
                 let next = (side + 1) % SIDES;
                 let a = rings[ring][side];
                 let b = rings[ring][next];
@@ -100,8 +134,8 @@ impl DrinkVisual {
                 triangle(output, &mut count, [a, c, b], tint);
             }
         }
-        let bottom = transform([0.0, RINGS[0].0, 0.0]);
-        let top = transform([0.0, RINGS[RINGS.len() - 1].0, 0.0]);
+        let bottom = transform([0.0, profile[0].0, 0.0]);
+        let top = transform([0.0, profile[profile.len() - 1].0, 0.0]);
         for side in 0..SIDES {
             let next = (side + 1) % SIDES;
             triangle(
@@ -171,6 +205,30 @@ fn triangle(output: &mut [f32], count: &mut usize, points: [[f32; 3]; 3], color:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waterskin_has_its_own_flattened_leather_mesh_and_never_shatters() {
+        let mut output = [0.0; EXTRA_TRIANGLES * 3 * GPU_VIEWMODEL_VERTEX_STRIDE];
+        let mut visual = DrinkVisual {
+            reach: 1.0,
+            tilt: 0.0,
+            appearance: WATERSKIN_VISUAL,
+            shatter: None,
+        };
+        assert!(visual.validate().is_ok());
+        assert_eq!(
+            visual.write_geometry([0.0; 3], &mut output),
+            EXTRA_TRIANGLES
+        );
+        let skin = output;
+        assert!(skin.iter().all(|v| v.is_finite()));
+        visual.appearance = 0;
+        visual.write_geometry([0.0; 3], &mut output);
+        assert_ne!(skin, output);
+        visual.appearance = WATERSKIN_VISUAL;
+        visual.shatter = Some(0.0);
+        assert!(visual.validate().is_err());
+    }
 
     #[test]
     fn appearance_and_shards_fit_the_existing_buffer() {
