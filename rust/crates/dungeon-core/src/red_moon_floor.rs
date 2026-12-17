@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The campaign and isolated LAB share a walkable arena and spawn location.
+//! Stairs are ordinary walkable cells. The encounter seal controls their use.
+pub const WIDTH: usize = 32;
+pub const HEIGHT: usize = 30;
+pub const SPAWN: (usize, usize) = (15, 10);
+pub const EXIT: (usize, usize) = (15, 27);
+pub const CELLS: usize = WIDTH * HEIGHT;
+pub const ENTRY_CELL: usize = SPAWN.0 + WIDTH * SPAWN.1;
+pub const EXIT_CELL: usize = EXIT.0 + WIDTH * EXIT.1;
+
+pub fn solid(cell: usize) -> bool {
+    let (x, y) = (cell % WIDTH, cell / WIDTH);
+    x == 0 || x == WIDTH - 1 || y == 0 || y >= HEIGHT - 1
+}
+
+/// Campaign terrain IDs from Terrain.java.
+pub fn terrain() -> [i32; CELLS] {
+    std::array::from_fn(|i| match i {
+        ENTRY_CELL => 7,
+        EXIT_CELL => 8,
+        _ if solid(i) => 4,
+        _ => 1,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stairs_link_the_same_open_court_used_by_lab() {
+        let map = terrain();
+        assert_eq!(map[ENTRY_CELL], 7);
+        assert_eq!(map[EXIT_CELL], 8);
+        assert_eq!(
+            map.iter().filter(|&&tile| tile == 7 || tile == 8).count(),
+            2
+        );
+        assert_eq!(
+            map.iter().filter(|&&tile| tile == 4).count(),
+            2 * (WIDTH + HEIGHT - 2)
+        );
+        for (cell, &tile) in map.iter().enumerate() {
+            assert_eq!(tile == 4, solid(cell));
+        }
+        assert!((ENTRY_CELL..=EXIT_CELL).step_by(WIDTH).all(|i| !solid(i)));
+    }
+}

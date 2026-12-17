@@ -168,6 +168,7 @@ public final class RustFpsScene extends PixelScene {
     private static FpsLevelSnapshot pendingLevelSnapshot;
     private static boolean pendingRedMoon;
     private boolean redMoon;
+    private RedMoonHud moonHud;
     private boolean openingAlchemy;
     private AlchemyPause returningFromAlchemy;
 
@@ -1146,7 +1147,11 @@ public final class RustFpsScene extends PixelScene {
                     credit.top * uiCamera.height, credit.w(uiCamera.width), credit.h(uiCamera.height)));
         }
 
-        if (activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()) {
+        if (bridge.moonBossFrame() != null) {
+            moonHud = new RedMoonHud();
+            moonHud.visible = false;
+            add(moonHud);
+        } else if (activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()) {
             bossIntro = FpsBossIntro.create(bridge, Dungeon.level, redMoon);
             if (bossIntro != null) add(bossIntro);
         }
@@ -5520,6 +5525,14 @@ public final class RustFpsScene extends PixelScene {
                 if (FpsHudLayout.EXIT.contains(screenX, screenY, width, height)) leaveMode();
                 return true;
             }
+            if (moonHud != null && moonHud.visible && bridge.state()[RustFpsBridge.PLAYER_ALIVE] > 0) {
+                int choice = moonHud.choiceAt(screenX, screenY, width, height);
+                if (choice != 0) {
+                    consumePointer(pointer);
+                    bridge.chooseMoonReply(choice);
+                    return true;
+                }
+            }
             if (drivingSurfaceCar) {
                 int steer = FpsHudLayout.carSteerAt(screenX, screenY, width, height);
                 int pedal = FpsHudLayout.carPedalAt(screenX, screenY, width, height);
@@ -6075,7 +6088,7 @@ public final class RustFpsScene extends PixelScene {
             wolfHealthIcon = healthIcon;
             wolfHealthVertices = RustFpsBridge.wolfHealthMesh(wolfHealthMesh);
             com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.FpsFrameLayer: constructing FpsGpuRenderer");
-            gpuRenderer = new FpsGpuRenderer(activeLevelSnapshot, redMoon, bridge != null && bridge.usesBlackWolfDzek());
+            gpuRenderer = new FpsGpuRenderer(activeLevelSnapshot, bridge != null && bridge.moonBossFrame() != null, bridge != null && bridge.usesBlackWolfDzek());
             com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.FpsFrameLayer: FpsGpuRenderer ready");
             // FpsGpuRenderer owns the only world target and shared fisheye pass.
         }
@@ -6083,6 +6096,7 @@ public final class RustFpsScene extends PixelScene {
         @Override
         public void draw() {
             if (bossIntro != null) bossIntro.visible = false;
+            if (moonHud != null) moonHud.visible = false;
             hideOverlayLabels();
             weaponReadout.visible = false;
             if (bridge == null) {
@@ -6207,6 +6221,12 @@ public final class RustFpsScene extends PixelScene {
                             || (interactionLabel != null && interactionLabel.visible);
                     drawHud(width, height, state, transitionCell, interaction,
                             tacticalWheelOpen ? null : stats);
+                    if (moonHud != null && !tacticalWheelOpen) {
+                        float[] moon = bridge.moonBossFrame();
+                        moonHud.present(moon[RustFpsBridge.MOON_HP], (int)moon[RustFpsBridge.MOON_PHASE],
+                                (int)moon[RustFpsBridge.MOON_ACTION], moon[RustFpsBridge.MOON_PROGRESS],
+                                (int)moon[RustFpsBridge.MOON_LINE], redMoon, controls());
+                    }
                     int tacticalMask = tacticalQuickMask();
                     Item tacticalSelected = selectedTacticalQuickItem(tacticalMask);
                     drawQuickSlots(width, height, tacticalSelected);
@@ -6808,7 +6828,7 @@ public final class RustFpsScene extends PixelScene {
                 drawLabel(batch, font, "JUMP", pads.jump, width, height);
             }
 
-            drawThreatCompass(batch, font, state, width, height, uiScale);
+            if (moonHud == null) drawThreatCompass(batch, font, state, width, height, uiScale);
 
             // Boss warnings, item feedback and reload messages share one lane.
             String message = null;

@@ -44,6 +44,7 @@ pub mod movement;
 pub mod patch;
 pub mod poison;
 pub mod prison_boss;
+pub mod red_moon_floor;
 pub mod regular_builder;
 pub mod regular_level;
 pub mod rng;

@@ -32,6 +32,7 @@ use dungeon_render::billboard::{
 };
 use dungeon_render::camera::{CameraEffects, CameraPose, Vec3 as CameraVec3};
 use dungeon_render::door_fracture_world::{frame_distance, FracturedPanel, PanelPose};
+mod moon;
 use dungeon_render::dzek_inspector::{self, DzekInspector};
 use dungeon_render::fracture_debris::FractureDebris;
 use dungeon_render::raycast::{GridRaycaster, RaycastError};
@@ -888,6 +889,7 @@ struct AndroidFpsSession {
     fracture_debris_vertices: Vec<f32>,
     base_height_field: HeightField,
     height_field: HeightField,
+    moon_court: bool,
     world_mesh: WorldMesh,
     world_mesh_revision: u64,
     surface_vehicle: Option<surface_vehicle::SurfaceVehicle>,
@@ -1471,6 +1473,7 @@ impl AndroidFpsSession {
             base_height_field,
             height_field,
             world_mesh,
+            moon_court: false,
             world_mesh_revision: 1,
             surface_vehicle: None,
             gpu_weapon_vertices: vec![0.0; gpu_weapon_floats],
@@ -2128,6 +2131,10 @@ impl AndroidFpsSession {
     }
 
     fn rebuild_world_mesh(&mut self) -> Result<(), String> {
+        // Campaign tile synchronization cannot replace the court with a tiled dungeon.
+        if self.moon_court {
+            return Ok(());
+        }
         // Retain the original shelf triangles for the shader mask, even on an
         // unrelated terrain rebuild. Collision uses the open overlay instead.
         let mut authored;
@@ -3099,6 +3106,7 @@ impl AndroidFpsSession {
             } else {
                 None
             };
+            let previous_moon_action = self.runtime.red_moon_boss().map(|b| b.action);
             let frame = self
                 .runtime
                 .step_with_pellet_query(
@@ -3260,6 +3268,11 @@ impl AndroidFpsSession {
                 Some(ParryEvent::Counter { perfect: false }) => EVENT_COUNTER,
                 None => 0,
             };
+            if let Some(boss) = self.runtime.red_moon_boss() {
+                if Some(boss.action) != previous_moon_action {
+                    self.extra_audio_flags |= moon::blade_cue(boss.action);
+                }
+            }
             self.update_enemy_animations(&frame, fixed_delta);
             if frame.weapon.jammed {
                 self.frame_event_flags |= EVENT_WEAPON_JAMMED;
@@ -4625,6 +4638,8 @@ fn red_moon_session() -> Result<AndroidFpsSession, String> {
         false,
     )?;
     session.world_mesh = court::build().map_err(|err| err.to_string())?;
+    session.moon_court = true;
+    session.runtime.start_red_moon();
     session.select_weapon(ViewmodelKind::Berserk);
     Ok(session)
 }

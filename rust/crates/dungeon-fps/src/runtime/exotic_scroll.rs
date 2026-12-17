@@ -45,7 +45,7 @@ impl ExoticScrollKind {
     /// Return to the first floor of the previous completed region at a boss
     /// boundary, or this region otherwise. Floor zero leads to the dungeon.
     pub fn passage_destination(self, depth: i32) -> Option<i32> {
-        (self == Self::Passage && (0..=26).contains(&depth))
+        (self == Self::Passage && (0..=27).contains(&depth))
             .then(|| 1 + (depth.saturating_sub(2).max(0) / 5) * 5)
     }
 }
@@ -209,7 +209,7 @@ mod tests {
 
     #[test]
     fn passage_targets_the_original_campaign_region_entry() {
-        for depth in 0..=26 {
+        for depth in 0..=27 {
             let legacy = (depth - 1 - (depth - 2) % 5).max(1);
             assert_eq!(
                 ExoticScrollKind::Passage.passage_destination(depth),

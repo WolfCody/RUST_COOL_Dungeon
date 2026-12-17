@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! One static draw for the isolated Red Moon courtyard. X/Y are ground axes.
+//! One static draw for the Red Moon courtyard. X/Y are ground axes.
 use super::{append_quad, cross, subtract, WorldMesh, WorldMeshError, WORLD_VERTEX_STRIDE};
 
-pub const WIDTH: usize = 32;
-pub const HEIGHT: usize = 30;
-pub const SPAWN: (usize, usize) = (15, 10);
+pub use dungeon_core::red_moon_floor::{EXIT, HEIGHT, SPAWN, WIDTH};
 const SKY: f32 = 0.66;
 const EARTH: f32 = 0.67;
 const RUIN: f32 = 0.68;
@@ -76,9 +74,7 @@ const BASALT: [f32; 4] = [0.025, 0.019, 0.023, RUIN];
 
 pub fn collision_grid() -> Vec<bool> {
     (0..WIDTH * HEIGHT)
-        .map(|i| {
-            i % WIDTH == 0 || i % WIDTH == WIDTH - 1 || i / WIDTH == 0 || i / WIDTH == HEIGHT - 1
-        })
+        .map(dungeon_core::red_moon_floor::solid)
         .collect()
 }
 

@@ -572,11 +572,11 @@ public class SkeletonKey extends Artifact {
 
 		{
 			revivePersists = true;
-			ironKeysNeeded = new int[26];
+			ironKeysNeeded = new int[Dungeon.AMULET_DEPTH + 1];
 			Arrays.fill(ironKeysNeeded, -1);
-			goldenKeysNeeded = new int[26];
+			goldenKeysNeeded = new int[Dungeon.AMULET_DEPTH + 1];
 			Arrays.fill(goldenKeysNeeded, -1);
-			crystalKeysNeeded = new int[26];
+			crystalKeysNeeded = new int[Dungeon.AMULET_DEPTH + 1];
 			Arrays.fill(crystalKeysNeeded, -1);
 		}
 
@@ -677,9 +677,15 @@ public class SkeletonKey extends Artifact {
 		@Override
 		public void restoreFromBundle(Bundle bundle) {
 			super.restoreFromBundle(bundle);
-			ironKeysNeeded = bundle.getIntArray(IRON_NEEDED);
-			goldenKeysNeeded = bundle.getIntArray(GOLDEN_NEEDED);
-			crystalKeysNeeded = bundle.getIntArray(CRYSTAL_NEEDED);
+			restoreDepths(ironKeysNeeded, bundle.getIntArray(IRON_NEEDED));
+			restoreDepths(goldenKeysNeeded, bundle.getIntArray(GOLDEN_NEEDED));
+			restoreDepths(crystalKeysNeeded, bundle.getIntArray(CRYSTAL_NEEDED));
+		}
+
+		// Old campaigns only stored depths 0..25. Keep new slots unvisited (-1).
+		private static void restoreDepths(int[] target, int[] saved) {
+			Arrays.fill(target, -1);
+			if (saved != null) System.arraycopy(saved, 0, target, 0, Math.min(saved.length, target.length));
 		}
 
 	}

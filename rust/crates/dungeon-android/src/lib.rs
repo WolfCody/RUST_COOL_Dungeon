@@ -29,6 +29,7 @@ mod mob_rotation_jni;
 mod patch_jni;
 mod patch_room_jni;
 mod prison_boss_jni;
+mod red_moon_floor_jni;
 mod room_graph_jni;
 mod room_placement_jni;
 mod rose_quest_jni;

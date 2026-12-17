@@ -1,0 +1,649 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Red Moon's full Dzek rig. The 12-float Jack vertex layout stores two
+//! palette indices and a blend in the normal attribute. Reuse the static
+//! owner meshes and animate just ten matrices, never a per-frame vertex copy.
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::sync::OnceLock;
+
+pub const PALETTE_FLOATS: usize = 10 * 16;
+const SCALE: f32 = 0.85;
+const STRIDE: usize = 12;
+const BLADE: &[u8; 7208 * 3 * 14] = include_bytes!("../assets/models/berserk/vertices.bin");
+static MESH: OnceLock<Vec<f32>> = OnceLock::new();
+
+type V = [f32; 3];
+const X: V = [1., 0., 0.];
+const Y: V = [0., 1., 0.];
+const Z: V = [0., 0., 1.];
+fn add(a: V, b: V) -> V {
+    std::array::from_fn(|i| a[i] + b[i])
+}
+fn sub(a: V, b: V) -> V {
+    std::array::from_fn(|i| a[i] - b[i])
+}
+fn mul(a: V, f: f32) -> V {
+    a.map(|v| v * f)
+}
+fn dot(a: V, b: V) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn cross(a: V, b: V) -> V {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+fn len(a: V) -> f32 {
+    dot(a, a).sqrt()
+}
+fn unit(a: V) -> V {
+    mul(a, 1. / len(a).max(1e-6))
+}
+fn mix(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+fn blend(a: V, b: V, t: f32) -> V {
+    add(a, mul(sub(b, a), t))
+}
+fn smooth(t: f32) -> f32 {
+    let t = t.clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+/// Affine basis columns and origin in the parent space.
+#[derive(Clone, Copy)]
+struct Frame(V, V, V, V);
+impl Frame {
+    fn translation(p: V) -> Self {
+        Self(X, Y, Z, p)
+    }
+    fn x(a: f32) -> Self {
+        let (s, c) = a.sin_cos();
+        Self(X, [0., c, s], [0., -s, c], [0.; 3])
+    }
+    fn y(a: f32) -> Self {
+        let (s, c) = a.sin_cos();
+        Self([c, 0., -s], Y, [s, 0., c], [0.; 3])
+    }
+    fn z(a: f32) -> Self {
+        let (s, c) = a.sin_cos();
+        Self([c, s, 0.], [-s, c, 0.], Z, [0.; 3])
+    }
+    fn rotate(self, v: V) -> V {
+        add(add(mul(self.0, v[0]), mul(self.1, v[1])), mul(self.2, v[2]))
+    }
+    fn point(self, v: V) -> V {
+        add(self.rotate(v), self.3)
+    }
+    fn then_local(self, b: Self) -> Self {
+        Self(
+            self.rotate(b.0),
+            self.rotate(b.1),
+            self.rotate(b.2),
+            self.point(b.3),
+        )
+    }
+    fn pivot(mut self, p: V, dest: V) -> Self {
+        self.3 = sub(dest, self.rotate(p));
+        self
+    }
+    fn scaled(self, s: f32) -> Self {
+        Self(mul(self.0, s), mul(self.1, s), mul(self.2, s), self.3)
+    }
+    fn write(self, out: &mut [f32]) {
+        for (v, col) in [self.0, self.1, self.2, self.3]
+            .into_iter()
+            .zip(out.chunks_exact_mut(4))
+        {
+            col[..3].copy_from_slice(&v);
+            col[3] = 0.;
+        }
+        out[15] = 1.;
+    }
+    // Shortest rotation mapping a bind direction onto its posed direction.
+    fn align(from: V, to: V) -> Self {
+        let a = unit(from);
+        let b = unit(to);
+        let axis = cross(a, b);
+        let d = dot(a, b);
+        let rotate = |v| {
+            if d < -0.9999 {
+                let n = unit(cross(a, if a[2].abs() < 0.9 { Z } else { X }));
+                return sub(mul(n, 2. * dot(v, n)), v);
+            }
+            add(
+                add(v, cross(axis, v)),
+                mul(cross(axis, cross(axis, v)), 1. / (1. + d)),
+            )
+        };
+        Self(rotate(X), rotate(Y), rotate(Z), [0.; 3])
+    }
+}
+
+// The spectator export is an unrigged A-pose. Bind in model space so seams
+// sharing a position receive identical weights regardless of UV islands.
+fn bind([x, y, z]: V) -> V {
+    let side = if x < 0. { 1. } else { 0. };
+    let u = x.abs();
+    if z > 1.41 && u < 0.19 {
+        [8., 1., smooth((z - 1.41) / 0.065)]
+    } else if (u > 0.54 && z > 0.8)
+        || (u > 0.35 && z > 0.92)
+        || (y > -0.115 && u > 0.16 && z > 0.87 && z < 1.44)
+    {
+        let shoulder = smooth((u - 0.155) / 0.10);
+        if shoulder < 1. {
+            [8., 2. + side, shoulder]
+        } else {
+            [
+                2. + side,
+                4. + side,
+                smooth((u - 0.345 + 0.30 * (1.14 - z)) / 0.135),
+            ]
+        }
+    } else if z < 0.774 && y > -0.1 && u < 0.213 {
+        [6. + side, 8., smooth((z - 0.54) / 0.184)]
+    } else if z < 0.89 && y <= -0.105 {
+        [8., 6. + side, 0.23 * smooth((0.88 - z) / 0.55)]
+    } else {
+        [8., 8., 0.]
+    }
+}
+
+/// Atlas U <= -1 selects black_Wolf_Dzek. Positive UVs select Berserk.
+/// Keep the blade, wrapping, pommel and ribbons. Discard the source's
+/// first-person paws and inverted outlines for this two-sided world draw.
+pub fn vertices() -> &'static [f32] {
+    MESH.get_or_init(|| {
+        let mut out = Vec::with_capacity(31506 * STRIDE);
+        for v in crate::dzek_inspector::body_vertices().chunks_exact(STRIDE) {
+            let p = [-v[0], -v[1], v[2]];
+            out.extend_from_slice(&p);
+            out.extend_from_slice(&bind(p));
+            out.extend_from_slice(&v[6..8]);
+            out.extend_from_slice(&[1.36, 1.16, 1.24, 1.]);
+        }
+        // Inverse sword bind frame measured in DZW_SWORD coordinates.
+        let grip = [0.149, -0.146, -0.596];
+        let axis = unit([-0.447, 0.91, -1.21]);
+        let normal = unit(cross([0.09, 0.30, 0.13], axis));
+        let edge = cross(axis, normal);
+        for v in BLADE.chunks_exact(14) {
+            if v[13] != 0 || matches!(v[10], 1 | 2) {
+                continue;
+            }
+            let p = sub(
+                std::array::from_fn(|i| {
+                    f32::from(i16::from_le_bytes([v[i * 2], v[i * 2 + 1]])) / 16384.
+                }),
+                grip,
+            );
+            let uv = |i: usize| f32::from(u16::from_le_bytes([v[i], v[i + 1]])) / 65536.;
+            out.extend_from_slice(&[
+                dot(p, edge),
+                dot(p, axis),
+                dot(p, normal),
+                9.,
+                9.,
+                0.,
+                uv(6),
+                uv(8),
+                1.12,
+                0.95,
+                1.,
+                1.,
+            ]);
+        }
+        out
+    })
+}
+
+#[derive(Clone, Copy)]
+struct Pose {
+    hand: V,
+    // Sword azimuth measured from forward, elevation, blade roll.
+    angles: V,
+    // Torso yaw, forward bend, lateral lean.
+    spine: V,
+    free: V,
+    support: f32,
+    drop: f32,
+    stride: f32,
+    roll: f32,
+    nod: f32,
+}
+
+impl Pose {
+    fn mix(self, b: Self, t: f32) -> Self {
+        Self {
+            hand: blend(self.hand, b.hand, t),
+            angles: blend(self.angles, b.angles, t),
+            spine: blend(self.spine, b.spine, t),
+            free: blend(self.free, b.free, t),
+            support: mix(self.support, b.support, t),
+            drop: mix(self.drop, b.drop, t),
+            stride: mix(self.stride, b.stride, t),
+            roll: mix(self.roll, b.roll, t),
+            nod: mix(self.nod, b.nod, t),
+        }
+    }
+}
+
+// Contact frames mirror red_moon_boss::MOVES. Windups and strikes share
+// the exact key at their boundary, independent of the simulation rate.
+fn pose(action: i32, t: f32, clock: f32) -> Pose {
+    let breath = (clock * 2.25).sin();
+    let gait = (clock * 11.).sin();
+    let pulse = (PI * t).sin();
+    let ready = Pose {
+        hand: [0.34, 0.25, 0.976 + 0.017 * breath],
+        angles: [0.33, -0.40 + 0.02 * breath, 0.22],
+        spine: [0.13, 0.005 * breath, 0.],
+        free: [-0.34, 0.145, 0.873],
+        support: 0.,
+        drop: 0.01 + 0.007 * breath,
+        stride: 0.14,
+        roll: 0.,
+        nod: 0.047 + 0.023 * breath,
+    };
+    let guard = Pose {
+        hand: [0.14, 0.43, 1.16],
+        angles: [-1.13, 0.82, 0.38],
+        free: [-0.18, 0.38, 1.32],
+        spine: [-0.12, 0.08, -0.04],
+        drop: 0.07,
+        ..ready
+    };
+    match action {
+        1 => Pose {
+            free: [-0.41, 0.34, 1.15 + 0.11 * breath],
+            nod: 0.09 + 0.07 * (clock * 5.).sin(),
+            angles: [0.39, -0.49, 0.11],
+            ..ready
+        },
+        2 => Pose {
+            hand: [0.44, 0.06 + 0.21 * gait, 1.04],
+            free: [-0.34, 0.12 - 0.26 * gait, 1.13],
+            angles: [1.94, -0.18, 0.32],
+            spine: [0.19 * gait, 0.31, 0.07 * gait],
+            stride: 0.58 * gait,
+            drop: 0.052 - 0.078 * gait.abs(),
+            nod: 0.27,
+            ..ready
+        },
+        3 | 4 => {
+            let sign = if action == 3 { -1. } else { 1. };
+            Pose {
+                roll: sign * 0.06,
+                stride: gait * 0.28,
+                drop: 0.056 + 0.018 * gait.abs(),
+                spine: [0.37 * sign, 0.07, 0.],
+                angles: [0.82, -0.34, 0.17],
+                ..ready
+            }
+        }
+        5 => guard,
+        6 | 7 => {
+            // Leave the weapon behind the leading shoulder on the slip.
+            // Counter-rotate the head while the trailing foot catches up.
+            let sign = if action == 6 { -1. } else { 1. };
+            ready.mix(
+                Pose {
+                    roll: 0.45 * sign,
+                    spine: [-0.59 * sign, 0.32, 0.12 * sign],
+                    free: [-0.51, 0.19, 1.21],
+                    hand: [0.39, 0.17, 1.14],
+                    angles: [0.7 - 1.54 * sign, 0.08, 1.31],
+                    drop: 0.195,
+                    stride: sign * (0.48 - 0.82 * t),
+                    nod: 0.29,
+                    ..ready
+                },
+                pulse,
+            )
+        }
+        8..=13 | 18 | 19 => {
+            let (wind, hit, finish, contact) = match action {
+                8 | 9 => (
+                    Pose {
+                        hand: [0.56, 0.05, 1.47],
+                        angles: [1.13, 0.47, 0.17],
+                        spine: [-0.7, 0.09, -0.05],
+                        ..ready
+                    },
+                    Pose {
+                        hand: [0.08, 0.53, 1.19],
+                        angles: [0.21, 0.06, 0.16],
+                        spine: [0.21, 0.22, 0.03],
+                        ..ready
+                    },
+                    Pose {
+                        hand: [-0.13, 0.34, 0.99],
+                        angles: [-1., -0.28, 0.21],
+                        spine: [0.79, 0.18, -0.05],
+                        ..ready
+                    },
+                    0.36,
+                ),
+                10 | 11 => (
+                    Pose {
+                        hand: [0.07, 0.13, 1.83],
+                        angles: [0., 2.02, 1.53],
+                        support: 1.,
+                        spine: [0., -0.16, 0.],
+                        ..ready
+                    },
+                    Pose {
+                        hand: [0.02, 0.51, 1.39],
+                        angles: [0., 0.17, 1.56],
+                        support: 1.,
+                        spine: [0., 0.42, 0.],
+                        ..ready
+                    },
+                    Pose {
+                        hand: [0.05, 0.45, 1.26],
+                        angles: [0., 0.24, 1.56],
+                        support: 1.,
+                        spine: [0., 0.67, 0.],
+                        drop: 0.12,
+                        ..ready
+                    },
+                    0.45,
+                ),
+                12 | 13 => (
+                    Pose {
+                        hand: [0.34, -0.11, 1.07],
+                        angles: [0.26, 0.21, 0.6],
+                        spine: [-0.35, 0.23, 0.],
+                        drop: 0.18,
+                        ..ready
+                    },
+                    Pose {
+                        hand: [0.16, 0.53, 1.32],
+                        angles: [0.26, 0.3, 0.72],
+                        spine: [0.26, 0.31, -0.1],
+                        stride: 0.49,
+                        ..ready
+                    },
+                    guard,
+                    0.78,
+                ),
+                _ => (
+                    Pose {
+                        hand: [0.59, 0.12, 1.18],
+                        angles: [1.32, -0.14, 0.],
+                        spine: [-1.4, 0.09, 0.],
+                        drop: 0.12,
+                        ..ready
+                    },
+                    Pose {
+                        hand: [0.48, 0.44, 1.12],
+                        angles: [0.78, 0.11, 0.],
+                        spine: [0.78, 0.12, 0.],
+                        ..ready
+                    },
+                    Pose {
+                        hand: [0.39, 0.33, 1.04],
+                        angles: [0.73, -0.14, 0.],
+                        spine: [4.83, 0.1, 0.],
+                        ..ready
+                    },
+                    0.5,
+                ),
+            };
+            if action % 2 == 0 {
+                ready.mix(wind, smooth(t))
+            } else if t < contact {
+                wind.mix(hit, smooth(t / contact))
+            } else {
+                let q = (t - contact) / (1. - contact);
+                let end = if action == 19 {
+                    Pose {
+                        spine: [TAU + ready.spine[0], ready.spine[1], 0.],
+                        ..ready
+                    }
+                } else {
+                    ready
+                };
+                hit.mix(finish, smooth(q * 1.7))
+                    .mix(end, smooth((q - 0.55) / 0.45))
+            }
+        }
+        14 => ready.mix(
+            Pose {
+                hand: [0.52, 0.01, 1.57],
+                angles: [0.9, 1.19, 0.08],
+                spine: [0., -0.18, 0.],
+                free: [-0.62, 0.06, 1.45],
+                nod: 0.51,
+                ..ready
+            },
+            pulse,
+        ),
+        15 => ready.mix(
+            Pose {
+                spine: [0.61, -0.26, -0.31],
+                nod: -0.41,
+                drop: 0.12,
+                ..ready
+            },
+            pulse,
+        ),
+        16 => Pose {
+            drop: 0.12,
+            spine: [0.1, 0.36, 0.],
+            nod: -0.19,
+            ..ready
+        }
+        .mix(ready, smooth(t)),
+        17 => ready.mix(
+            Pose {
+                drop: 0.37,
+                spine: [0.14, 0.62, 0.09],
+                hand: [0.34, 0.35, 1.23],
+                angles: [0.84, 0.29, 1.4],
+                free: [-0.22, 0.38, 1.24],
+                stride: 0.91,
+                nod: -0.52,
+                ..ready
+            },
+            smooth(t * 1.15),
+        ),
+        _ => ready,
+    }
+}
+
+// Two-link IK keeps the elbow on the outside and carries the blade from
+// the solved right palm rather than the requested (possibly unreachable) point.
+fn arm(joints: &mut [Frame; 10], side: usize, target: V) -> V {
+    let s = if side == 0 { 1. } else { -1. };
+    let shoulder = [s * 0.19, 0., 1.34];
+    let elbow = [s * 0.402, 0., 1.139];
+    let hand = [s * 0.617, 0.033, 0.97];
+    let upper = sub(elbow, shoulder);
+    let lower = sub(hand, elbow);
+    let a = len(upper);
+    let b = len(lower);
+    let ray = sub(target, shoulder);
+    let dir = unit(ray);
+    let distance = len(ray).clamp(0.11, a + b - 0.002);
+    let reach = (a * a - b * b + distance * distance) / (2. * distance);
+    let bend = (a * a - reach * reach).max(0.).sqrt();
+    let pole = [s * 0.64, -0.59, -0.95];
+    let normal = unit(sub(pole, mul(dir, dot(pole, dir))));
+    let joint = add(shoulder, add(mul(dir, reach), mul(normal, bend)));
+    let palm = add(shoulder, mul(dir, distance));
+    joints[2 + side] =
+        joints[8].then_local(Frame::align(upper, sub(joint, shoulder)).pivot(shoulder, shoulder));
+    joints[4 + side] =
+        joints[8].then_local(Frame::align(lower, sub(palm, joint)).pivot(elbow, joint));
+    palm
+}
+
+/// Feet at position, +X yaw zero. Clock is simulation time in seconds.
+pub fn write_palette(
+    position: V,
+    yaw: f32,
+    action: i32,
+    phase: f32,
+    time: f32,
+    out: &mut [f32],
+) -> bool {
+    if out.len() < PALETTE_FLOATS
+        || !position
+            .into_iter()
+            .chain([yaw, phase, time])
+            .all(f32::is_finite)
+        || !(0..=19).contains(&action)
+    {
+        return false;
+    }
+    let p = pose(action, phase.clamp(0., 1.), time.rem_euclid(10000.));
+    let root = Frame::translation(position)
+        .then_local(Frame::z(yaw - FRAC_PI_2))
+        .scaled(SCALE);
+    let mut joints = [root; 10];
+    let hip = [0., 0., 0.82];
+    let turn = if matches!(action, 18 | 19) {
+        p.spine[0]
+    } else {
+        0.
+    };
+    let hip_pose = Frame::z(turn)
+        .then_local(Frame::y(p.roll))
+        .pivot(hip, sub(hip, mul(Z, p.drop)));
+    let spine = hip_pose.then_local(
+        Frame::z(p.spine[0] - turn)
+            .then_local(Frame::x(-p.spine[1]))
+            .then_local(Frame::y(p.spine[2]))
+            .pivot(hip, hip),
+    );
+    joints[8] = root.then_local(spine);
+    let neck = [0., 0., 1.43];
+    joints[1] = joints[8].then_local(
+        Frame::y(-p.roll * 0.76)
+            .then_local(Frame::x(p.nod))
+            .then_local(Frame::z(-0.74 * (p.spine[0] - turn)))
+            .pivot(neck, neck),
+    );
+    for (i, s) in [1., -1.].into_iter().enumerate() {
+        let hinge = [s * 0.107, 0., 0.82];
+        // Keep the sole on the ash as the hips lower. The swing foot
+        // lifts on the return stroke, not while taking the body weight.
+        let mut leg = hip_pose
+            .then_local(Frame::x(s * p.stride))
+            .then_local(Frame::y(-s * (0.1 + p.drop * 0.75) - p.roll));
+        let lift = if (2..=4).contains(&action) {
+            (s * (time * 11.).cos()).max(0.) * 0.11
+        } else {
+            0.
+        };
+        let heel = leg.point(hinge);
+        let foot_depth = 0.066 * leg.0[2].abs() + (-0.15 * leg.1[2]).max(0.079 * leg.1[2]);
+        leg.2[2] = (heel[2] - foot_depth - lift) / hinge[2];
+        joints[6 + i] = root.then_local(leg.pivot(hinge, heel));
+    }
+    let palm = arm(&mut joints, 0, p.hand);
+    let mut blade = Frame::z(-p.angles[0])
+        .then_local(Frame::x(p.angles[1]))
+        .then_local(Frame::y(p.angles[2]));
+    // Stop the steel at the floor through the follow-through and kneel.
+    // Work in the torso frame, keeping both hands on the adjusted hilt.
+    let up = [spine.0[2], spine.1[2], spine.2[2]];
+    let dz = dot(blade.1, up);
+    let limit = (0.115 - spine.point(palm)[2]) / 1.62;
+    if dz < limit {
+        let horizontal = unit(sub(blade.1, mul(up, dz)));
+        let corrected = add(mul(horizontal, (1. - limit * limit).sqrt()), mul(up, limit));
+        blade = Frame::align(blade.1, corrected).then_local(blade);
+    }
+    arm(
+        &mut joints,
+        1,
+        blend(p.free, sub(palm, mul(blade.1, 0.145)), p.support),
+    );
+    joints[9] = joints[8]
+        .then_local(Frame::translation(palm))
+        .then_local(blade);
+    for (matrix, chunk) in joints.into_iter().zip(out.chunks_exact_mut(16)) {
+        matrix.write(chunk);
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn world(p: &[f32], joint: usize, point: V) -> V {
+        let m = &p[joint * 16..];
+        std::array::from_fn(|i| {
+            m[12 + i] + point[0] * m[i] + point[1] * m[4 + i] + point[2] * m[8 + i]
+        })
+    }
+
+    #[test]
+    fn complete_static_body_and_blade_use_separate_atlases() {
+        let v = vertices();
+        assert_eq!(v.len(), 31506 * STRIDE);
+        let (body, sword) = v.split_at(7318 * 3 * STRIDE);
+        assert!(body.chunks_exact(STRIDE).all(|x| x[6] <= -1.));
+        assert!(sword.chunks_exact(STRIDE).all(|x| x[3] == 9. && x[6] >= 0.));
+        for x in v.chunks_exact(STRIDE) {
+            assert!(x.iter().all(|f| f.is_finite()));
+            assert!(x[3..5]
+                .iter()
+                .all(|j| (0.0..10.0).contains(j) && j.fract() == 0.));
+            assert!((0.0..=1.0).contains(&x[5]));
+        }
+        // The tips of the claws sit slightly below the wrists in the
+        // export. Never bind them to the torso or the long coat below.
+        for v in body.chunks_exact(STRIDE).filter(|v| v[0].abs() > 0.54) {
+            if v[2] > 0.8 {
+                assert!(matches!(v[4] as usize, 4 | 5) && v[5] == 1.);
+            } else {
+                assert_eq!(v[3], 8.);
+            }
+        }
+        assert!(std::ptr::eq(v, vertices()));
+    }
+
+    #[test]
+    fn blade_grip_tracks_palm_and_root_stays_on_floor() {
+        let pos = [12., 15., 0.25];
+        let mut p = [0.; PALETTE_FLOATS + 2];
+        for action in 0..20 {
+            for step in 0..=64 {
+                let phase = step as f32 / 64.;
+                assert!(write_palette(pos, 1.65, action, phase, phase * 3., &mut p));
+                assert!(p.iter().all(|x| x.is_finite()));
+                assert_eq!(&p[12..15], &pos);
+                assert_eq!(&p[PALETTE_FLOATS..], &[0., 0.]);
+                let tip = world(&p, 9, [0., 1.59, 0.]);
+                assert!(tip[2] > pos[2], "floor clip at {action} {phase}");
+                let hand = world(&p, 4, [0.617, 0.033, 0.97]);
+                let hilt = world(&p, 9, [0.; 3]);
+                assert!(len(sub(hand, hilt)) < 0.0001);
+            }
+        }
+        let copy = p;
+        assert!(!write_palette(pos, f32::NAN, 1, 0., 0., &mut p));
+        assert!(!write_palette(pos, 0., 1, 0., 0., &mut p[..150]));
+        assert_eq!(copy, p);
+    }
+
+    #[test]
+    fn windup_end_matches_strike_start_and_edge_reaches_forward() {
+        let mut p = [0.; PALETTE_FLOATS];
+        for (action, contact) in [(9, 0.36), (11, 0.45), (13, 0.78), (19, 0.50)] {
+            assert!(write_palette([0.; 3], 0., action - 1, 1., 0., &mut p));
+            let end = p;
+            assert!(write_palette([0.; 3], 0., action, 0., 0., &mut p));
+            assert!(p.iter().zip(end).all(|(x, y)| (x - y).abs() < 0.00001));
+            assert!(write_palette([0.; 3], 0., action, contact, 0., &mut p));
+            let tip = world(&p, 9, [0., 1.59, 0.]);
+            assert!(tip[0] > 1.5 && tip[2] > 0.1, "{action} {tip:?}");
+        }
+    }
+}

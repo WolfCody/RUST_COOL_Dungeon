@@ -70,13 +70,16 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform mat4 u_joints[10];",
             "out vec2 v_uv;",
             "out vec3 v_tint;",
+            "out vec3 v_rigPos;",
             "void main() {",
             "  vec4 local = u_joints[int(a_normal.x)] * vec4(a_position, 1.0);",
             "  if (a_normal.z > 0.0) {",
             "    vec4 other = u_joints[int(a_normal.y)] * vec4(a_position, 1.0);",
             "    local = mix(local, other, a_normal.z);",
             "  }",
-            "  gl_Position = u_projViewTrans * (u_model * local);",
+            "  vec4 rig = u_model * local;",
+            "  gl_Position = u_projViewTrans * rig;",
+            "  v_rigPos = rig.xyz;",
             "  v_uv = a_texCoord0;",
             "  v_tint = a_color.rgb;",
             "}");
@@ -89,11 +92,32 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform bool u_dzekAtlasReady;",
             "in vec2 v_uv;",
             "in vec3 v_tint;",
+            "in vec3 v_rigPos;",
+            "uniform bool u_moonRig;",
+            "uniform vec3 u_eye;",
+            "uniform float u_charge;",
+            "uniform float u_blindness;",
             "out vec4 fragColor;",
             "void main() {",
             "  vec3 texel = v_uv.x <= -1.0 ? (u_dzekAtlasReady ? texture(u_black_Wolf_Dzek, vec2(-v_uv.x - 1.0, v_uv.y)).rgb : vec3(0.14, 0.14, 0.16))",
             "                               : texture(u_atlas, v_uv).rgb;",
-            "  fragColor = vec4(texel * v_tint, 1.0);",
+            "  vec3 color = texel * v_tint;",
+            "  if (u_moonRig) {",
+            // The normal channel carries joint indices. Recover the low-poly face
+            // normal after skinning so the moon catches each moving facet.
+            "    vec3 n = cross(dFdx(v_rigPos), dFdy(v_rigPos));",
+            "    n *= inversesqrt(max(dot(n,n),1e-20));",
+            "    vec3 toEye = u_eye - v_rigPos;",
+            "    float dist = max(length(toEye),0.001);",
+            "    float rim = 1.0 - clamp(abs(dot(n,toEye / dist)),0.0,1.0);",
+            "    float key = max(0.0,dot(n,normalize(vec3(0.52,1.0,0.31))));",
+            "    color *= vec3(0.82,0.82,0.94) + key * vec3(0.86,0.33,0.29);",
+            "    color += rim * rim * vec3(0.23,0.046,0.048);",
+            "    color += u_charge * vec3(0.68,0.048,0.008) * (v_uv.x <= -1.0 ? 0.27*rim : 1.0);",
+            "    color = mix(color,vec3(0.100,0.074,0.083),(1.0-exp(-dist*0.018))*0.68);",
+            "    color *= exp(-dist*u_blindness);",
+            "  }",
+            "  fragColor = vec4(color, 1.0);",
             "}");
 
     private static final String WORLD_VERTEX = String.join("\n",
@@ -202,6 +226,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform vec3 u_flashlightColor;",
             "uniform float u_flashlightIntensity;",
             "uniform float u_redMoon;",
+            "uniform vec4 u_moonShadow;", // Ground anchor, attack glow and visibility.
+            "uniform vec2 u_moonStairs;", // Campaign only, unlocked.
+
             "uniform float u_viewmodelPass;",
             "uniform sampler2D u_tileAtlas;",
             "uniform sampler2D u_black_Wolf_Dzek;",
@@ -313,6 +340,25 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "    float fine = mix(moonNoise(soil*2.3+8.0),0.5,smoothstep(0.09,0.56,length(fwidth(p))));",
             "    float ashBed = moonNoise(p*0.47+12.0);",
             "    vec3 color = v_color.rgb*(0.29+0.32*shale+0.22*fine+0.16*ashBed);",
+            "    vec2 foot = (p-u_moonShadow.xy)*vec2(1.08,1.45);",
+            "    float r2 = dot(foot,foot);",
+            "    color *= 1.0 - u_moonShadow.w * 0.78 * (1.0-smoothstep(0.03,0.76,r2));",
+            "    color += vec3(0.24,0.016,0.004)*u_moonShadow.z*(1.0-smoothstep(0.1,3.0,r2));",
+            // Etched stair glyphs share the ash material, preserving the one-draw court.
+            "    if (u_moonStairs.x > 0.5) {",
+            "      bool down = p.y > 19.0;",
+            "      vec2 q = p - vec2(15.5,down ? 27.5 : 10.5);",
+            "      float edge = max(abs(q.x),abs(q.y));",
+            "      if (edge < 0.5) {",
+            "        bool locked = u_moonStairs.y < 0.5;",
+            "        vec3 ink = locked ? vec3(0.48,0.032,0.017) : (down ? vec3(0.96,0.62,0.22) : vec3(0.33,0.61,0.70));",
+            "        float arrow = abs((down ? -q.y : q.y) + abs(q.x) - 0.12);",
+            "        float glyph = locked ? abs(abs(q.x)-abs(q.y)) : arrow;",
+            "        float signMask = (1.0-smoothstep(0.035,0.065,glyph))*step(edge,0.265);",
+            "        float border = 1.0-smoothstep(0.015,0.042,abs(edge-0.44));",
+            "        color = mix(color*0.42,ink,max(signMask,border));",
+            "      }",
+            "    }",
             "    float mist = (1.0-exp(-max(0.0,v_viewDepth)*0.018))*0.68;",
             "    fragColor=vec4(mix(color,vec3(0.100,0.074,0.083),mist),1.0);",
             "    return;",
@@ -682,6 +728,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private Mesh itemMesh;
     private Mesh weaponMesh;
     private Mesh dzekBodyMesh;
+    private Mesh moonBossMesh;
     private final Matrix4 dzekBodyMatrix = new Matrix4();
     private FrameBuffer sceneBuffer;
     private RustFpsBridge uploadedWorldBridge;
@@ -720,7 +767,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         jackAtlas.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         bladeAtlas = new Texture(Gdx.files.internal("fps_models/jack_blade_texture.png"));
         bladeAtlas.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-        black_Wolf_Dzek = blackWolfDzek ? loadDzekAtlas() : null;
+        black_Wolf_Dzek = (blackWolfDzek || redMoon) ? loadDzekAtlas() : null;
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: world shader created");
         beamShader = new ShaderProgram(BEAM_VERTEX, BEAM_FRAGMENT);
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: beam shader created");
@@ -766,7 +813,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         } else {
             townLightmap = townAtlas = townGallery = null;
         }
-        byte[] dungeonPixels = snapshot != null && snapshot.depth > 0
+        byte[] dungeonPixels = !redMoon && snapshot != null && snapshot.depth > 0
                 ? nativeDungeonLighting(snapshot.depth, snapshot.worldSeed, snapshot.width,
                         snapshot.height, snapshot.tileTypes, snapshot.floorHeights, snapshot.ceilingHeights)
                 : null;
@@ -942,6 +989,16 @@ public final class FpsGpuRenderer implements AutoCloseable {
                         worldFlash = sceneFx[4] * sceneFx[4];
                     }
                 }
+                if (redMoon) {
+                    float[] frame = bridge.moonBossFrame();
+                    float[] pose = bridge.moonBossPalette();
+                    worldShader.bind();
+                    worldShader.setUniformf("u_moonStairs", levelSnapshot == null ? 0f : 1f,
+                            frame == null ? 0f : frame[RustFpsBridge.MOON_DEFEATED]);
+                    if (pose == null) worldShader.setUniformf("u_moonShadow", 0f, 0f, 0f, 0f);
+                    else worldShader.setUniformf("u_moonShadow", pose[12], pose[13],
+                            pose[RustFpsBridge.MOON_GLOW], 1f);
+                }
                 drawWorldMesh(worldMesh, worldVertexCount, worldCamera, worldLight, worldFlash,
                         flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f, true);
                 drawWorldMesh(dungeonTorchMesh, dungeonTorchVertices, worldCamera, flashPosition, flash,
@@ -952,6 +1009,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                             flashlightDirection, flashlightIntensity, 0.075f, surfaceCarMatrix);
                     surfaceCarMesh.render(worldShader, GL20.GL_TRIANGLES, 0, surfaceCarVertexCount);
                 }
+                if (redMoon) drawMoonBoss(bridge, gl);
                 drawWorldMesh(enemyMesh, enemyVertexCount, worldCamera, worldLight, worldFlash,
                         flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
                 if (!inCabin && bridge.sceneFxVisible() && vehicleFrame == null) {
@@ -1649,22 +1707,55 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
     }
 
+    private void drawMoonBoss(RustFpsBridge bridge, GL30 gl) {
+        float[] pose = bridge.moonBossPalette();
+        if (pose == null) return;
+        if (moonBossMesh == null) {
+            float[] vertices = bridge.moonBossVertices();
+            if (vertices == null || vertices.length == 0 || vertices.length % (STRIDE * 3) != 0
+                    || vertices.length > 65535 * STRIDE) return;
+            moonBossMesh = createWorldMesh(vertices.length / STRIDE);
+            uploadVertices(moonBossMesh, vertices, vertices.length);
+        }
+
+        // Joint matrices already include Rust's world transform. The rig is a
+        // two-sided opaque mesh without the foreground sword's inverted hull.
+        gl.glDisable(GL30.GL_CULL_FACE);
+        try {
+            jackShader.bind();
+            jackShader.setUniformi("u_moonRig", 1);
+            jackShader.setUniformf("u_eye", worldCamera.position);
+            jackShader.setUniformf("u_charge", pose[RustFpsBridge.MOON_GLOW]);
+            jackShader.setUniformf("u_blindness", blindnessFog);
+            bindRig(bladeAtlas, worldCamera, identityMatrix, pose, 0);
+            moonBossMesh.render(jackShader, GL20.GL_TRIANGLES);
+        } finally {
+            gl.glEnable(GL30.GL_CULL_FACE);
+        }
+    }
+
     private void drawSkinned(GL30 gl, int vertexCount, float[] vertices, int paletteOffset, Texture atlas) {
         // Back-face culling is essential for the black inverted hull.
         gl.glEnable(GL30.GL_CULL_FACE);
         gl.glCullFace(GL30.GL_BACK);
         gl.glFrontFace(GL30.GL_CCW);
         jackShader.bind();
+        jackShader.setUniformi("u_moonRig", 0);
+        bindRig(atlas, weaponCamera, modelMatrix, vertices, paletteOffset);
+        weaponMesh.render(jackShader, GL20.GL_TRIANGLES, 0, vertexCount);
+    }
+
+    private void bindRig(Texture atlas, PerspectiveCamera camera, Matrix4 model,
+                         float[] vertices, int paletteOffset) {
         (black_Wolf_Dzek == null ? atlas : black_Wolf_Dzek).bind(5);
         atlas.bind(0);
         jackShader.setUniformi("u_atlas", 0);
         jackShader.setUniformi("u_black_Wolf_Dzek", 5);
         jackShader.setUniformi("u_dzekAtlasReady", black_Wolf_Dzek != null ? 1 : 0);
-        jackShader.setUniformMatrix("u_projViewTrans", weaponCamera.combined);
-        jackShader.setUniformMatrix("u_model", modelMatrix);
+        jackShader.setUniformMatrix("u_projViewTrans", camera.combined);
+        jackShader.setUniformMatrix("u_model", model);
         jackShader.setUniformMatrix4fv("u_joints[0]", vertices, paletteOffset,
                 RustFpsBridge.GPU_VIEWMODEL_METADATA_FLOATS - 3);
-        weaponMesh.render(jackShader, GL20.GL_TRIANGLES, 0, vertexCount);
     }
 
     private void drawWeaponMesh(int vertexCount, Vector3 flashPosition, float flash,
@@ -3683,6 +3774,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             itemMesh.dispose();
         }
         if (dzekBodyMesh != null) dzekBodyMesh.dispose();
+        if (moonBossMesh != null) moonBossMesh.dispose();
         if (weaponMesh != null) {
             weaponMesh.dispose();
         }

@@ -14,6 +14,7 @@ mod exotic_scroll;
 use exotic_scroll::PendingExoticScroll;
 pub use exotic_scroll::{ExoticScrollKind, ExoticScrollReceipt};
 mod parry;
+mod red_moon;
 pub use parry::ParryEvent;
 
 use crate::aim_stability::AimStability;
@@ -633,6 +634,7 @@ pub struct FpsRuntime {
     adrenaline: CombatAdrenaline,
     parry: parry::Parry,
     berserk: Option<berserk::Berserk>,
+    red_moon: Option<crate::red_moon_boss::RedMoonBoss>,
     tavern_impairment: u8,
     rune_fx: Option<RuneFx>,
     lullaby: Lullaby,
@@ -697,6 +699,7 @@ impl FpsRuntime {
             adrenaline: self.adrenaline,
             parry: self.parry,
             berserk: self.berserk,
+            red_moon: self.red_moon,
             tavern_impairment: self.tavern_impairment,
             rune_fx: self.rune_fx,
             lullaby: self.lullaby,
@@ -773,6 +776,7 @@ impl FpsRuntime {
             adrenaline: CombatAdrenaline::default(),
             parry: parry::Parry::default(),
             berserk: None,
+            red_moon: None,
             tavern_impairment: 0,
             rune_fx: None,
             lullaby: Lullaby::default(),
@@ -3307,7 +3311,8 @@ impl FpsRuntime {
                 self.enemies
                     .iter()
                     .filter(|enemy| enemy.is_living_hostile())
-                    .map(FpsEnemyUnit::hitbox),
+                    .map(FpsEnemyUnit::hitbox)
+                    .chain(self.moon_hitbox()),
             );
         }
 
@@ -3396,15 +3401,25 @@ impl FpsRuntime {
         damage.reserve(combat_frame.impacts.len());
         for impact in combat_frame.impacts.iter().copied() {
             let target_id = impact.hit.target_id;
-            let enemy = self
-                .enemies
-                .iter_mut()
-                .find(|enemy| enemy.id() == target_id)
-                .ok_or(FpsRuntimeError::MissingHitTarget { target_id })?;
             // Reward precise aim without changing the hitbox or allowing
             // shots through cover: only the upper head zone receives the bonus.
             let base_damage = impact.damage;
-            let hitbox = enemy.hitbox();
+            // Use the immutable shot-time volume, even for a lethal volley.
+            let moon = if target_id == red_moon::ID && self.red_moon.is_some() {
+                hitboxes
+                    .iter()
+                    .find(|body| body.target_id == target_id)
+                    .copied()
+            } else {
+                None
+            };
+            let enemy = self
+                .enemies
+                .iter_mut()
+                .find(|enemy| enemy.id() == target_id);
+            let hitbox = moon
+                .or_else(|| enemy.as_deref().map(FpsEnemyUnit::hitbox))
+                .ok_or(FpsRuntimeError::MissingHitTarget { target_id })?;
             let hit_damage = if contacts.is_empty() {
                 precision_headshot_damage(impact, hitbox)
             } else {
@@ -3432,6 +3447,10 @@ impl FpsRuntime {
                 target_id,
                 damage: hit_damage,
                 kind: FpsDamageKind::PlayerFirearm,
+            };
+            let Some(enemy) = enemy else {
+                self.strike_moon(hit_damage, event.kind, damage);
+                continue;
             };
             let resolution = enemy
                 .health
@@ -3993,6 +4012,9 @@ impl FpsRuntime {
             });
         }
 
+        if player_alive {
+            self.tick_moon(input.delta_seconds, aim_ray, enemy_attacks);
+        }
         for attack in enemy_attacks.drain(..) {
             if attack.damage == 0 {
                 continue;

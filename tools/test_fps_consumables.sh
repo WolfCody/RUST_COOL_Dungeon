@@ -23,6 +23,8 @@ tests=(
     FpsSpectatorFlightTest
     FpsWorldUploadTest
     FpsSnapshotReuseTest
+    FpsRedMoonTest
+    FpsRedMoonFloorTest
     FpsDoorFractureCampaignTest
     FpsBossIntroTest
     FpsDreadScrollTest

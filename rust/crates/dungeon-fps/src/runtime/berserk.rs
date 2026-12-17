@@ -51,6 +51,7 @@ pub(super) struct Berserk {
     counter: Option<(u64, bool)>,
     event: Option<BladeEvent>,
     hit_sounded: bool,
+    swept_moon: bool,
 }
 
 impl Berserk {
@@ -58,6 +59,21 @@ impl Berserk {
         self.action = action;
         self.frame = 0.0;
         self.hit_sounded = false;
+        self.swept_moon = false;
+    }
+
+    pub(super) fn deflect_moon(&mut self, player: Vec2, yaw: f32, pos: Vec2) -> bool {
+        if self.status() != 2 {
+            return false;
+        }
+        let (sin, cos) = yaw.sin_cos();
+        let (dx, dy) = (pos.x - player.x, pos.y - player.y);
+        if (dx * cos - dy * sin).atan2(dx * sin + dy * cos).abs() > 1.18 {
+            return false;
+        }
+        self.counter = Some((red_moon::ID, self.frame <= PARRY_WINDOW_START + 3.));
+        self.start(Action::Deflect);
+        true
     }
 
     pub(super) fn target(self) -> Option<u64> {
@@ -85,18 +101,30 @@ fn contact(
     collision: GridCollision<'_>,
     reach: f32,
 ) -> Option<(f32, f32)> {
-    let pos = enemy.brain.position();
+    if !enemy.is_living_hostile() {
+        return None;
+    }
+    hitbox_contact(enemy.hitbox(), aim, collision, reach)
+}
+
+fn hitbox_contact(
+    hitbox: CylinderHitbox,
+    aim: AimRay,
+    collision: GridCollision<'_>,
+    reach: f32,
+) -> Option<(f32, f32)> {
+    let pos = Vec2::new(hitbox.center.x, hitbox.center.y);
     let dx = pos.x - aim.origin.x;
     let dy = pos.y - aim.origin.y;
     let distance = dx.hypot(dy);
     let forward = dx * aim.direction.x + dy * aim.direction.y;
-    if forward <= 0.0 || distance > reach || !enemy.is_living_hostile() {
+    if forward <= 0.0 || distance > reach {
         return None;
     }
     let floor = collision.floor_height_at(pos).unwrap_or(0.0);
-    let dz = floor + enemy.hitbox_center_height - aim.origin.z;
+    let dz = floor + hitbox.center.z - aim.origin.z;
     let slope = aim.direction.z / aim.direction.x.hypot(aim.direction.y).max(0.01);
-    if (distance * slope - dz).abs() > enemy.hitbox_half_height + 0.4 {
+    if (distance * slope - dz).abs() > hitbox.half_height + 0.4 {
         return None;
     }
     let ray = AimRay {
@@ -268,6 +296,21 @@ impl FpsRuntime {
                         ((SWEEP_HIT_PEAK - key) / span).clamp(-1., 1.) as f32
                     };
                     let arc = angle(now) - 0.16..=angle(old) + 0.16;
+                    if !blade.swept_moon
+                        && self
+                            .moon_hitbox()
+                            .and_then(|body| hitbox_contact(body, aim, collision, 2.15))
+                            .is_some_and(|(_, a)| arc.contains(&a))
+                    {
+                        blade.swept_moon = true;
+                        self.strike_moon(
+                            self.player_status_effects.outgoing_damage(26),
+                            FpsDamageKind::PlayerMelee,
+                            damage,
+                        );
+                        blade.event = Some(BladeEvent::Hit);
+                        blade.hit_sounded = true;
+                    }
                     for i in 0..self.enemies.len() {
                         let enemy = &self.enemies[i];
                         if enemy.swept || !visible(i, enemy.id()) {
@@ -304,13 +347,36 @@ impl FpsRuntime {
                             (angle.abs() <= arc).then_some((i, distance, enemy.id()))
                         })
                         .min_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)));
-                    if let Some((i, _, _)) = target {
-                        let perfect = counter.map(|(_, perfect)| perfect);
-                        let strength = match perfect {
-                            Some(true) => 64,
-                            Some(false) => 48,
-                            None => 55,
+                    let perfect = counter.map(|(_, perfect)| perfect);
+                    let strength = match perfect {
+                        Some(true) => 64,
+                        Some(false) => 48,
+                        None => 55,
+                    };
+                    if self
+                        .moon_hitbox()
+                        .and_then(|body| hitbox_contact(body, aim, collision, BERSERK_HEAVY_REACH))
+                        .is_some_and(|(d, angle)| {
+                            angle.abs() <= if counter.is_some() { 1.18 } else { 0.45 }
+                                && !counter.is_some_and(|(id, _)| id != red_moon::ID)
+                                && !target.is_some_and(|(_, distance, _)| distance <= d)
+                        })
+                    {
+                        let kind = if perfect.is_some() {
+                            FpsDamageKind::PlayerCounter
+                        } else {
+                            FpsDamageKind::PlayerMelee
                         };
+                        let landed = self.strike_moon(
+                            self.player_status_effects.outgoing_damage(strength),
+                            kind,
+                            damage,
+                        );
+                        if let Some(perfect) = perfect {
+                            self.parry.confirm_counter(perfect, landed);
+                        }
+                        blade.event = Some(BladeEvent::Hit);
+                    } else if let Some((i, _, _)) = target {
                         self.blade_hit(i, strength, perfect, damage)?;
                         blade.event = Some(BladeEvent::Hit);
                     } else if counter.is_some() {

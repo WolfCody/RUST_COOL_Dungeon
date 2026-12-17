@@ -2,6 +2,8 @@ package com.shatteredpixel.shatteredpixeldungeon.utils;
 
 import com.badlogic.gdx.Gdx;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
+import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.levels.RedMoonLevel;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.watabou.utils.RuntimeDiagnostics;
 
@@ -356,6 +358,24 @@ public final class RustFpsBridge implements AutoCloseable {
             throw new IllegalStateException("Could not bind black_Wolf_Dzek viewmodel");
         }
 
+        if (level != null && level.isCurrentFloor() && Dungeon.level instanceof RedMoonLevel) {
+            moonLevel = (RedMoonLevel)Dungeon.level;
+            if (!nativeEnterMoon(handle, moonLevel.defeated(), moonLevel.bossState())) {
+                close();
+                throw new IllegalStateException("Invalid Red Moon campaign court");
+            }
+            if (!moonLevel.defeated()) moonSave = new int[32];
+        }
+        if (moonLevel != null || (level == null && redMoon)) {
+            moonFrame = new float[MOON_GLOW + 1];
+            try {
+                readMoon(0);
+            } catch (RuntimeException error) {
+                close();
+                throw error;
+            }
+        }
+
         long initialDoorVersion = nativeDoorPanelVersion(handle);
         int doorPanelFloatCount = initialDoorVersion < 0 ? -1 : (int)initialDoorVersion;
         if (doorPanelFloatCount < 0 || doorPanelFloatCount % DOOR_PANEL_FLOAT_STRIDE != 0
@@ -380,6 +400,39 @@ public final class RustFpsBridge implements AutoCloseable {
         }
         ak47GpuVertices = new float[
                 triangleCount * 3 * GPU_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS];
+    }
+
+    // Ten column-major matrices followed by the presentation state.
+    public static final int MOON_HP = 160, MOON_PHASE = 161, MOON_LINE = 162,
+            MOON_ACTION = 163, MOON_PROGRESS = 164, MOON_DEFEATED = 165, MOON_GLOW = 166;
+    private RedMoonLevel moonLevel;
+    private int[] moonSave;
+    private float[] moonFrame;
+
+    private static native boolean nativeEnterMoon(long handle, boolean cleared, int[] saved);
+    private static native boolean nativeMoonFrame(long handle, int choice, float[] frame, int[] saved);
+    private static native float[] nativeMoonVertices();
+
+    private void readMoon(int choice) {
+        if (!nativeMoonFrame(handle, choice, moonFrame, moonSave))
+            throw new IllegalStateException("Red Moon pose unavailable");
+        if (moonSave != null && level.isCurrentFloor()) {
+            boolean cleared = moonFrame[MOON_DEFEATED] != 0;
+            moonLevel.syncBossState(moonSave, cleared);
+            if (cleared) moonSave = null;
+        }
+    }
+
+    public void chooseMoonReply(int choice) {
+        if (moonFrame != null && handle != 0) readMoon(choice);
+    }
+
+    public float[] moonBossFrame() { return moonFrame; }
+    public float[] moonBossPalette() {
+        return moonFrame != null && moonFrame[MOON_DEFEATED] == 0 ? moonFrame : null;
+    }
+    public float[] moonBossVertices() {
+        return moonBossPalette() == null ? null : nativeMoonVertices();
     }
 
     public boolean usesBlackWolfDzek() { return blackWolfDzek; }
@@ -888,8 +941,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public int worldMeshVertexCount() { return worldMeshVertexCount; }
     public long worldUploadGeneration() { return worldUploadGeneration; }
 
-    private int[] floorTiles() { return level == null ? NO_TILES : level.floorTileVisuals; }
-    private int[] wallTiles() { return level == null ? NO_TILES : level.wallTileVisuals; }
+    private int[] floorTiles() { return level == null || moonLevel != null ? NO_TILES : level.floorTileVisuals; }
+    private int[] wallTiles() { return level == null || moonLevel != null ? NO_TILES : level.wallTileVisuals; }
 
     private float[] readLegacyWorld() {
         float[] vertices = new float[worldMeshVertexCount * GPU_VERTEX_STRIDE];
@@ -1023,6 +1076,7 @@ public final class RustFpsBridge implements AutoCloseable {
         if (checkpoint) {
             RuntimeDiagnostics.mark("RustFpsBridge: nativeStep " + diagnosticStep + " complete");
         }
+        if (moonFrame != null) readMoon(0);
         if (checkpoint) RuntimeDiagnostics.mark("RustFpsBridge: world mesh refresh begin");
         refreshWorldMesh((long)state[WORLD_MESH_REVISION]);
         if (checkpoint) RuntimeDiagnostics.mark("RustFpsBridge: door panel refresh begin");

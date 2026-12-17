@@ -63,6 +63,7 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.HallsBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.HallsLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.LastLevel;
+import com.shatteredpixel.shatteredpixeldungeon.levels.RedMoonLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.MiningLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.PrisonBossLevel;
@@ -100,6 +101,9 @@ import java.util.Locale;
 import java.util.TimeZone;
 
 public class Dungeon {
+
+	public static final int RED_MOON_DEPTH = 26;
+	public static final int AMULET_DEPTH = RED_MOON_DEPTH + 1;
 
 	//enum of items which have limited spawns, records how many have spawned
 	//could all be their own separate numbers, but this allows iterating, much nicer for bundling/initializing.
@@ -353,7 +357,10 @@ public class Dungeon {
 				case 25:
 					level = new HallsBossLevel();
 					break;
-				case 26:
+				case RED_MOON_DEPTH:
+					level = new RedMoonLevel();
+					break;
+				case AMULET_DEPTH:
 					level = new LastLevel();
 					break;
 				default:
@@ -441,11 +448,12 @@ public class Dungeon {
 	}
 	
 	public static boolean bossLevel() {
-		return bossLevel( depth );
+		// Existing saves may already have the old Amulet floor at 26.
+		return !(level instanceof LastLevel && depth == RED_MOON_DEPTH) && bossLevel( depth );
 	}
 	
 	public static boolean bossLevel( int depth ) {
-		return depth == 5 || depth == 10 || depth == 15 || depth == 20 || depth == 25;
+		return depth == 5 || depth == 10 || depth == 15 || depth == 20 || depth == 25 || depth == RED_MOON_DEPTH;
 	}
 
 	//value used for scaling of damage values and other effects.
@@ -489,6 +497,7 @@ public class Dungeon {
 		}
 		
 		hero.pos = pos;
+		if (level instanceof RedMoonLevel) ((RedMoonLevel)level).onArrival(hero);
 
 		if (hero.buff(AscensionChallenge.class) != null){
 			hero.buff(AscensionChallenge.class).onLevelSwitch();
@@ -796,7 +805,7 @@ public class Dungeon {
 			}
 
 			droppedItems = new SparseArray<>();
-			for (int i=1; i <= 26; i++) {
+			for (int i=1; i <= AMULET_DEPTH; i++) {
 
 				//dropped items
 				ArrayList<Item> items = new ArrayList<>();
