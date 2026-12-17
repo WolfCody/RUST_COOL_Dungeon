@@ -24,6 +24,7 @@ package com.shatteredpixel.shatteredpixeldungeon.tiles;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.levels.HallsBossLevel;
+import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.MiningLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.watabou.noosa.TextureFilm;
@@ -41,6 +42,35 @@ public class WallBlockingTilemap extends Tilemap {
 	private static final int BLOCK_ALL      = 2;
 	private static final int BLOCK_BELOW    = 3;
 
+	private static boolean nativeAvailable = true;
+	private static final int FULL = 0, CELL = 1, AREA = 2;
+
+	private static native long nativeUpdate(int width, int[] tiles, boolean[] visited,
+			boolean[] mapped, boolean[] discoverable, boolean mining, boolean boss,
+			int[] output, int mode, int x, int y, int dx, int dy);
+
+	private boolean updateNative(int mode, int x, int y, int dx, int dy) {
+		if (!nativeAvailable || getClass() != WallBlockingTilemap.class) return false;
+		Level level = Dungeon.level;
+		try {
+			// Non-negative results pack the two inclusive dirty corners.
+			long dirty = nativeUpdate(mapWidth, level.map, level.visited, level.mapped,
+					level.discoverable, level instanceof MiningLevel, level instanceof HallsBossLevel,
+					data, mode, x, y, dx, dy);
+			if (dirty == -1) return false;
+			if (mode == FULL) {
+				super.updateMap();
+			} else if (dirty >= 0) {
+				super.updateMapCell((int)(dirty >>> 32));
+				super.updateMapCell((int)dirty);
+			}
+			return true;
+		} catch (UnsatisfiedLinkError oldLibrary) {
+			nativeAvailable = false;
+			return false;
+		}
+	}
+
 	public WallBlockingTilemap() {
 		super(Assets.Environment.WALL_BLOCKING, new TextureFilm( Assets.Environment.WALL_BLOCKING, SIZE, SIZE ) );
 		map( new int[Dungeon.level.length()], Dungeon.level.width());
@@ -48,6 +78,7 @@ public class WallBlockingTilemap extends Tilemap {
 
 	@Override
 	public synchronized void updateMap() {
+		if (updateNative(FULL, 0, 0, 0, 0)) return;
 		for (int cell = 0; cell < data.length; cell++) {
 			//force all top/bottom row, and none-discoverable cells to cleared
 			if (!Dungeon.level.discoverable[cell]
@@ -66,6 +97,7 @@ public class WallBlockingTilemap extends Tilemap {
 	
 	@Override
 	public synchronized void updateMapCell(int cell) {
+		if (updateNative(CELL, cell, 0, 0, 0)) return;
 
 		//FIXME this is to address the wall blocking looking odd on the new yog floor.
 		// The true solution is to improve the fog of war so the blockers aren't necessary.
@@ -227,6 +259,7 @@ public class WallBlockingTilemap extends Tilemap {
 	}
 
 	public synchronized void updateArea(int x, int y, int w, int h) {
+		if (updateNative(AREA, x, y, w, h)) return;
 		int cell;
 		for (int i = x; i <= x+w; i++){
 			for (int j = y; j <= y+h; j++){

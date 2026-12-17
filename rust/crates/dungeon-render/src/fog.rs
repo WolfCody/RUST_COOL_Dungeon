@@ -12,7 +12,7 @@ pub struct Fog<'a> {
 
 impl Fog<'_> {
     fn wall(&self, i: usize) -> bool {
-        matches!(self.tiles[i], -1 | 4 | 12 | 16 | 21 | 22 | 27)
+        crate::wall_blocking::is_wall(self.tiles[i])
     }
 
     fn shade(&self, i: usize) -> usize {

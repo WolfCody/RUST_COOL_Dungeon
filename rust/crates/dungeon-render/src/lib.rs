@@ -17,4 +17,5 @@ pub mod raycast;
 pub mod surface_lighting;
 pub mod title_menu;
 pub mod viewmodel;
+pub mod wall_blocking;
 pub mod world_mesh;
