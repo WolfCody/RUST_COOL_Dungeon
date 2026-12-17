@@ -1585,6 +1585,11 @@ impl FpsRuntime {
         self.mirrors.map(|slot| slot.map(|image| image.position))
     }
 
+    pub fn mirror_render_poses(&self) -> [Option<(f32, f32)>; crate::mirror::COUNT] {
+        self.mirrors
+            .map(|slot| slot.map(crate::mirror::Image::pose))
+    }
+
     fn update_mirrors(
         &mut self,
         delta: f32,
@@ -1605,18 +1610,25 @@ impl FpsRuntime {
             let Some(mut image) = self.mirrors[index] else {
                 continue;
             };
-            let target = image.tick(index, delta, candidates, collision, |position| {
-                !crate::mirror::overlaps(position, self.player.position())
-                    && candidates.iter().all(|enemy| {
-                        !enemy.alive || !crate::mirror::overlaps(position, enemy.position)
-                    })
-                    && self.mirrors.iter().enumerate().all(|(other, slot)| {
-                        other == index
-                            || slot.map_or(true, |mirror| {
-                                !crate::mirror::overlaps(mirror.position, position)
-                            })
-                    })
-            });
+            let target = image.tick(
+                index,
+                delta,
+                self.player.position(),
+                candidates,
+                collision,
+                |position| {
+                    !crate::mirror::overlaps(position, self.player.position())
+                        && candidates.iter().all(|enemy| {
+                            !enemy.alive || !crate::mirror::overlaps(position, enemy.position)
+                        })
+                        && self.mirrors.iter().enumerate().all(|(other, slot)| {
+                            other == index
+                                || slot.map_or(true, |mirror| {
+                                    !crate::mirror::overlaps(mirror.position, position)
+                                })
+                        })
+                },
+            );
             self.mirrors[index] = Some(image);
             if let Some(target_id) = target {
                 // The ally's hit credits its caster as in the original campaign.

@@ -240,6 +240,18 @@ impl<'a> GridCollision<'a> {
             && self.can_occupy(position, radius)
     }
 
+    // Spawn policy is stricter than pathing: allies may walk along a safe
+    // corridor over stairs and other non-solid floor markers without using them.
+    pub(crate) fn mirror_step(self, from: Vec2, to: Vec2, radius: f32) -> bool {
+        self.cell_at(to).is_some_and(|cell| {
+            self.teleport_walkable(cell)
+                && self
+                    .teleport_policy
+                    .map_or(true, |p| !p.occupied.contains(&cell))
+        }) && self.can_traverse(from, to, radius)
+            && self.can_occupy(to, radius)
+    }
+
     fn teleport_landing(self, cell: usize) -> bool {
         self.teleport_walkable(cell)
             && self.teleport_policy.map_or(true, |p| {

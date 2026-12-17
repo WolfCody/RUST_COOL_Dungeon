@@ -24,7 +24,9 @@ or scroll used in its recipe.
   secret terrain persistently, while retaining the brief Rust scanner pulse.
 
 Mirror Image places up to two one-HP copies near the hero. They pursue
-nearby visible hostiles and deal two damage per hit. After their first
+nearby visible hostiles, investigate their last sighting, and regroup with
+the hero when no enemy is present. Rust publishes their running and strike
+poses; they deal two damage per hit. After their first
 strike, they can divert actual enemy attacks and projectiles. Copies are
 session-local and do not inherit the equipped 2D weapon's enchantments,
 damage rolls or talent procs.
