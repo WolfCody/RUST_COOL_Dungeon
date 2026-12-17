@@ -5753,6 +5753,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             start,
             session.last_step_count,
             session.dropped_seconds,
+            frame_seconds,
             copied_floats * std::mem::size_of::<jfloat>(),
         ) {
             drop(guard);
@@ -8831,6 +8832,16 @@ mod tests {
         assert_eq!(nearby_secret_door(&tiles, 5, 5, Vec2::new(-0.1, 1.5)), None);
         tiles[8] = DOOR_TILE;
         assert_eq!(nearby_secret_door(&tiles, 5, 5, Vec2::new(2.7, 1.5)), None);
+    }
+
+    #[test]
+    fn android_frame_cap_explains_one_hundred_thirty_three_ms_drop() {
+        let mut clock =
+            FixedStepClock::new(SIMULATION_HZ, MAX_FRAME_SECONDS, MAX_STEPS_PER_FRAME).unwrap();
+        // Noosa caps the elapsed input at 200 ms. Rust can run at most 8 ticks.
+        let frame = clock.advance(f64::from(0.2_f32)).unwrap();
+        assert_eq!(frame.fixed_steps, 8);
+        assert!((frame.dropped_seconds * 1000.0 - 133.3333).abs() < 0.001);
     }
 
     #[test]
