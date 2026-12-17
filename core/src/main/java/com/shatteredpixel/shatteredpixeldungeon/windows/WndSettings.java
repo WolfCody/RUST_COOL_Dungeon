@@ -30,6 +30,8 @@ import com.shatteredpixel.shatteredpixeldungeon.messages.Languages;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.TitleScene;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.WelcomeScene;
 import com.shatteredpixel.shatteredpixeldungeon.services.news.News;
 import com.shatteredpixel.shatteredpixeldungeon.services.updates.Updates;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
@@ -205,6 +207,12 @@ public class WndSettings extends WndTabbed {
 	@Override
 	public void hide() {
 		super.hide();
+		// Display, font and language changes that need relayout already request
+		// it when applied. Closing a front-menu overlay must not tear down the
+		// corridor or replace its glyph atlas just to discard language previews.
+		if (Game.scene() instanceof TitleScene || Game.scene() instanceof WelcomeScene) {
+			return;
+		}
 		//resets generators because there's no need to retain chars for languages not selected
 		ShatteredPixelDungeon.seamlessResetScene(new Game.SceneChangeCallback() {
 			@Override

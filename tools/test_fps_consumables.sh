@@ -16,6 +16,7 @@ tests=(
     FpsMightElixirTest FpsHoneyedElixirTest
     FpsRechargingTest FpsMirrorImageTest FpsPrismaticImageTest FpsExoticStaminaTest FpsMasteryPotionTest
     FpsAquaticElixirTest FpsMysticalEnergyTest FpsPassageTest FpsCampaignDialogueTest FpsProximityTest
+    FpsMenuSettingsTest
     FpsSpectatorFlightTest
     FpsWorldUploadTest
     FpsSnapshotReuseTest
