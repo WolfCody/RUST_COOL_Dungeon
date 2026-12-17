@@ -65,6 +65,11 @@ These checks do not replace Android playtesting.
   Already boosted tiers are disabled. Canceling even an unidentified potion
   keeps the bottle and its label; only the confirmed drink identifies and
   debits it. The original saved talent tracker works in either mode.
+- **Read on gear:** Enchantment offers three original campaign enchantments
+  or glyphs for an eligible item. The choice applies after the regular 3D
+  reading animation. Canceling either picker or losing the target retains
+  the scroll. The original campaign item stores the enchantment; this does
+  not port any remaining 2D-only combat procs to 3D.
 - **Read:** Divination reveals up to four unknown potion, scroll, and ring
   types using the original campaign knowledge selection. Its typed 450 ms
   receipt is independent of ordinary Identify; the original exotic/base
@@ -132,7 +137,7 @@ These checks do not replace Android playtesting.
 | Family | Items |
 | --- | --- |
 | 5 exotic potions | Corrosive Gas, Dragon's Breath, Shrouding Fog, Snap Freeze, Storm Clouds |
-| 6 exotic scrolls | Anti-Magic, Challenge, Dread, Enchantment, Metamorphosis, Siren's Song |
+| 5 exotic scrolls | Anti-Magic, Challenge, Dread, Metamorphosis, Siren's Song |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
 | 3 elixirs | Dragon's Blood, Icy Touch, Toxic Essence |
 
