@@ -6,6 +6,7 @@ java.sourceCompatibility = java.targetCompatibility = appJavaCompatibility
 dependencies {
     api project(':SPD-classes')
     implementation project(':services')
+    testRuntimeOnly "com.badlogicgames.gdx:gdx-platform:$gdxVersion:natives-desktop"
 }
 
 // Integration checks run against the real host cdylib, independent of the
@@ -57,6 +58,17 @@ def campaignChecks = tasks.register('testCampaignJni') {
     }
     campaignChecks.configure { dependsOn comparison }
 }
+
+def dzekAtlasCheck = tasks.register('testDzekAtlas', JavaExec) {
+    group = 'verification'
+    description = 'Decode both Wolf Operator atlases with the native LibGDX Pixmap decoder.'
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.shatteredpixel.shatteredpixeldungeon.scenes.DzekAtlasTest'
+    args rootProject.projectDir.absolutePath
+}
+campaignChecks.configure { dependsOn dzekAtlasCheck }
+
 
 // Run after cargo build --manifest-path rust/Cargo.toml --release -p dungeon-android
 tasks.register('benchCampaignGeneration', JavaExec) {

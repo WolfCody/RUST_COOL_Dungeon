@@ -7,6 +7,7 @@ import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.TextureData;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
@@ -84,11 +85,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "precision highp float;",
             "uniform sampler2D u_atlas;",
             "uniform sampler2D u_black_Wolf_Dzek;",
+            "uniform bool u_dzekAtlasReady;",
             "in vec2 v_uv;",
             "in vec3 v_tint;",
             "out vec4 fragColor;",
             "void main() {",
-            "  vec3 texel = v_uv.x <= -1.0 ? texture(u_black_Wolf_Dzek, vec2(-v_uv.x - 1.0, v_uv.y)).rgb",
+            "  vec3 texel = v_uv.x <= -1.0 ? (u_dzekAtlasReady ? texture(u_black_Wolf_Dzek, vec2(-v_uv.x - 1.0, v_uv.y)).rgb : vec3(0.14, 0.14, 0.16))",
             "                               : texture(u_atlas, v_uv).rgb;",
             "  fragColor = vec4(texel * v_tint, 1.0);",
             "}");
@@ -202,6 +204,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform float u_viewmodelPass;",
             "uniform sampler2D u_tileAtlas;",
             "uniform sampler2D u_black_Wolf_Dzek;",
+            "uniform bool u_dzekAtlasReady;",
             "uniform sampler2D u_waterTexture;",
             "uniform vec2 u_waterUvScale;",
             "uniform float u_waterOffset;",
@@ -232,7 +235,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float stoneGrain = 0.965 + 0.035 * fract(sin(dot(floor(v_uv * 8.0), vec2(12.9898, 78.233))) * 43758.5453);",
             "  vec3 albedo = v_color.rgb;",
             "  if (u_viewmodelPass > 0.5 && v_uv.x <= -1.0) {",
-            "    albedo *= texture(u_black_Wolf_Dzek, vec2(-v_uv.x - 1.0, v_uv.y)).rgb;",
+            "    albedo *= u_dzekAtlasReady ? texture(u_black_Wolf_Dzek, vec2(-v_uv.x - 1.0, v_uv.y)).rgb : vec3(0.14, 0.14, 0.16);",
             "  }",
             // Scroll material tags are confined to the foreground pass. The
             // original item atlas supplies ink, not the silhouette of the 3D paper.
@@ -707,11 +710,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         jackAtlas.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         bladeAtlas = new Texture(Gdx.files.internal("fps_models/jack_blade_texture.png"));
         bladeAtlas.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-        black_Wolf_Dzek = blackWolfDzek
-                ? new Texture(Gdx.files.internal("fps_models/black_Wolf_Dzek.png")) : null;
-        if (black_Wolf_Dzek != null) {
-            black_Wolf_Dzek.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
-        }
+        black_Wolf_Dzek = blackWolfDzek ? loadDzekAtlas() : null;
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: world shader created");
         beamShader = new ShaderProgram(BEAM_VERTEX, BEAM_FRAGMENT);
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: beam shader created");
@@ -1133,6 +1132,19 @@ public final class FpsGpuRenderer implements AutoCloseable {
         Texture texture = new Texture(new PixmapTextureData(pixels, pixels.getFormat(), false, false, true));
         texture.setFilter(filter, filter);
         texture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
+        return texture;
+    }
+
+    private static Texture loadDzekAtlas() {
+        com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: loading black_Wolf_Dzek atlas");
+        TextureData data = DzekAtlas.decode(Gdx.files.internal(DzekAtlas.PATH));
+        if (data == null) {
+            // Both foreground shaders use a neutral dark material rather than
+            // sampling a different atlas. Keep the geometry and sockets intact.
+            return null;
+        }
+        Texture texture = new Texture(data);
+        texture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         return texture;
     }
 
@@ -1578,6 +1590,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         atlas.bind(0);
         jackShader.setUniformi("u_atlas", 0);
         jackShader.setUniformi("u_black_Wolf_Dzek", 5);
+        jackShader.setUniformi("u_dzekAtlasReady", black_Wolf_Dzek != null ? 1 : 0);
         jackShader.setUniformMatrix("u_projViewTrans", weaponCamera.combined);
         jackShader.setUniformMatrix("u_model", modelMatrix);
         jackShader.setUniformMatrix4fv("u_joints[0]", vertices, paletteOffset,
@@ -1598,6 +1611,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     lampIntensity, 0.0f, modelMatrix);
             (black_Wolf_Dzek == null ? itemTexture : black_Wolf_Dzek).bind(5);
             worldShader.setUniformi("u_black_Wolf_Dzek", 5);
+            worldShader.setUniformi("u_dzekAtlasReady", black_Wolf_Dzek != null ? 1 : 0);
             itemTexture.bind(0);
             weaponMesh.render(worldShader, GL20.GL_TRIANGLES, 0, vertexCount);
         } finally {
