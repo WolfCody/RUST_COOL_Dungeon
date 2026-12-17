@@ -123,3 +123,10 @@
 -keep class com.shatteredpixel.shatteredpixeldungeon.levels.painters.WaterPainter {
     native <methods>;
 }
+
+-keep class com.shatteredpixel.shatteredpixeldungeon.levels.painters.TrapPainter {
+    native <methods>;
+}
+-keepclassmembers class * implements com.shatteredpixel.shatteredpixeldungeon.levels.painters.TrapPainter$Bridge {
+    public *;
+}

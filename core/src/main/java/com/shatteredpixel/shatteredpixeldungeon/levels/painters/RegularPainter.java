@@ -425,6 +425,8 @@ public abstract class RegularPainter extends Painter {
 	}
 	
 	protected void paintTraps( Level l, ArrayList<Room> rooms ) {
+		TrapPainter.Bridge bridge = new TrapPlacementBridge(l);
+		if (TrapPainter.tryRooms(l, rooms, nTraps, trapClasses, trapChances, bridge)) return;
 		ArrayList<Integer> validCells = new ArrayList<>();
 		
 		if (!rooms.isEmpty()){
@@ -444,6 +446,8 @@ public abstract class RegularPainter extends Painter {
 			}
 		}
 		
+		if (TrapPainter.tryCells(l, validCells, nTraps, trapClasses, trapChances, bridge)) return;
+
 		//no more than one trap every 5 valid tiles.
 		nTraps = Math.min(nTraps, validCells.size()/5);
 
@@ -503,4 +507,33 @@ public abstract class RegularPainter extends Painter {
 		}
 	}
 	
+
+	/** Object/RNG adapter for the Rust trap placement driver. */
+	private final class TrapPlacementBridge implements TrapPainter.Bridge {
+		private final Level level;
+		private Trap trap;
+		private boolean started;
+		TrapPlacementBridge(Level level) { this.level = level; }
+
+		@Override public float begin(int capped) {
+			started = true;
+			nTraps = capped;
+			return TrapMechanism.revealHiddenTrapChance();
+		}
+		@Override public boolean started() { return started; }
+		@Override public float unit() { return Random.Float(); }
+		@Override public int select(int kind, int allCount, int openCount) {
+			trap = Reflection.newInstance(trapClasses[kind].asSubclass(Trap.class));
+			boolean open = trap.avoidsClosedSpaces && openCount != 0;
+			int rank = Random.Int(open ? openCount : allCount);
+			return open ? rank | Integer.MIN_VALUE : rank;
+		}
+		@Override public void place(int pos, boolean reveal) {
+			if (reveal) trap.reveal(); else trap.hide();
+			level.setTrap(trap, pos);
+			level.map[pos] = trap.visible ? Terrain.TRAP : Terrain.SECRET_TRAP;
+			trap = null;
+		}
+	}
+
 }

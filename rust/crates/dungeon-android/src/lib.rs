@@ -28,6 +28,7 @@ mod tavern;
 mod terrain_jni;
 mod title_menu_jni;
 mod town_jukebox_jni;
+mod trap_placement_jni;
 mod vertical_corridor_jni;
 mod viewmodel_jni;
 mod vision_jni;

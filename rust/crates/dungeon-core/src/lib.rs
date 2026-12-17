@@ -52,6 +52,7 @@ pub mod surface_town;
 pub mod terrain_height;
 pub mod terrain_masks;
 pub mod town_jukebox;
+pub mod trap_placement;
 pub mod vertical_corridor;
 pub mod visibility;
 pub mod water_overlay;
