@@ -95,6 +95,13 @@ These checks do not replace Android playtesting.
   Stasis-bound legacy 2D guardians are not converted or duplicated; casting
   is blocked with the scroll retained. Its deterministic native strike and
   defense do not execute 2D rings, armor glyphs, or the original death fade.
+- **Read:** Metamorphosis opens a paused 3D picker for the hero's original
+  class talents (not subclass or armor abilities), with one eligible
+  replacement offered per other class. The rune marker preserves the old
+  talent's slot and points and saves the replacement in the original
+  campaign format. Canceling or invalidating the choice retains even an
+  unknown scroll; it is revealed and spent only after a successful cast.
+  Vision talents refresh campaign fog without invoking 2D auto-targeting.
 - **Read:** Mystical Energy restores charges to uncursed equipped artifacts
   for 30 pulses, not to wands or firearms. Pending pulses are saved; a mode
   switch carries the remaining whole pulses through the original buff.
@@ -142,7 +149,7 @@ These checks do not replace Android playtesting.
 | Family | Items |
 | --- | --- |
 | 5 exotic potions | Corrosive Gas, Dragon's Breath, Shrouding Fog, Snap Freeze, Storm Clouds |
-| 4 exotic scrolls | Challenge, Dread, Metamorphosis, Siren's Song |
+| 3 exotic scrolls | Challenge, Dread, Siren's Song |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
 | 3 elixirs | Dragon's Blood, Icy Touch, Toxic Essence |
 

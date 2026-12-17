@@ -495,6 +495,15 @@ public enum Talent {
 	}
 
 	public static void onTalentUpgraded( Hero hero, Talent talent ){
+		onTalentUpgraded(hero, talent, true);
+	}
+
+	/** Persist campaign talent effects without running the 2D auto-targeting callback. */
+	public static void onTalentUpgradedForFps(Hero hero, Talent talent) {
+		onTalentUpgraded(hero, talent, false);
+	}
+
+	private static void onTalentUpgraded(Hero hero, Talent talent, boolean legacyTargeting) {
 		//for metamorphosis
 		if (talent == IRON_WILL && hero.heroClass != HeroClass.WARRIOR){
 			Buff.affect(hero, BrokenSeal.WarriorShield.class);
@@ -547,7 +556,7 @@ public enum Talent {
 
 		if (talent == HEIGHTENED_SENSES || talent == FARSIGHT || talent == DIVINE_SENSE){
 			Dungeon.observe();
-			Dungeon.hero.checkVisibleMobs();
+			if (legacyTargeting) hero.checkVisibleMobs();
 		}
 
 		if (talent == TWIN_UPGRADES || talent == DESPERATE_POWER

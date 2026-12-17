@@ -33,6 +33,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ExoticScrol
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfDivination;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfPassage;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfForesight;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfMetamorphosis;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfPsionicBlast;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfAntiMagic;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Foresight;
@@ -71,6 +72,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Vulnerable;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Weakness;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Talent;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfDivineInspiration;
 import com.shatteredpixel.shatteredpixeldungeon.ui.TalentsPane;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
@@ -371,6 +373,7 @@ public final class RustFpsScene extends PixelScene {
     private long tacticalScrollToken;
     private int tacticalScrollQuantity;
     private int tacticalDivineTier;
+    private FpsMetamorphosis.Choice tacticalMetamorphosis;
     private String fpsHudFeedback;
     private float fpsHudFeedbackSeconds;
     private float bossTickSeconds;
@@ -1198,6 +1201,7 @@ public final class RustFpsScene extends PixelScene {
     private static final int EXOTIC_ENCHANTMENT = 9;
     private EnchantmentOffer pendingEnchantment;
     private static final int EXOTIC_ANTI_MAGIC = 7;
+    private static final int EXOTIC_METAMORPHOSIS = 10;
 
     private static int directExoticScrollCode(Item item) {
         if (item instanceof ScrollOfPrismaticImage) {
@@ -1207,6 +1211,7 @@ public final class RustFpsScene extends PixelScene {
         if (item instanceof ScrollOfForesight) return 2;
         if (item instanceof ScrollOfPsionicBlast) return 6;
         if (item instanceof ScrollOfAntiMagic) return EXOTIC_ANTI_MAGIC;
+        if (item instanceof ScrollOfMetamorphosis) return EXOTIC_METAMORPHOSIS;
         if (item instanceof ScrollOfPassage) return EXOTIC_PASSAGE;
         if (item instanceof ScrollOfMysticalEnergy) return 4;
         if (item instanceof ScrollOfEnchantment) return EXOTIC_ENCHANTMENT;
@@ -1513,6 +1518,9 @@ public final class RustFpsScene extends PixelScene {
             if (exoticScrollCode == EXOTIC_ENCHANTMENT) {
                 return openEnchantmentPicker((ScrollOfEnchantment)source, appearance);
             }
+            if (exoticScrollCode == EXOTIC_METAMORPHOSIS) {
+                return openMetamorphosis((ScrollOfMetamorphosis)source, appearance);
+            }
             if (exoticScrollCode != 0) {
                 float[] psionicResistance = source instanceof ScrollOfPsionicBlast
                         && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
@@ -1601,6 +1609,80 @@ public final class RustFpsScene extends PixelScene {
         tacticalScrollQuantity = 0;
         tacticalDivineTier = 0;
         pendingEnchantment = null;
+        tacticalMetamorphosis = null;
+    }
+
+    private boolean canSelectMetamorphosis(Hero hero, ScrollOfMetamorphosis source, int quantity) {
+        return hero != null && Dungeon.hero == hero && hero.isAlive() && bridge != null
+                && activeCampaignScene == this && Game.scene() == this && !Game.switchingScene()
+                && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+                && isCampaignItemOwned(source) && source.quantity() == quantity
+                && source.canReadForFps(hero);
+    }
+
+    private boolean openMetamorphosis(ScrollOfMetamorphosis source, int appearance) {
+        Hero hero = Dungeon.hero;
+        int quantity = source.quantity();
+        if (campaignDialogue || tacticalScrollToken != 0 || !canSelectMetamorphosis(hero, source, quantity)) {
+            return true;
+        }
+        var tiers = new java.util.ArrayList<Integer>();
+        var labels = new java.util.ArrayList<String>();
+        for (int tier = 0; tier < Talent.MAX_TALENT_TIERS; tier++) {
+            if (!FpsMetamorphosis.sources(hero, tier).isEmpty()) {
+                tiers.add(tier);
+                labels.add(Messages.titleCase(Messages.get(TalentsPane.class, "tier", tier + 1)));
+            }
+        }
+        if (tiers.isEmpty()) return true;
+        if (inventoryOpen) setInventoryOpen(false);
+        clearInputState();
+        positionInteractionLabel(null);
+        campaignDialogue = campaignDialogueReady = true;
+        campaignDialogueQuietFrame = false;
+        String title = Messages.titleCase(source.name());
+        showCampaignWindow(new WndOptions(title,
+                Messages.get(ScrollOfMetamorphosis.class, "choose_desc"), labels.toArray(new String[0])) {
+            @Override protected void onSelect(int index) {
+                if (index < 0 || index >= tiers.size() || !canSelectMetamorphosis(hero, source, quantity)) return;
+                int tier = tiers.get(index);
+                var originals = FpsMetamorphosis.sources(hero, tier);
+                showCampaignWindow(new WndOptions(title, Messages.get(ScrollOfMetamorphosis.class, "choose_desc"),
+                        originals.stream().map(Talent::title).toArray(String[]::new)) {
+                    @Override protected void onSelect(int original) {
+                        if (original < 0 || original >= originals.size()
+                                || !canSelectMetamorphosis(hero, source, quantity)) return;
+                        Talent old = originals.get(original);
+                        var choices = FpsMetamorphosis.choices(hero, tier, old);
+                        if (choices.isEmpty()) return;
+                        showCampaignWindow(new WndOptions(title,
+                                Messages.get(ScrollOfMetamorphosis.class, "replace_desc"),
+                                choices.stream().map(c -> c.to.title()).toArray(String[]::new)) {
+                            @Override protected boolean hasInfo(int index) { return true; }
+                            @Override protected void onInfo(int index) {
+                                if (index >= 0 && index < choices.size()) {
+                                    var choice = choices.get(index);
+                                    showCampaignWindow(new WndOptions(choice.to.title(), choice.to.desc(true)));
+                                }
+                            }
+                            @Override protected void onSelect(int replacement) {
+                                if (replacement < 0 || replacement >= choices.size() || tacticalScrollToken != 0
+                                        || !canSelectMetamorphosis(hero, source, quantity)) return;
+                                var selected = choices.get(replacement);
+                                if (!selected.current(hero)) return;
+                                long token = bridge.reserveExoticScroll(EXOTIC_METAMORPHOSIS, appearance, quantity, null);
+                                if (token <= 0) return;
+                                tacticalScrollSource = source;
+                                tacticalScrollQuantity = quantity;
+                                tacticalMetamorphosis = selected;
+                                tacticalScrollToken = token;
+                            }
+                        });
+                    }
+                });
+            }
+        });
+        return true;
     }
 
     private static int divineBoostedTiers(Hero hero) {
@@ -1822,6 +1904,7 @@ public final class RustFpsScene extends PixelScene {
         if (tacticalScrollToken != 0 && (!ownsReservedConsumable()
                 || (tacticalScrollSource instanceof Scroll
                         && !((Scroll)tacticalScrollSource).canReadForFps(Dungeon.hero))
+                || (tacticalMetamorphosis != null && !tacticalMetamorphosis.current(Dungeon.hero))
                 || (tacticalSpiritTarget != null
                         && ScrollOfRemoveCurse
                                 .adjacentSpirit(Dungeon.hero) != tacticalSpiritTarget)
@@ -2333,6 +2416,14 @@ public final class RustFpsScene extends PixelScene {
                             && Dungeon.hero != null && Dungeon.hero.isAlive()
                             && bridge.renewPrism(tacticalScrollToken, Dungeon.hero.lvl);
                 }
+                if (valid && exoticScrollCode == EXOTIC_METAMORPHOSIS) {
+                    valid = tacticalMetamorphosis != null
+                            && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+                            && bridge.state()[RustFpsBridge.PLAYER_ALIVE] > 0.5f
+                            && runCampaignGearMutationWithoutTurn(Dungeon.hero,
+                                    () -> tacticalMetamorphosis.apply(Dungeon.hero));
+                    if (valid) refreshTacticalCampaignWorld = true;
+                }
                 if (valid) {
                     Item source = tacticalScrollSource;
                     debitTacticalItem(source);
@@ -2346,6 +2437,9 @@ public final class RustFpsScene extends PixelScene {
                         artifactRechargeActive = true;
                         com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.CHARGEUP);
                         showFpsHudFeedback("ARTIFACTS / RECHARGING");
+                    } else if (exoticScrollCode == EXOTIC_METAMORPHOSIS) {
+                        revealTacticalItem(source);
+                        showFpsHudFeedback(tacticalMetamorphosis.to.title());
                     } else if (exoticScrollCode == EXOTIC_PRISM) {
                         revealTacticalItem(source);
                         showFpsHudFeedback("PRISMATIC GUARD / READY");
