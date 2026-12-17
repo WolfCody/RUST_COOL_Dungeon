@@ -83,11 +83,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "#version 300 es",
             "precision highp float;",
             "uniform sampler2D u_atlas;",
+            "uniform sampler2D u_black_Wolf_Dzek;",
             "in vec2 v_uv;",
             "in vec3 v_tint;",
             "out vec4 fragColor;",
             "void main() {",
-            "  fragColor = vec4(texture(u_atlas, v_uv).rgb * v_tint, 1.0);",
+            "  vec3 texel = v_uv.x <= -1.0 ? texture(u_black_Wolf_Dzek, vec2(-v_uv.x - 1.0, v_uv.y)).rgb",
+            "                               : texture(u_atlas, v_uv).rgb;",
+            "  fragColor = vec4(texel * v_tint, 1.0);",
             "}");
 
     private static final String WORLD_VERTEX = String.join("\n",
@@ -198,6 +201,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform float u_redMoon;",
             "uniform float u_viewmodelPass;",
             "uniform sampler2D u_tileAtlas;",
+            "uniform sampler2D u_black_Wolf_Dzek;",
             "uniform sampler2D u_waterTexture;",
             "uniform vec2 u_waterUvScale;",
             "uniform float u_waterOffset;",
@@ -227,6 +231,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float hardLight = ambient + diffuse * diffuseGain;",
             "  float stoneGrain = 0.965 + 0.035 * fract(sin(dot(floor(v_uv * 8.0), vec2(12.9898, 78.233))) * 43758.5453);",
             "  vec3 albedo = v_color.rgb;",
+            "  if (u_viewmodelPass > 0.5 && v_uv.x <= -1.0) {",
+            "    albedo *= texture(u_black_Wolf_Dzek, vec2(-v_uv.x - 1.0, v_uv.y)).rgb;",
+            "  }",
             // Scroll material tags are confined to the foreground pass. The
             // original item atlas supplies ink, not the silhouette of the 3D paper.
             "  if (u_viewmodelPass > 0.5 && v_color.a >= 0.849 && v_color.a <= 0.951) {",
@@ -554,6 +561,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final ShaderProgram jackShader;
     private final Texture jackAtlas;
     private final Texture bladeAtlas;
+    private final Texture black_Wolf_Dzek;
     private final ShaderProgram beamShader;
     private final ShaderProgram flashShader;
     private final ShaderProgram postShader;
@@ -685,7 +693,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     private final boolean redMoon;
 
-    public FpsGpuRenderer(FpsLevelSnapshot snapshot, boolean redMoon) {
+    public FpsGpuRenderer(FpsLevelSnapshot snapshot, boolean redMoon, boolean blackWolfDzek) {
         this.redMoon = redMoon;
         levelSnapshot = snapshot;
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating world shader");
@@ -699,6 +707,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
         jackAtlas.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         bladeAtlas = new Texture(Gdx.files.internal("fps_models/jack_blade_texture.png"));
         bladeAtlas.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        black_Wolf_Dzek = blackWolfDzek
+                ? new Texture(Gdx.files.internal("fps_models/black_Wolf_Dzek.png")) : null;
+        if (black_Wolf_Dzek != null) {
+            black_Wolf_Dzek.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        }
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: world shader created");
         beamShader = new ShaderProgram(BEAM_VERTEX, BEAM_FRAGMENT);
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: beam shader created");
@@ -1561,8 +1574,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
         gl.glCullFace(GL30.GL_BACK);
         gl.glFrontFace(GL30.GL_CCW);
         jackShader.bind();
+        (black_Wolf_Dzek == null ? atlas : black_Wolf_Dzek).bind(5);
         atlas.bind(0);
         jackShader.setUniformi("u_atlas", 0);
+        jackShader.setUniformi("u_black_Wolf_Dzek", 5);
         jackShader.setUniformMatrix("u_projViewTrans", weaponCamera.combined);
         jackShader.setUniformMatrix("u_model", modelMatrix);
         jackShader.setUniformMatrix4fv("u_joints[0]", vertices, paletteOffset,
@@ -1581,6 +1596,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
         try {
             setWorldUniforms(weaponCamera, flashPosition, flash, lampPosition, lampDirection,
                     lampIntensity, 0.0f, modelMatrix);
+            (black_Wolf_Dzek == null ? itemTexture : black_Wolf_Dzek).bind(5);
+            worldShader.setUniformi("u_black_Wolf_Dzek", 5);
             itemTexture.bind(0);
             weaponMesh.render(worldShader, GL20.GL_TRIANGLES, 0, vertexCount);
         } finally {
@@ -3534,6 +3551,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         clearFractureMeshes();
         flashlightBeamMesh.dispose();
         muzzleFlashMesh.dispose();
+        if (black_Wolf_Dzek != null) black_Wolf_Dzek.dispose();
         bladeAtlas.dispose();
         jackAtlas.dispose();
         jackShader.dispose();

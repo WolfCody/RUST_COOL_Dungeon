@@ -7,6 +7,8 @@
 //! the model-space mesh to a dedicated depth-tested GLES foreground pass.
 
 mod berserk;
+mod black_wolf_dzek;
+pub use black_wolf_dzek::{DzekMotion, ViewmodelAvatar};
 pub mod drink;
 mod jack_the_ripper;
 pub mod scroll;
@@ -43,6 +45,8 @@ pub const VIEWMODEL_METADATA_FLOATS: usize = 3;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct ViewmodelPose {
+    /// Class-gated presentation profile; defaults to the existing rig.
+    pub avatar: ViewmodelAvatar,
     /// Weapon kick from 0 (settled) to 1 (maximum shot impulse).
     pub recoil: f32,
     /// Normalized movement phase in radians.
@@ -109,6 +113,8 @@ impl std::error::Error for ViewmodelError {}
 struct MeshTriangle {
     points: [[f32; 3]; 3],
     base_color: [f32; 3],
+    /// Negative U encodes the separate black_Wolf_Dzek atlas in the GPU packet.
+    uv: Option<[[f32; 2]; 3]>,
     part: MeshPart,
 }
 
@@ -125,6 +131,7 @@ struct ViewmodelMesh {
     support_bolt_shift_y: f32,
     support_bolt_side_shift: Option<f32>,
     pistol_rig: Option<PistolRig>,
+    dzek_anchors: [[f32; 3]; 2],
 }
 
 /// Presentation-only contacts and travel in the authored mesh coordinate system.
@@ -333,6 +340,7 @@ fn build_owner_firearm_mesh(
                     triangles.push(MeshTriangle {
                         points,
                         base_color,
+                        uv: None,
                         part,
                     });
                 }
@@ -371,7 +379,7 @@ fn build_owner_firearm_mesh(
         .filter(|point| point[0] >= muzzle_hi[0] - 0.012)
         .collect();
     let (face_lo, face_hi) = contact_bounds(&muzzle_face)?;
-    let rest = anchor_black_wolf_arms(&mut triangles, &grip, &support)?;
+    let (dzek_anchors, rest) = anchor_black_wolf_arms(&mut triangles, &grip, &support)?;
     let (mag_x, _) = reload_reach(rest, [magazine_pivot[0], 0.0, 0.0], -0.34);
     let (bolt_x, bolt_y) = reload_reach(rest, bolt_target, 0.22);
     let support_bolt_side_shift =
@@ -392,6 +400,7 @@ fn build_owner_firearm_mesh(
         support_bolt_shift_x: bolt_x,
         support_bolt_shift_y: bolt_y,
         support_bolt_side_shift,
+        dzek_anchors,
         pistol_rig: match kind {
             ViewmodelKind::Makarov | ViewmodelKind::DesertEagle => Some(PistolRig {
                 rest,
@@ -474,6 +483,7 @@ fn append_box(
         triangles.push(MeshTriangle {
             points: [corners[face[0]], corners[face[1]], corners[face[2]]],
             base_color: face_color,
+            uv: None,
             part: MeshPart::Receiver,
         });
     }
@@ -518,6 +528,7 @@ fn append_part_triangle(
     triangles.push(MeshTriangle {
         points,
         base_color: color,
+        uv: None,
         part,
     });
 }
@@ -787,6 +798,7 @@ fn decode_black_wolf_arm_mesh() -> Result<Vec<MeshTriangle>, ViewmodelError> {
             triangles.push(MeshTriangle {
                 points,
                 base_color,
+                uv: None,
                 part,
             });
         }
@@ -1207,7 +1219,7 @@ fn anchor_black_wolf_arms(
     triangles: &mut Vec<MeshTriangle>,
     grip: &[[f32; 3]],
     fore_end: &[[f32; 3]],
-) -> Result<[f32; 3], ViewmodelError> {
+) -> Result<([[f32; 3]; 2], [f32; 3]), ViewmodelError> {
     let (glo, ghi) = contact_bounds(grip)?;
     let (flo, fhi) = contact_bounds(fore_end)?;
     // Contact faces of the actual model, with pads just outside the metal/polymer.
@@ -1231,7 +1243,8 @@ fn anchor_black_wolf_arms(
             }
         }
     }
-    Ok(left_target)
+    let dzek_right = [right_target[0], right_target[1], ghi[2] + 0.012];
+    Ok(([dzek_right, left_target], left_target))
 }
 
 fn reload_reach(rest: [f32; 3], target: [f32; 3], angle: f32) -> (f32, f32) {
@@ -1387,6 +1400,7 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
                     triangles.push(MeshTriangle {
                         points,
                         base_color,
+                        uv: None,
                         part,
                     });
                 }
@@ -1457,7 +1471,8 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
     // Keep the imported Black Wolf arms attached to the same viewmodel. The import
     // only replaces firearm geometry; hand anchors and support-arm reload motion
     // stay in model space and are uploaded in the same GPU stream.
-    let rest = anchor_black_wolf_arms(&mut triangles, &grip_points, &fore_end_points)?;
+    let (dzek_anchors, rest) =
+        anchor_black_wolf_arms(&mut triangles, &grip_points, &fore_end_points)?;
     let (mag_x, _) = reload_reach(rest, [magazine_pivot[0], 0.0, 0.0], -0.34);
     let (bolt_lo, bolt_hi) = contact_bounds(&bolt_points)?;
     let bolt_target = [
@@ -1482,6 +1497,7 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         support_bolt_shift_y: bolt_y,
         support_bolt_side_shift: None,
         pistol_rig: None,
+        dzek_anchors,
     })
 }
 
@@ -1704,6 +1720,7 @@ fn build_ak102_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
 
     append_ak102_detail_geometry(&mut triangles);
     append_black_wolf_arms(&mut triangles)?;
+    let dzek_anchors = [[-0.40, -0.58, 0.16], [0.65, -0.12, -0.30]];
     Ok(ViewmodelMesh {
         triangles: triangles.into_boxed_slice(),
         muzzle_socket: [2.397, 0.235, 0.0],
@@ -1713,6 +1730,7 @@ fn build_ak102_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
         support_bolt_shift_y: 0.43,
         support_bolt_side_shift: None,
         pistol_rig: None,
+        dzek_anchors,
     })
 }
 
@@ -1814,6 +1832,7 @@ fn build_saiga12_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
                     triangles.push(MeshTriangle {
                         points,
                         base_color,
+                        uv: None,
                         part,
                     });
                 }
@@ -1873,7 +1892,8 @@ fn build_saiga12_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         },
     );
 
-    let rest = anchor_black_wolf_arms(&mut triangles, &grip_points, &fore_end_points)?;
+    let (dzek_anchors, rest) =
+        anchor_black_wolf_arms(&mut triangles, &grip_points, &fore_end_points)?;
     let (mag_x, _) = reload_reach(rest, [magazine_pivot[0], 0.0, 0.0], -0.34);
     let (bolt_lo, bolt_hi) = contact_bounds(&bolt_points)?;
     let bolt_target = [
@@ -1896,6 +1916,7 @@ fn build_saiga12_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         support_bolt_shift_y: bolt_y,
         support_bolt_side_shift: None,
         pistol_rig: None,
+        dzek_anchors,
     })
 }
 
@@ -2167,6 +2188,7 @@ fn build_saiga12_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
     );
 
     append_black_wolf_arms(&mut triangles)?;
+    let dzek_anchors = [[-0.40, -0.58, 0.16], [0.65, -0.12, -0.30]];
     Ok(ViewmodelMesh {
         triangles: triangles.into_boxed_slice(),
         muzzle_socket: [2.47, 0.205, 0.0],
@@ -2176,6 +2198,7 @@ fn build_saiga12_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
         support_bolt_shift_y: 0.43,
         support_bolt_side_shift: None,
         pistol_rig: None,
+        dzek_anchors,
     })
 }
 
@@ -2235,7 +2258,6 @@ fn is_front_facing(points: [[f32; 3]; 3]) -> bool {
     normal[2] < -1.0e-7
 }
 
-#[cfg(test)]
 fn is_black_wolf_arm_part(part: MeshPart) -> bool {
     matches!(part, MeshPart::GripPaw | MeshPart::SupportPaw)
 }
@@ -2489,7 +2511,11 @@ pub fn fps_viewmodel_triangle_count() -> Result<usize, ViewmodelError> {
             } else {
                 scroll::EXTRA_TRIANGLES
             };
-            Ok(max_count.max(kind.triangle_count()? + extra))
+            Ok(max_count.max(
+                kind.triangle_count()?
+                    .max(black_wolf_dzek::triangle_count(kind)?)
+                    + extra,
+            ))
         })
     }
 
@@ -2656,14 +2682,22 @@ pub fn render_ak47_viewmodel_gpu(
     pose: ViewmodelPose,
     output: &mut [f32],
 ) -> Result<usize, ViewmodelError> {
-    render_mesh_viewmodel_gpu(ak47_mesh()?, pose, output)
+    render_mesh_viewmodel_gpu(
+        black_wolf_dzek::mesh_for(ViewmodelKind::Ak102, pose.avatar)?,
+        pose,
+        output,
+    )
 }
 
 pub fn render_saiga12_viewmodel_gpu(
     pose: ViewmodelPose,
     output: &mut [f32],
 ) -> Result<usize, ViewmodelError> {
-    render_mesh_viewmodel_gpu(saiga12_mesh()?, pose, output)
+    render_mesh_viewmodel_gpu(
+        black_wolf_dzek::mesh_for(ViewmodelKind::Saiga12, pose.avatar)?,
+        pose,
+        output,
+    )
 }
 
 pub fn render_selected_viewmodel_gpu(
@@ -2672,9 +2706,19 @@ pub fn render_selected_viewmodel_gpu(
     output: &mut [f32],
 ) -> Result<usize, ViewmodelError> {
     match kind {
-        ViewmodelKind::JackTheRipper => jack_the_ripper::render(pose, output),
-        ViewmodelKind::Berserk => berserk::render(output),
-        _ => render_mesh_viewmodel_gpu(selected_mesh(kind)?, pose, output),
+        ViewmodelKind::JackTheRipper | ViewmodelKind::Berserk => {
+            let count = if kind == ViewmodelKind::JackTheRipper {
+                jack_the_ripper::render(pose, output)?
+            } else {
+                berserk::render(output)?
+            };
+            if pose.avatar == ViewmodelAvatar::BlackWolfDzek {
+                black_wolf_dzek::replace_skinned_arms(kind, count, output)
+            } else {
+                Ok(count)
+            }
+        }
+        _ => render_mesh_viewmodel_gpu(black_wolf_dzek::mesh_for(kind, pose.avatar)?, pose, output),
     }
 }
 
@@ -2697,7 +2741,7 @@ pub fn render_scroll_viewmodel_gpu(
         kind
     };
     render_mesh_viewmodel_gpu_inner(
-        selected_mesh(rig)?,
+        black_wolf_dzek::mesh_for(rig, pose.avatar)?,
         pose,
         Some(visual),
         None,
@@ -2726,7 +2770,7 @@ pub fn render_drink_viewmodel_gpu(
         kind
     };
     render_mesh_viewmodel_gpu_inner(
-        selected_mesh(rig)?,
+        black_wolf_dzek::mesh_for(rig, pose.avatar)?,
         pose,
         None,
         Some(visual),
@@ -2746,6 +2790,8 @@ pub struct ViewmodelLagOffsets {
     pub roll: f32,
     pub lateral: f32,
     pub vertical: f32,
+    /// Positive distance toward the chest along the camera depth axis.
+    pub rearward: f32,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -2789,6 +2835,16 @@ impl BodycamViewmodelLag {
         pitch_radians: f32,
         delta_seconds: f32,
     ) -> Result<(), ViewmodelError> {
+        self.advance_weighted(yaw_radians, pitch_radians, delta_seconds, false)
+    }
+
+    fn advance_weighted(
+        &mut self,
+        yaw_radians: f32,
+        pitch_radians: f32,
+        delta_seconds: f32,
+        heavy: bool,
+    ) -> Result<(), ViewmodelError> {
         if !yaw_radians.is_finite()
             || !pitch_radians.is_finite()
             || !delta_seconds.is_finite()
@@ -2819,39 +2875,42 @@ impl BodycamViewmodelLag {
         // Divide before narrowing to avoid 0 * infinity for tiny positive dt.
         let yaw_rate = (yaw_delta / f64::from(delta_seconds)) as f32;
         let pitch_rate = (pitch_delta / f64::from(delta_seconds)) as f32;
+        let stiffness = if heavy { 0.58 } else { 1.0 };
+        let damping = if heavy { 0.76 } else { 1.0 };
+        let weight = if heavy { 1.28 } else { 1.0 };
         self.yaw.advance(
-            (yaw_rate * 0.028).clamp(-0.105, 0.105),
+            (yaw_rate * 0.028 * weight).clamp(-0.105, 0.105),
             delta_seconds,
-            118.0,
-            21.0,
+            118.0 * stiffness,
+            21.0 * damping,
             0.105,
         );
         self.pitch.advance(
-            (-pitch_rate * 0.024).clamp(-0.075, 0.075),
+            (-pitch_rate * 0.024 * weight).clamp(-0.075, 0.075),
             delta_seconds,
-            108.0,
-            19.0,
+            108.0 * stiffness,
+            19.0 * damping,
             0.075,
         );
         self.roll.advance(
-            (-yaw_rate * 0.014).clamp(-0.055, 0.055),
+            (-yaw_rate * 0.014 * weight).clamp(-0.055, 0.055),
             delta_seconds,
-            92.0,
-            17.0,
+            92.0 * stiffness,
+            17.0 * damping,
             0.055,
         );
         self.lateral.advance(
-            (-yaw_rate * 0.0045).clamp(-0.035, 0.035),
+            (-yaw_rate * 0.0045 * weight).clamp(-0.035, 0.035),
             delta_seconds,
-            96.0,
-            18.0,
+            96.0 * stiffness,
+            18.0 * damping,
             0.035,
         );
         self.vertical.advance(
-            (-pitch_rate * 0.0035).clamp(-0.025, 0.025),
+            (-pitch_rate * 0.0035 * weight).clamp(-0.025, 0.025),
             delta_seconds,
-            96.0,
-            18.0,
+            96.0 * stiffness,
+            18.0 * damping,
             0.025,
         );
         Ok(())
@@ -2864,6 +2923,7 @@ impl BodycamViewmodelLag {
             roll: self.roll.position,
             lateral: self.lateral.position,
             vertical: self.vertical.position,
+            rearward: 0.0,
         }
     }
 }
@@ -2937,6 +2997,7 @@ pub fn bodycam_viewmodel_transform_for(
         lag.roll,
         lag.lateral,
         lag.vertical,
+        lag.rearward,
         pose.idle_seconds,
         pose.shot_elapsed.unwrap_or(0.0),
         load,
@@ -2954,13 +3015,22 @@ pub fn bodycam_viewmodel_transform_for(
 
     // The GLB already contains recoil. Applying the legacy kick again
     // would lift the wolf head into the centre of the screen.
-    let recoil = if kind.skinned() {
+    let dzek = pose.avatar == ViewmodelAvatar::BlackWolfDzek;
+    let recoil = if kind.skinned() || dzek {
         0.0
     } else {
         pose.recoil.clamp(0.0, 1.0)
     };
-    let bob_x = pose.bob_phase.sin() * 0.027;
-    let bob_y = (pose.bob_phase * 2.0).sin() * 0.022;
+    let bob_x = if dzek {
+        0.0
+    } else {
+        pose.bob_phase.sin() * 0.027
+    };
+    let bob_y = if dzek {
+        0.0
+    } else {
+        (pose.bob_phase * 2.0).sin() * 0.022
+    };
     let scale = match kind {
         ViewmodelKind::Saiga12 => 0.62,
         ViewmodelKind::Makarov | ViewmodelKind::DesertEagle => 0.78,
@@ -2984,7 +3054,8 @@ pub fn bodycam_viewmodel_transform_for(
                         1.20
                     } else {
                         1.04
-                    } - recoil * 0.16,
+                    } - recoil * 0.16
+                        - lag.rearward,
                 ),
             ),
             scale3(
@@ -2996,7 +3067,11 @@ pub fn bodycam_viewmodel_transform_for(
                 } else {
                     0.27
                 }) + bob_x
-                    + pose.camera_yaw_sway * 0.10
+                    + (if dzek {
+                        0.0
+                    } else {
+                        pose.camera_yaw_sway * 0.10
+                    })
                     + lag.lateral,
             ),
         ),
@@ -3245,6 +3320,19 @@ fn render_mesh_viewmodel_gpu_inner(
             MeshPart::SupportPaw => {
                 for point in &mut points {
                     *point = animate_mesh_support_paw(*point, pose.reload_progress, mesh);
+                    if pose.avatar == ViewmodelAvatar::BlackWolfDzek && mesh.pistol_rig.is_some() {
+                        let progress = pose.reload_progress;
+                        let reach = scroll
+                            .map(|v| v.reach)
+                            .or_else(|| drink.map(|v| v.reach))
+                            .unwrap_or_else(|| {
+                                smooth_reload_edge(0.0, 0.12, progress)
+                                    * (1.0 - smooth_reload_edge(0.98, 1.0, progress))
+                            });
+                        point[0] -= 0.28 * (1.0 - reach);
+                        point[1] -= 1.05 * (1.0 - reach);
+                        point[2] -= 0.15 * (1.0 - reach);
+                    }
                     let shift = scroll
                         .map(|visual| visual.offset())
                         .or_else(|| drink.map(|visual| visual.offset()));
@@ -3276,8 +3364,8 @@ fn render_mesh_viewmodel_gpu_inner(
             let offset = base + corner * GPU_VIEWMODEL_VERTEX_STRIDE;
             output[offset..offset + 3].copy_from_slice(point);
             output[offset + 3..offset + 6].copy_from_slice(&normal);
-            output[offset + 6] = 0.0;
-            output[offset + 7] = 0.0;
+            let uv = triangle.uv.map_or([0.0; 2], |uv| uv[corner]);
+            output[offset + 6..offset + 8].copy_from_slice(&uv);
             output[offset + 8] = triangle.base_color[0];
             output[offset + 9] = triangle.base_color[1];
             output[offset + 10] = triangle.base_color[2];

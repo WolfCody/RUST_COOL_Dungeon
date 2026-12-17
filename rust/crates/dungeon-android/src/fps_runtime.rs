@@ -39,8 +39,9 @@ use dungeon_render::viewmodel::scroll::{Ash, PaperCell, ScrollVisual};
 use dungeon_render::viewmodel::{
     bodycam_viewmodel_transform_for, fps_viewmodel_triangle_count, render_drink_viewmodel_gpu,
     render_scroll_viewmodel_gpu, render_selected_viewmodel_gpu, update_berserk_palette,
-    update_jack_palette, BodycamViewmodelLag, ViewmodelKind, ViewmodelLagOffsets, ViewmodelPose,
-    GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE, MAX_VIEWMODEL_TRIANGLES,
+    update_jack_palette, BodycamViewmodelLag, DzekMotion, ViewmodelAvatar, ViewmodelKind,
+    ViewmodelLagOffsets, ViewmodelPose, GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE,
+    MAX_VIEWMODEL_TRIANGLES,
 };
 use dungeon_render::world_mesh::{build_campaign_grid_mesh_with_roof, DoorPanel, WorldMesh};
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JLongArray, JString};
@@ -823,11 +824,13 @@ struct AndroidFpsSession {
     world_mesh_revision: u64,
     surface_vehicle: Option<surface_vehicle::SurfaceVehicle>,
     gpu_weapon_vertices: Vec<f32>,
-    gpu_weapon_key: Option<(ViewmodelKind, [u32; 2])>,
+    gpu_weapon_key: Option<(ViewmodelKind, ViewmodelAvatar, [u32; 2])>,
     gpu_rune_key: Option<RuneFx>,
     gpu_drink_key: Option<DrinkFx>,
     gpu_weapon_revision: u32,
     viewmodel_lag: BodycamViewmodelLag,
+    avatar: ViewmodelAvatar,
+    dzek_motion: DzekMotion,
     flashlight_enabled: bool,
 }
 
@@ -894,6 +897,7 @@ impl RenderCameraState {
             roll: lerp(self.viewmodel_lag.roll, target.viewmodel_lag.roll),
             lateral: lerp(self.viewmodel_lag.lateral, target.viewmodel_lag.lateral),
             vertical: lerp(self.viewmodel_lag.vertical, target.viewmodel_lag.vertical),
+            rearward: lerp(self.viewmodel_lag.rearward, target.viewmodel_lag.rearward),
         };
 
         Self {
@@ -1403,6 +1407,8 @@ impl AndroidFpsSession {
             gpu_drink_key: None,
             gpu_weapon_revision: 0,
             viewmodel_lag: BodycamViewmodelLag::default(),
+            avatar: ViewmodelAvatar::Standard,
+            dzek_motion: DzekMotion::default(),
             flashlight_enabled: false,
         };
         session.refresh_door_panel_data();
@@ -1415,9 +1421,14 @@ impl AndroidFpsSession {
         &mut self,
         pose: ViewmodelPose,
     ) -> Result<bool, dungeon_render::viewmodel::ViewmodelError> {
+        let pose = ViewmodelPose {
+            avatar: self.avatar,
+            ..pose
+        };
         let skinned = self.active_weapon.skinned();
         let key = (
             self.active_weapon,
+            self.avatar,
             if skinned {
                 [0; 2]
             } else {
@@ -1593,6 +1604,7 @@ impl AndroidFpsSession {
             self.bolt_cycle_remaining = 0.;
         }
         self.active_weapon = kind;
+        self.dzek_motion.clear_kick();
         self.pending_reload = false;
         self.last_reload_progress = 0.0;
         self.frame_event_flags = 0;
@@ -2592,7 +2604,11 @@ impl AndroidFpsSession {
     // Both interpolated render pose and the foreground sockets share this
     // motion. The gameplay aim ray and player camera remain unchanged.
     fn presentation_lag(&self) -> ViewmodelLagOffsets {
-        let mut lag = self.viewmodel_lag.offsets();
+        let mut lag = if self.avatar == ViewmodelAvatar::BlackWolfDzek {
+            self.dzek_motion.offsets()
+        } else {
+            self.viewmodel_lag.offsets()
+        };
         let [guard, response] = self.runtime.parry_motion();
         let strike = response.max(0.);
         let miss = (-response).max(0.);
@@ -2610,6 +2626,7 @@ impl AndroidFpsSession {
         let weapon = self.runtime.weapon();
         let camera_pitch = ray.direction.z.clamp(-1.0, 1.0).asin();
         let pose = ViewmodelPose {
+            avatar: self.avatar,
             idle_seconds: self.jack_idle_seconds,
             shot_elapsed: weapon.cycle_elapsed(),
             recoil: weapon.viewmodel_kick(),
@@ -3187,6 +3204,9 @@ impl AndroidFpsSession {
                         });
                 }
                 self.camera_impact = 1.0;
+                if self.avatar == ViewmodelAvatar::BlackWolfDzek {
+                    self.dzek_motion.shot(self.active_weapon);
+                }
                 self.camera_yaw_sway =
                     (self.camera_yaw_sway + shot.camera_yaw_kick * 1.8).clamp(-0.085, 0.085);
                 let recoil_multiplier = 1.0 + f32::from(self.tavern_strength) * 0.15;
@@ -3203,6 +3223,7 @@ impl AndroidFpsSession {
             let controller = self.runtime.player_controller();
             if frame.player_teleported {
                 self.previous_render_camera = None;
+                self.dzek_motion = DzekMotion::default();
                 self.frame_landing = Some(controller.position());
             } else if !was_grounded && controller.grounded() {
                 self.frame_landing = Some(controller.position());
@@ -3213,13 +3234,30 @@ impl AndroidFpsSession {
                 self.last_step_count = (tick + 1) as f32;
                 break;
             }
-            self.viewmodel_lag
-                .advance(
-                    controller.yaw_radians(),
-                    controller.pitch_radians(),
-                    fixed_delta,
-                )
-                .map_err(|error| error.to_string())?;
+            if self.avatar == ViewmodelAvatar::BlackWolfDzek {
+                let movement = if controller.grounded() {
+                    (controller.velocity().length() / 6.5).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                self.dzek_motion
+                    .advance(
+                        controller.yaw_radians(),
+                        controller.pitch_radians(),
+                        fixed_delta,
+                        movement,
+                        controls.sprint,
+                    )
+                    .map_err(|error| error.to_string())?;
+            } else {
+                self.viewmodel_lag
+                    .advance(
+                        controller.yaw_radians(),
+                        controller.pitch_radians(),
+                        fixed_delta,
+                    )
+                    .map_err(|error| error.to_string())?;
+            }
 
             // Hitscan and damage are complete on this fixed step. Only the
             // visual tracer head moves from the viewmodel muzzle socket to the
@@ -3676,6 +3714,7 @@ impl AndroidFpsSession {
         snapshot[VIEWMODEL_MATRIX_START + 10] = 1.0;
         snapshot[VIEWMODEL_MATRIX_START + 15] = 1.0;
         let viewmodel_pose = ViewmodelPose {
+            avatar: self.avatar,
             idle_seconds: self.jack_idle_seconds,
             shot_elapsed: weapon.cycle_elapsed(),
             recoil: weapon.viewmodel_kick(),
@@ -3688,11 +3727,23 @@ impl AndroidFpsSession {
             bolt_cycle,
             muzzle_flash,
         };
+        // Scrolls and drinks replace skinned weapons with the regular hand rig.
+        // Use that rig's scale/offset as well; Jack's 1.84x scale would otherwise
+        // push the operator's consumables and sleeve through the near plane.
+        let visible_rig = if self.avatar == ViewmodelAvatar::BlackWolfDzek
+            && self.active_weapon.skinned()
+            && viewmodel_pose.reload_progress <= 0.0
+            && (self.runtime.rune_fx().is_some() || self.runtime.drink_fx().is_some())
+        {
+            ViewmodelKind::Ak102
+        } else {
+            self.active_weapon
+        };
         if let Ok(transform) = bodycam_viewmodel_transform_for(
             render_camera.pose,
             render_camera.roll_radians,
             render_camera.offset_x,
-            self.active_weapon,
+            visible_rig,
             viewmodel_pose,
             render_camera.viewmodel_lag,
         ) {
@@ -5492,6 +5543,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
     let mut snapshot = session.state_snapshot();
     let pose = ViewmodelPose {
+        avatar: session.avatar,
         idle_seconds: session.jack_idle_seconds,
         shot_elapsed: session.runtime.weapon().cycle_elapsed(),
         recoil: session.runtime.weapon().viewmodel_kick(),
@@ -7097,6 +7149,39 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 }
 
+/// Bind the actual campaign class once at session creation. No per-frame JNI call.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeSetBlackWolfDzek(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    enabled: jboolean,
+) -> jboolean {
+    let mut guard = sessions();
+    match get_session_mut(&mut guard, handle) {
+        Ok(session) => {
+            let avatar = if enabled != 0 {
+                ViewmodelAvatar::BlackWolfDzek
+            } else {
+                ViewmodelAvatar::Standard
+            };
+            if session.avatar != avatar {
+                session.avatar = avatar;
+                session.dzek_motion = DzekMotion::default();
+                session.viewmodel_lag = BodycamViewmodelLag::default();
+                session.previous_render_camera = None;
+                session.gpu_weapon_key = None;
+            }
+            1
+        }
+        Err(error) => {
+            throw_state(&mut env, error);
+            0
+        }
+    }
+}
+
 /// Set the cosmetic tavern roll scale independently of gameplay status.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -7433,6 +7518,7 @@ mod tests {
                 roll: -0.02,
                 lateral: -0.01,
                 vertical: 0.02,
+                rearward: 0.0,
             },
         };
         let end = RenderCameraState {
@@ -7453,6 +7539,7 @@ mod tests {
                 roll: 0.02,
                 lateral: 0.03,
                 vertical: -0.02,
+                rearward: 0.0,
             },
         };
 
@@ -10355,6 +10442,43 @@ mod tests {
         assert_eq!(EXTRA_AUDIO_FLAGS_INDEX, 3_048);
         assert_eq!(DEBRIS_COUNT, 3_049);
         assert_eq!(OUTPUT_FLOATS, 3_226);
+    }
+
+    #[test]
+    fn dzek_consumables_use_the_hand_rig_scale_instead_of_the_skinned_weapon() {
+        let scale = |session: &AndroidFpsSession| {
+            let state = session.state_snapshot();
+            state[VIEWMODEL_MATRIX_START..VIEWMODEL_MATRIX_START + 3]
+                .iter()
+                .map(|v| v * v)
+                .sum::<f32>()
+                .sqrt()
+        };
+        for (kind, expected) in [
+            (ViewmodelKind::JackTheRipper, 1.84),
+            (ViewmodelKind::Berserk, 1.35),
+        ] {
+            for avatar in [ViewmodelAvatar::Standard, ViewmodelAvatar::BlackWolfDzek] {
+                let mut session = test_session();
+                session.avatar = avatar;
+                session.select_weapon(kind);
+                assert!((scale(&session) - expected).abs() < 0.0001);
+                assert!(session
+                    .runtime
+                    .start_rune_fx(5, dungeon_fps::rune_fx::RuneTint::Gold));
+                let casting = if avatar == ViewmodelAvatar::BlackWolfDzek {
+                    0.78
+                } else {
+                    expected
+                };
+                assert!((scale(&session) - casting).abs() < 0.0001);
+                for _ in 0..180 {
+                    input(&mut session, 0, 1.0 / 120.0);
+                }
+                assert!(session.runtime.rune_fx().is_none());
+                assert!((scale(&session) - expected).abs() < 0.0001);
+            }
+        }
     }
 
     #[test]

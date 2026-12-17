@@ -527,9 +527,48 @@ public final class WolfJniTest {
         System.out.println("Wolf title and welcome layout, hit testing, cadence and native raster OK");
     }
 
+    private static void blackWolfDzek() {
+        long wolf = nativeCreateV2(true), standard = nativeCreateV2(true);
+        check(wolf != 0 && standard != 0);
+        try {
+            check(nativeSetBlackWolfDzek(wolf, true));
+            int tail = nativeAk47TriangleCount() * 3 * GPU_VERTEX_STRIDE;
+            float[] avatar = new float[tail + GPU_VIEWMODEL_METADATA_FLOATS];
+            float[] normal = avatar.clone();
+            float[] state = new float[STATE_FLOATS], otherState = new float[STATE_FLOATS];
+            float[] profile = new FpsRenderStats().buffer, modifiers = new float[0];
+            for (int slot = 0; slot <= BERSERK; slot++) {
+                check(nativeStepV2(wolf, 0f, 0f, 0f, 0f, 0f, 0f,
+                        false, false, false, false, slot != 0, 0, 5, 1f,
+                        modifiers, state, avatar, profile) >= 0);
+                check(nativeStepV2(standard, 0f, 0f, 0f, 0f, 0f, 0f,
+                        false, false, false, false, slot != 0, 0, 5, 1f,
+                        modifiers, otherState, normal, profile) >= 0);
+                check(state[ACTIVE_WEAPON] == slot && otherState[ACTIVE_WEAPON] == slot);
+                int vertices = 0;
+                for (int i = 6; i < tail; i += GPU_VERTEX_STRIDE) {
+                    if (avatar[i] <= -1f) vertices++;
+                    check(normal[i] >= 0f);
+                }
+                check(vertices == 880 * 3);
+            }
+            // Explicit opt-out invalidates the cache, even with the same weapon.
+            check(nativeSetBlackWolfDzek(wolf, false));
+            check(nativeStepV2(wolf, 0f, 0f, 0f, 0f, 0f, 0f,
+                    false, false, false, false, false, 0, 5, 1f,
+                    modifiers, state, avatar, profile) >= 0);
+            for (int i = 6; i < tail; i += GPU_VERTEX_STRIDE) check(avatar[i] >= 0f);
+            System.out.println("black_Wolf_Dzek class isolation, all seven GPU slots and JNI cache OK");
+        } finally {
+            nativeDestroy(wolf);
+            nativeDestroy(standard);
+        }
+    }
+
     public static void main(String[] args) {
         System.load(args[0]);
         titleTerminal();
+        blackWolfDzek();
         campaignLoadoutRoundTrip();
         realtimeStatusTail();
         clawAndWolfHud();
