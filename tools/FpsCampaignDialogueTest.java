@@ -3,8 +3,11 @@ package com.shatteredpixel.shatteredpixeldungeon.scenes;
 import com.shatteredpixel.shatteredpixeldungeon.*;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Bleeding;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Cripple;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfFeatherFall;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.Chasm;
+import com.shatteredpixel.shatteredpixeldungeon.levels.traps.GrippingTrap;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.*;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
@@ -30,6 +33,7 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.utils.GdxNativesLoader;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.watabou.input.InputHandler;
 import com.watabou.noosa.audio.Music;
@@ -391,6 +395,8 @@ public final class FpsCampaignDialogueTest {
                 check(featherFall ? hero.HP == hp && hero.buff(Bleeding.class) == null
                                   : hero.HP < hp && hero.HP > 0 && hero.buff(Bleeding.class) != null,
                         "original landing effect changed");
+                check(featherFall == (hero.buff(Cripple.class) == null),
+                        "normal chasm injury or Feather Fall exemption changed");
                 if (featherFall) check(protection != null
                         && hero.buff(ElixirOfFeatherFall.FeatherBuff.class) == protection
                         && Math.abs(protection.cooldown() - (beforeLanding - 10f)) < 0.01f,
@@ -542,6 +548,102 @@ public final class FpsCampaignDialogueTest {
                 Arrays.copyOf(original, original.length - 1), Arrays.copyOf(current, current.length - 1));
     }
 
+    static void crippleStairHandoff(boolean expires) throws Exception {
+        initFloor(2, 641);
+        var level = Dungeon.level;
+        var hero = Dungeon.hero;
+        int stairs = level.exit();
+        hero.pos = stairs;
+        for (Mob mob : new ArrayList<>(level.mobs)) Actor.remove(mob);
+        level.mobs.clear();
+        Dungeon.observe();
+        Buff.prolong(hero, Cripple.class, expires ? 0.25f : 8f);
+        SPDSettings.wolfLive(true);
+        var snapshot = FpsLevelSnapshot.captureCurrentFloor();
+        try (var bridge = new RustFpsBridge(snapshot)) {
+            var fps = attachFps(snapshot, bridge);
+            GameScene.endActorThread();
+            var sync = method(RustFpsScene.class, "syncRustActorsToCampaign", float[].class);
+            for (int frame = 0; frame < 20; frame++) {
+                bridge.step(0.1f, 0, 0, 0, 0, 0, false,
+                        false, false, false, false, 0, 1f, new float[0]);
+                sync.invoke(fps, (Object) bridge.state());
+            }
+            float remaining = bridge.state()[RustFpsBridge.STATUS_CRIPPLE_SECONDS];
+            check(expires ? remaining == 0f : remaining > 0f && remaining < 7.5f,
+                    "unexpected native Cripple timer before stairs: " + remaining);
+            check((boolean) method(RustFpsScene.class, "activateCampaignTransition", int.class)
+                            .invoke(fps, stairs), "ordinary exit stairs were not activated");
+            check(Game.switchingScene() && InterlevelScene.mode == InterlevelScene.Mode.DESCEND,
+                    "ordinary stairs must not enter the fall path");
+            field(Game.class, "requestedReset").setBoolean(game(), false);
+            method(InterlevelScene.class, "descend").invoke(new InterlevelScene());
+            check(Dungeon.depth == 3 && hero.buff(Chasm.Falling.class) == null,
+                    "ordinary stairs did not reach the expected floor");
+            check(RustFpsScene.consumePendingNewRun(), "ordinary stairs did not queue 3D");
+            var arrival = (FpsLevelSnapshot) field(RustFpsScene.class, "pendingLevelSnapshot").get(null);
+            try (var next = new RustFpsBridge(arrival)) {
+                next.step(0f, 0, 0, 0, 0, 0, false, false, false,
+                        false, false, 0, 1f, new float[0]);
+                float restored = next.state()[RustFpsBridge.STATUS_CRIPPLE_SECONDS];
+                check(Math.abs(restored - remaining) < 0.02f,
+                        "stairs recreated stale Cripple: " + remaining + " -> " + restored);
+            }
+            check((hero.buff(Cripple.class) == null) == expires, "campaign buff disagrees with destination");
+        } finally {
+            field(RustFpsScene.class, "pendingLevelSnapshot").set(null, null);
+            field(RustFpsScene.class, "activeCampaignScene").set(null, null);
+            field(Game.class, "requestedReset").setBoolean(game(), false);
+        }
+    }
+
+    static void crippleFromLegacyTrap() throws Exception {
+        initFloor(2, 641);
+        var hero = Dungeon.hero;
+        var level = Dungeon.level;
+        int trapCell = -1;
+        for (int offset : com.watabou.utils.PathFinder.NEIGHBOURS8) {
+            int cell = hero.pos + offset;
+            if (level.passable[cell] && !level.pit[cell] && level.findMob(cell) == null) {
+                trapCell = cell;
+                break;
+            }
+        }
+        check(trapCell >= 0, "fixture lacks a trap cell next to the player");
+        level.setTrap(new GrippingTrap(), trapCell);
+        Level.set(trapCell, Terrain.TRAP);
+        var snapshot = FpsLevelSnapshot.captureCurrentFloor();
+        try (var bridge = new RustFpsBridge(snapshot)) {
+            var fps = attachFps(snapshot, bridge);
+            GameScene.endActorThread();
+            var sync = method(RustFpsScene.class, "syncRustActorsToCampaign", float[].class);
+            var syncWorld = method(RustFpsScene.class, "syncCampaignChangesToRust", float.class, float.class);
+            bridge.step(0f, 0, 0, 0, 0, 0, false, false, false,
+                    false, false, 0, 1f, new float[0]);
+            sync.invoke(fps, (Object) bridge.state());
+            method(RustFpsScene.class, "applyCampaignCellEntry", Level.class, Hero.class, int.class)
+                    .invoke(fps, level, hero, trapCell);
+            var cripple = hero.buff(Cripple.class);
+            check(cripple != null && cripple.cooldown() > 0f, "legacy Gripping Trap did not trigger");
+            float x = trapCell % level.width() + 0.5f, y = trapCell / level.width() + 0.5f;
+            syncWorld.invoke(fps, x, y);
+            check(Math.abs(bridge.state()[RustFpsBridge.STATUS_CRIPPLE_SECONDS] - cripple.cooldown()) < 0.01f,
+                    "trap effect was not imported into Rust");
+            bridge.step(0.1f, 0, 0, 0, 0, 0, false, false, false,
+                    false, false, 0, 1f, new float[0]);
+            sync.invoke(fps, (Object) bridge.state());
+            check(cripple.cooldown() < Cripple.DURATION && cripple.cooldown() > 0f,
+                    "trap effect did not age in FPS");
+            Buff.detach(hero, Cripple.class);
+            syncWorld.invoke(fps, x, y);
+            check(bridge.state()[RustFpsBridge.STATUS_CRIPPLE_SECONDS] == 0f,
+                    "legacy cure did not remove Rust Cripple");
+        } finally {
+            field(RustFpsScene.class, "activeCampaignScene").set(null, null);
+        }
+        System.out.println("PASS native Cripple countdown, normal stairs, legacy trap/cure and chasm rules");
+    }
+
     static void ordinaryCampaignEntry() throws Exception {
         initFloor(2, 1024);
         RustFpsScene.cancelPendingNewRun();
@@ -596,6 +698,9 @@ public final class FpsCampaignDialogueTest {
     public static void main(String[] args)throws Exception {
         boot(args[0]);
         try {
+            crippleStairHandoff(true);
+            crippleStairHandoff(false);
+            crippleFromLegacyTrap();
             ghost();
             shop();
             npc(Wandmaker.class,8);

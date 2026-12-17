@@ -134,6 +134,10 @@ public final class FpsLevelSnapshot {
     /** Remaining campaign debuffs in turn units: Weakness, Vulnerable, Hex, Degrade, Cripple. */
     public final float[] playerStatusEffects;
 
+    public float initialCrippleSeconds() {
+        return playerStatusEffects[4];
+    }
+
     private FpsLevelSnapshot(Level sourceLevel, int width, int height,
                              long worldSeed, int depth, int branch,
                              int entranceCell, int exitCell, int[] tileTypes, String wallTexturePath,

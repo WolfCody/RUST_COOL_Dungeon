@@ -7649,6 +7649,27 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 }
 
+/// Only a legacy campaign mutation can interrupt the Rust-owned countdown.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeReconcileCampaignCripple(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    remaining: jfloat,
+) -> jboolean {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    u8::from(
+        session
+            .runtime
+            .reconcile_campaign_cripple(remaining)
+            .is_ok(),
+    )
+}
+
 /// Cold receipt callback for campaign-owned level-up progression.
 #[allow(unsafe_code)]
 #[no_mangle]
