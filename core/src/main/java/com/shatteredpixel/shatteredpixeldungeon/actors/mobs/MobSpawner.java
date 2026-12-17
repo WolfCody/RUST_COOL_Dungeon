@@ -62,6 +62,9 @@ public class MobSpawner extends Actor {
 	}
 
 	public static ArrayList<Class<? extends Mob>> getMobRotation(int depth ){
+		ArrayList<Class<? extends Mob>> nativeRotation =
+				MobRotation.tryRotation(depth);
+		if (nativeRotation != null) return nativeRotation;
 		ArrayList<Class<? extends Mob>> mobs = standardMobRotation( depth );
 		addRareMobs(depth, mobs);
 		swapMobAlts(mobs);

@@ -134,3 +134,7 @@
 -keep class com.shatteredpixel.shatteredpixeldungeon.items.LootDeck {
     native <methods>;
 }
+
+-keep class com.shatteredpixel.shatteredpixeldungeon.actors.mobs.MobRotation {
+    native <methods>;
+}

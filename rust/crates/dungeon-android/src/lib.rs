@@ -16,6 +16,7 @@ mod grocery;
 mod loot_deck_jni;
 mod maze_jni;
 mod mob_navigation_jni;
+mod mob_rotation_jni;
 mod patch_jni;
 mod patch_room_jni;
 mod prison_boss_jni;
