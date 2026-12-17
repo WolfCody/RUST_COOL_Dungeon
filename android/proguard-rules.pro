@@ -130,3 +130,7 @@
 -keepclassmembers class * implements com.shatteredpixel.shatteredpixeldungeon.levels.painters.TrapPainter$Bridge {
     public *;
 }
+
+-keep class com.shatteredpixel.shatteredpixeldungeon.items.LootDeck {
+    native <methods>;
+}

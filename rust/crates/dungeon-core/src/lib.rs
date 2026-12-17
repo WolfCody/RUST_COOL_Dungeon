@@ -58,5 +58,6 @@ pub mod visibility;
 pub mod water_overlay;
 
 pub mod lift_lab;
+pub mod loot_deck;
 
 pub mod grocery_lab;

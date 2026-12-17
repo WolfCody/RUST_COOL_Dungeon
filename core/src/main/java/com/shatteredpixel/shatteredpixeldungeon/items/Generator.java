@@ -673,13 +673,24 @@ public class Generator {
 	}
 	
 	public static Item random() {
-		Category cat = Random.chances( categoryProbs );
-		if (cat == null){
-			usingFirstDeck = !usingFirstDeck;
-			generalReset();
+		LootDeck.General nativeDraw = LootDeck.tryGeneral(categoryProbs, usingFirstDeck);
+		Category cat;
+		if (nativeDraw != null) {
+			cat = nativeDraw.category;
+			if (nativeDraw.reset) {
+				usingFirstDeck = !usingFirstDeck;
+				generalReset();
+			}
+			categoryProbs.put(cat, nativeDraw.remaining);
+		} else {
 			cat = Random.chances( categoryProbs );
+			if (cat == null){
+				usingFirstDeck = !usingFirstDeck;
+				generalReset();
+				cat = Random.chances( categoryProbs );
+			}
+			categoryProbs.put( cat, categoryProbs.get( cat ) - 1);
 		}
-		categoryProbs.put( cat, categoryProbs.get( cat ) - 1);
 
 		if (cat == Category.SEED) {
 			//We specifically use defaults for seeds here because, unlike other item categories
@@ -709,22 +720,28 @@ public class Generator {
 				//do not use decks for that ring, as the # of artifacts genned can vary by gameplay
 				return item != null ? item : randomUsingDefaults(Category.RING);
 			default:
-				if (cat.defaultProbs != null && cat.seed != null){
-					Random.pushGenerator(cat.seed);
-					for (int i = 0; i < cat.dropped; i++) Random.Long();
-				}
+				int i = LootDeck.tryDraw(cat, false);
+				Class<?> itemCls;
+				if (i == LootDeck.FALLBACK) {
+					if (cat.defaultProbs != null && cat.seed != null){
+						Random.pushGenerator(cat.seed);
+						for (int skipped = 0; skipped < cat.dropped; skipped++) Random.Long();
+					}
 
-				int i = Random.chances(cat.probs);
-				if (i == -1) {
-					reset(cat);
 					i = Random.chances(cat.probs);
-				}
-				if (cat.defaultProbs != null) cat.probs[i]--;
-				Class<?> itemCls = cat.classes[i];
+					if (i == -1) {
+						reset(cat);
+						i = Random.chances(cat.probs);
+					}
+					if (cat.defaultProbs != null) cat.probs[i]--;
+					itemCls = cat.classes[i];
 
-				if (cat.defaultProbs != null && cat.seed != null){
-					Random.popGenerator();
-					cat.dropped++;
+					if (cat.defaultProbs != null && cat.seed != null){
+						Random.popGenerator();
+						cat.dropped++;
+					}
+				} else {
+					itemCls = cat.classes[i];
 				}
 
 				if (ExoticPotion.regToExo.containsKey(itemCls)){
@@ -857,24 +874,28 @@ public class Generator {
 
 		Category cat = Category.ARTIFACT;
 
-		if (cat.defaultProbs != null && cat.seed != null){
-			Random.pushGenerator(cat.seed);
-			for (int i = 0; i < cat.dropped; i++) Random.Long();
+		int i = LootDeck.tryDraw(cat, true);
+		if (i == LootDeck.FALLBACK) {
+			if (cat.defaultProbs != null && cat.seed != null){
+				Random.pushGenerator(cat.seed);
+				for (int skipped = 0; skipped < cat.dropped; skipped++) Random.Long();
+			}
+
+			i = Random.chances( cat.probs );
+
+			if (cat.defaultProbs != null && cat.seed != null){
+				Random.popGenerator();
+				cat.dropped++;
+			}
+
+			//if no artifacts are left, return null
+			if (i == -1){
+				return null;
+			}
+
+			cat.probs[i]--;
 		}
-
-		int i = Random.chances( cat.probs );
-
-		if (cat.defaultProbs != null && cat.seed != null){
-			Random.popGenerator();
-			cat.dropped++;
-		}
-
-		//if no artifacts are left, return null
-		if (i == -1){
-			return null;
-		}
-
-		cat.probs[i]--;
+		if (i == -1) return null;
 		return (Artifact) Reflection.newInstance(cat.classes[i].asSubclass(Artifact.class)).random();
 
 	}

@@ -13,6 +13,7 @@ mod regular_builder_jni;
 mod game_mode;
 mod grass_overlay_jni;
 mod grocery;
+mod loot_deck_jni;
 mod maze_jni;
 mod mob_navigation_jni;
 mod patch_jni;
