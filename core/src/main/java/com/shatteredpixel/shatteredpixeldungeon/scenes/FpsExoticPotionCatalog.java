@@ -13,6 +13,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.ExoticPotio
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfStamina;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfMastery;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfCleansing;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfMagicalSight;
 
 /** Direct exotic codes paired with the Rust ExoticDrinkKind protocol. */
 final class FpsExoticPotionCatalog {
@@ -23,6 +24,7 @@ final class FpsExoticPotionCatalog {
     static final int MIGHT = 5;
     static final int HONEYED_HEALING = 6;
     static final int CLEANSING = 7;
+    static final int MAGICAL_SIGHT = 8;
 
     private FpsExoticPotionCatalog() {}
 
@@ -38,7 +40,8 @@ final class FpsExoticPotionCatalog {
         if (item.getClass() == ElixirOfFeatherFall.class) return FEATHER_FALL;
         if (item.getClass() == ElixirOfMight.class) return MIGHT;
         if (item.getClass() == ElixirOfHoneyedHealing.class) return HONEYED_HEALING;
-        return item.getClass() == PotionOfCleansing.class ? CLEANSING : 0;
+        if (item.getClass() == PotionOfCleansing.class) return CLEANSING;
+        return item.getClass() == PotionOfMagicalSight.class ? MAGICAL_SIGHT : 0;
     }
 
     static boolean acceptsMastery(Item target) {

@@ -288,7 +288,7 @@ fn java_round_to_i32(value: f32) -> i32 {
 
 /// Convert the per-row rounding table to the horizontal copy radius used by
 /// Level.updateFieldOfView. The legacy table is symmetric in the Y axis.
-fn discoverable_horizontal_radius(distance: usize, row: usize) -> usize {
+pub fn discoverable_horizontal_radius(distance: usize, row: usize) -> usize {
     // Discovery reads the public rounding table, without the scan-only range-two corners.
     let target = circular_row_limit(distance, row) as usize;
     if target < row {

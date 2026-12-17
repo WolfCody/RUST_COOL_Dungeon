@@ -590,6 +590,7 @@ pub struct FpsRuntime {
     prism: crate::prism::Guard,
     player_blindness_remaining: f32,
     cleansing_remaining: f64,
+    magical_sight_remaining: f64,
     potion_timers: [f64; PotionTimer::COUNT],
     wand_recharge: ChargePulseClock,
     artifact_recharge: ChargePulseClock,
@@ -643,6 +644,7 @@ impl FpsRuntime {
             prism: self.prism,
             player_blindness_remaining: self.player_blindness_remaining,
             cleansing_remaining: self.cleansing_remaining,
+            magical_sight_remaining: self.magical_sight_remaining,
             potion_timers: self.potion_timers,
             wand_recharge: self.wand_recharge,
             artifact_recharge: self.artifact_recharge,
@@ -708,6 +710,7 @@ impl FpsRuntime {
             prism: crate::prism::Guard::default(),
             player_blindness_remaining: 0.0,
             cleansing_remaining: 0.0,
+            magical_sight_remaining: 0.0,
             potion_timers: [0.0; PotionTimer::COUNT],
             wand_recharge: ChargePulseClock::default(),
             artifact_recharge: ChargePulseClock::default(),
@@ -778,6 +781,24 @@ impl FpsRuntime {
 
     pub fn potion_remaining(&self, timer: PotionTimer) -> f32 {
         self.potion_timers[timer as usize] as f32
+    }
+
+    pub const MAGICAL_SIGHT_RADIUS: usize = 12;
+    const MAGICAL_SIGHT_DURATION: f64 = 50.0;
+
+    pub fn magical_sight_remaining(&self) -> f32 {
+        self.magical_sight_remaining as f32
+    }
+
+    fn within_magical_sight(viewer: Vec2, contact: Vec2) -> bool {
+        let dx = (contact.x.floor() as i32).abs_diff(viewer.x.floor() as i32) as usize;
+        let dy = (contact.y.floor() as i32).abs_diff(viewer.y.floor() as i32) as usize;
+        dy <= Self::MAGICAL_SIGHT_RADIUS
+            && dx
+                <= dungeon_core::visibility::discoverable_horizontal_radius(
+                    Self::MAGICAL_SIGHT_RADIUS,
+                    dy,
+                )
     }
 
     pub fn cleansing_remaining(&self) -> f32 {
@@ -936,6 +957,7 @@ impl FpsRuntime {
             self.prism = crate::prism::Guard::default();
             self.player_blindness_remaining = 0.0;
             self.cleansing_remaining = 0.0;
+            self.magical_sight_remaining = 0.0;
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
             self.aquatic_budget = 0;
@@ -1268,6 +1290,10 @@ impl FpsRuntime {
                         | ExoticDrinkKind::FeatherFall
                         | ExoticDrinkKind::Might => {}
                         ExoticDrinkKind::Cleansing => self.cleanse_player(),
+                        ExoticDrinkKind::MagicalSight => {
+                            self.player_blindness_remaining = 0.0;
+                            self.magical_sight_remaining = Self::MAGICAL_SIGHT_DURATION;
+                        }
                         ExoticDrinkKind::HoneyedHealing => {
                             let Ok((effects, campaign_effects, heal_amount)) =
                                 self.healing_potion_outcome(pending.no_healing, pending.hero_level)
@@ -1917,7 +1943,9 @@ impl FpsRuntime {
             damage.push(FpsDamageFeedback::from_resolution(event, result));
         }
         if self.player_health.vitals().is_alive() && self.cleansing_remaining <= 0.0 {
-            self.player_blindness_remaining = RETRIBUTION_BLIND_SECONDS;
+            if self.magical_sight_remaining <= 0.0 {
+                self.player_blindness_remaining = RETRIBUTION_BLIND_SECONDS;
+            }
             let weakness = EnemyStatusEffect::Weakness;
             self.player_status_effects.apply(weakness);
             if psionic.is_some() {
@@ -2077,7 +2105,8 @@ impl FpsRuntime {
     const AQUATIC_EFFECT_SNAPSHOT_WORDS: usize = Self::STAMINA_EFFECT_SNAPSHOT_WORDS + 2;
     const ARTIFACT_EFFECT_SNAPSHOT_WORDS: usize = Self::AQUATIC_EFFECT_SNAPSHOT_WORDS + 2;
     const PRISM_EFFECT_SNAPSHOT_WORDS: usize = Self::ARTIFACT_EFFECT_SNAPSHOT_WORDS + 1;
-    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::PRISM_EFFECT_SNAPSHOT_WORDS + 1;
+    const CLEANSING_EFFECT_SNAPSHOT_WORDS: usize = Self::PRISM_EFFECT_SNAPSHOT_WORDS + 1;
+    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::CLEANSING_EFFECT_SNAPSHOT_WORDS + 1;
 
     pub fn player_effect_snapshot(&self) -> [u64; Self::PLAYER_EFFECT_SNAPSHOT_WORDS] {
         let mut words = [0; Self::PLAYER_EFFECT_SNAPSHOT_WORDS];
@@ -2097,6 +2126,7 @@ impl FpsRuntime {
             .copy_from_slice(&self.artifact_recharge.snapshot());
         words[Self::ARTIFACT_EFFECT_SNAPSHOT_WORDS] = self.prism.snapshot();
         words[Self::PRISM_EFFECT_SNAPSHOT_WORDS] = self.cleansing_remaining.to_bits();
+        words[Self::CLEANSING_EFFECT_SNAPSHOT_WORDS] = self.magical_sight_remaining.to_bits();
         words
     }
 
@@ -2111,6 +2141,7 @@ impl FpsRuntime {
             || len == Self::AQUATIC_EFFECT_SNAPSHOT_WORDS
             || len == Self::ARTIFACT_EFFECT_SNAPSHOT_WORDS
             || len == Self::PRISM_EFFECT_SNAPSHOT_WORDS
+            || len == Self::CLEANSING_EFFECT_SNAPSHOT_WORDS
             || len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS
     }
 
@@ -2187,9 +2218,18 @@ impl FpsRuntime {
         } else {
             crate::prism::Guard::default()
         };
-        let cleansing = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+        let cleansing = if len >= Self::CLEANSING_EFFECT_SNAPSHOT_WORDS {
             let seconds = f64::from_bits(words[Self::PRISM_EFFECT_SNAPSHOT_WORDS]);
             if !(0.0..=5.0).contains(&seconds) {
+                return Err(StatusError::InvalidSnapshot);
+            }
+            seconds
+        } else {
+            0.0
+        };
+        let magical_sight = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+            let seconds = f64::from_bits(words[Self::CLEANSING_EFFECT_SNAPSHOT_WORDS]);
+            if !(0.0..=Self::MAGICAL_SIGHT_DURATION).contains(&seconds) {
                 return Err(StatusError::InvalidSnapshot);
             }
             seconds
@@ -2206,7 +2246,7 @@ impl FpsRuntime {
             self.exotic_stamina_remaining = exotic_stamina;
             self.aquatic_budget = aquatic_budget;
             self.aquatic_fraction = aquatic_fraction;
-            self.player_blindness_remaining = blindness;
+            self.player_blindness_remaining = if magical_sight > 0.0 { 0.0 } else { blindness };
             self.wand_recharge = recharge;
             self.artifact_recharge = artifact_recharge;
             self.prism = prism;
@@ -2214,6 +2254,7 @@ impl FpsRuntime {
                 self.mirrors[crate::mirror::PRISM] = None;
             }
             self.cleansing_remaining = cleansing;
+            self.magical_sight_remaining = magical_sight;
         }
         Ok(())
     }
@@ -2485,6 +2526,8 @@ impl FpsRuntime {
         }
         self.cleansing_remaining =
             (self.cleansing_remaining - f64::from(input.delta_seconds)).max(0.0);
+        self.magical_sight_remaining =
+            (self.magical_sight_remaining - f64::from(input.delta_seconds)).max(0.0);
         self.wand_recharge.advance(input.delta_seconds);
         self.artifact_recharge.advance(input.delta_seconds);
         self.scanner_remaining = (self.scanner_remaining - f64::from(input.delta_seconds)).max(0.0);
@@ -2515,6 +2558,7 @@ impl FpsRuntime {
             self.prism = crate::prism::Guard::default();
             self.player_blindness_remaining = 0.0;
             self.cleansing_remaining = 0.0;
+            self.magical_sight_remaining = 0.0;
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
             self.aquatic_budget = 0;
@@ -3154,7 +3198,9 @@ impl FpsRuntime {
             let scanned = alive
                 && !visible
                 && (self.potion_timers[PotionTimer::MindVision as usize] > 0.0
-                    || self.scanner_remaining > 0.0 && dx * dx + dy * dy <= 14.0 * 14.0);
+                    || self.scanner_remaining > 0.0 && dx * dx + dy * dy <= 14.0 * 14.0
+                    || self.magical_sight_remaining > 0.0
+                        && Self::within_magical_sight(player_position, brain_frame.position));
             enemy_frames.push(FpsEnemyFrame {
                 enemy_id: enemy.id(),
                 health: enemy.health.vitals().hp(),
@@ -3275,6 +3321,7 @@ impl FpsRuntime {
             self.prism = crate::prism::Guard::default();
             self.player_blindness_remaining = 0.0;
             self.cleansing_remaining = 0.0;
+            self.magical_sight_remaining = 0.0;
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
             self.aquatic_budget = 0;
@@ -4987,6 +5034,67 @@ mod tests {
     }
 
     #[test]
+    fn magical_sight_resolves_occluded_contacts_with_legacy_tile_radius_and_persists() {
+        let map = vec![false; 30 * 30];
+        let grid = GridCollision::new(30, 30, &map).unwrap();
+        let mut game = runtime(Vec2::new(18.5, 18.5));
+        game.restore_player_blindness_remaining(10.0);
+        let token = game
+            .start_exotic_drink(ExoticDrinkKind::MagicalSight, 2, 2)
+            .unwrap();
+        for _ in 0..59 {
+            let frame = game.step(input(STEP, false, &[], None), grid).unwrap();
+            assert!(!frame.enemies[0].scanned);
+            assert!(game.player_blindness_remaining() > 0.0);
+        }
+        let mut frame = game.step(input(STEP, false, &[], None), grid).unwrap();
+        if !frame.enemies[0].scanned {
+            frame = game.step(input(STEP, false, &[], None), grid).unwrap();
+        }
+        assert!(frame.enemies[0].scanned && !frame.enemies[0].visible);
+        assert_eq!(game.player_blindness_remaining(), 0.0);
+        assert!(game.magical_sight_remaining() > 49.9);
+        assert!(game.acknowledge_scroll_receipt(token));
+        let origin = Vec2::new(4.9, 5.2);
+        assert!(FpsRuntime::within_magical_sight(
+            origin,
+            Vec2::new(16.9, 5.2)
+        ));
+        assert!(!FpsRuntime::within_magical_sight(
+            origin,
+            Vec2::new(17.1, 5.2)
+        ));
+        assert!(!FpsRuntime::within_magical_sight(
+            origin,
+            Vec2::new(16.9, 17.2)
+        ));
+        game.apply_scroll_blast(&[], &mut Vec::new(), None).unwrap();
+        assert_eq!(game.player_blindness_remaining(), 0.0);
+        assert!(game
+            .player_status_effects
+            .is_active(EnemyStatusEffect::Weakness));
+        let words = game.player_effect_snapshot();
+        let mut resumed = runtime(origin);
+        resumed
+            .restore_player_effect_snapshot(&words[..words.len() - 1])
+            .unwrap();
+        assert_eq!(resumed.magical_sight_remaining(), 0.0);
+        resumed.restore_player_effect_snapshot(&words).unwrap();
+        assert_eq!(
+            resumed.magical_sight_remaining(),
+            game.magical_sight_remaining()
+        );
+        for _ in 0..6100 {
+            resumed.step(input(STEP, false, &[], None), grid).unwrap();
+        }
+        assert_eq!(resumed.magical_sight_remaining(), 0.0);
+        resumed
+            .apply_scroll_blast(&[], &mut Vec::new(), None)
+            .unwrap();
+        assert!(resumed.player_blindness_remaining() > 0.0);
+    }
+
+    #[test]
     fn cleansing_drink_commits_at_marker_and_rejects_only_negative_status_until_expiry() {
         let mut game = runtime(Vec2::new(5.5, 5.5));
         let map = open_collision();
@@ -5029,7 +5137,7 @@ mod tests {
         let snapshot = game.player_effect_snapshot();
         let mut restored = runtime(Vec2::new(5.5, 5.5));
         restored
-            .restore_player_effect_snapshot(&snapshot[..snapshot.len() - 1])
+            .restore_player_effect_snapshot(&snapshot[..FpsRuntime::PRISM_EFFECT_SNAPSHOT_WORDS])
             .unwrap();
         assert_eq!(restored.cleansing_remaining(), 0.0);
         restored.restore_player_effect_snapshot(&snapshot).unwrap();
