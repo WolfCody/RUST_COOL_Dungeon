@@ -2389,6 +2389,16 @@ impl FpsRuntime {
         self.player_status_effects.remaining_seconds(effect)
     }
 
+    /// An original campaign trap, scripted attack or cure updated this timer.
+    pub fn reconcile_campaign_cripple(&mut self, remaining: f32) -> Result<(), FpsRuntimeError> {
+        if !remaining.is_finite() || remaining < 0.0 {
+            return Err(FpsRuntimeError::InvalidPlayerStatusEffectDuration);
+        }
+        self.player_status_effects.remaining_seconds[EnemyStatusEffect::Cripple.snapshot_slot()] =
+            remaining;
+        Ok(())
+    }
+
     /// Restore active campaign debuff timers when a seeded floor enters FPS mode.
     /// The array order is Weakness, Vulnerable, Hex, Degrade and Cripple.
     pub fn restore_player_status_effects(
@@ -6421,6 +6431,32 @@ mod tests {
         assert_eq!(game.tavern_spread_multiplier(), 1.25);
         game.set_tavern_impairment(0);
         assert_eq!(game.tavern_spread_multiplier(), 1.0);
+    }
+
+    #[test]
+    fn campaign_cripple_reconciliation_does_not_touch_other_effects() {
+        let mut game = runtime(Vec2::new(10.0, 13.0));
+        game.restore_player_status_effects([8.0, 10.0, 12.0, 4.0, 0.0])
+            .unwrap();
+
+        game.reconcile_campaign_cripple(6.0).unwrap();
+        assert_eq!(game.player_status_effects.movement_multiplier(), 0.5);
+        for invalid in [-1.0, f32::NAN, f32::INFINITY] {
+            assert_eq!(
+                game.reconcile_campaign_cripple(invalid),
+                Err(FpsRuntimeError::InvalidPlayerStatusEffectDuration)
+            );
+        }
+        assert_eq!(
+            game.player_status_effect_remaining(EnemyStatusEffect::Cripple),
+            6.0
+        );
+        game.reconcile_campaign_cripple(0.0).unwrap();
+        assert_eq!(game.player_status_effects.movement_multiplier(), 1.0);
+        assert_eq!(
+            game.player_status_effect_remaining(EnemyStatusEffect::Weakness),
+            8.0
+        );
     }
 
     #[test]

@@ -21,6 +21,7 @@
 
 package com.shatteredpixel.shatteredpixeldungeon.actors.buffs;
 
+import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.ui.BuffIndicator;
 
 public class Cripple extends FlavourBuff {
@@ -32,6 +33,20 @@ public class Cripple extends FlavourBuff {
 		announced = true;
 	}
 	
+    /** Mirror the Rust duration into the dormant campaign actor, without resistance twice. */
+    public static float mirrorFpsCooldown(Char target, Cripple existing, float remaining) {
+        if (remaining <= 0f) {
+            if (existing != null) existing.detach();
+            return 0f;
+        }
+        if (existing == null) {
+            existing = new Cripple();
+            if (!existing.attachTo(target)) return 0f;
+        }
+        existing.setFpsCooldown(remaining);
+        return existing.cooldown();
+    }
+
 	@Override
 	public int icon() {
 		return BuffIndicator.CRIPPLE;

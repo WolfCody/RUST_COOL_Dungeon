@@ -326,6 +326,7 @@ public final class RustFpsBridge implements AutoCloseable {
                     levelSnapshot.backpackData,
                     String.join("\n", levelSnapshot.backpackNames),
                     levelSnapshot.playerStatusEffects, SPDSettings.wolfLive());
+            state[STATUS_CRIPPLE_SECONDS] = levelSnapshot.initialCrippleSeconds();
         }
         if (handle == 0L) {
             throw new IllegalStateException("Rust FPS runtime did not create a session");
@@ -1052,6 +1053,18 @@ public final class RustFpsBridge implements AutoCloseable {
         refreshWorldMesh((long)state[WORLD_MESH_REVISION]);
         refreshDoorPanelData(nativeDoorPanelVersion(handle));
     }
+
+    /** Cold edge: import a legacy trap, scripted hit or cure into Rust's timer. */
+    public void reconcileCampaignCripple(float remaining) {
+        requireOpen();
+        if (state[STATUS_CRIPPLE_SECONDS] == remaining) return;
+        if (!nativeReconcileCampaignCripple(handle, remaining)) {
+            throw new IllegalStateException("Rust FPS campaign Cripple reconciliation failed");
+        }
+        state[STATUS_CRIPPLE_SECONDS] = remaining;
+    }
+
+    private static native boolean nativeReconcileCampaignCripple(long handle, float remaining);
 
     public String backpackNameForId(int instanceId) {
         int index = instanceId - 1;

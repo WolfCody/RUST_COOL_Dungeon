@@ -91,6 +91,11 @@ public abstract class Actor implements Bundlable {
 		}
 	}
 	
+    /** Project an authoritative real-time timer without postponing or spending a turn. */
+    protected final void setFpsCooldown(float remaining) {
+        time = now + remaining;
+    }
+
 	public float cooldown() {
 		return time - now;
 	}

@@ -385,6 +385,7 @@ public final class RustFpsScene extends PixelScene {
     private boolean choosingJukeboxFile;
     private String jukeboxNotice = "";
     private boolean campaignStateSynced;
+    private float mirroredCripple = Float.NaN;
     private Hero loadoutOwner;
 
     /** Called immediately before the ordinary campaign save serializes its hero. */
@@ -961,6 +962,7 @@ public final class RustFpsScene extends PixelScene {
         }
         if (activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()) {
             loadoutOwner = Dungeon.hero;
+            mirroredCripple = bridge.state()[RustFpsBridge.STATUS_CRIPPLE_SECONDS];
             if (!resumedAlchemy && loadoutOwner != null) {
                 bridge.restoreCampaignLoadout(loadoutOwner.fpsCampaignLoadout());
             }
@@ -2467,6 +2469,7 @@ public final class RustFpsScene extends PixelScene {
             bridge.syncPotionVitals(hero.HP, hero.HT);
         }
         applyFpsStatusEffects(hero, state);
+        reconcileCampaignCripple(hero, state);
         // Defer activation until every old native slot has been reconciled;
         // otherwise a newly activated pylon could be mistaken for a dead one.
         if (pendingPylonCharge != null) pendingPylonCharge.supercharge();
@@ -2519,7 +2522,27 @@ public final class RustFpsScene extends PixelScene {
         applyFpsStatusEffect(hero, state, RustFpsBridge.STATUS_VULNERABLE_SECONDS, Vulnerable.class);
         applyFpsStatusEffect(hero, state, RustFpsBridge.STATUS_HEX_SECONDS, Hex.class);
         applyFpsStatusEffect(hero, state, RustFpsBridge.STATUS_DEGRADE_SECONDS, Degrade.class);
-        applyFpsStatusEffect(hero, state, RustFpsBridge.STATUS_CRIPPLE_SECONDS, Cripple.class);
+    }
+
+    /**
+     * The campaign actor clock is paused in 3D. Mirror the exact Rust time so the
+     * next floor cannot restore an expired buff, but respect an intervening
+     * Java trap, scripted attack or cure that changed the projected timer.
+     */
+    private void reconcileCampaignCripple(Hero hero, float[] state) {
+        Cripple buff = hero.buff(Cripple.class);
+        float campaign = buff == null ? 0f : Math.max(0f, buff.cooldown());
+        float previous = Float.isNaN(mirroredCripple)
+                ? activeLevelSnapshot.initialCrippleSeconds() : mirroredCripple;
+        float rust = state[RustFpsBridge.STATUS_CRIPPLE_SECONDS];
+        if (Math.abs(campaign - previous) > 0.0001f && bridge != null) {
+            // Legacy mutations are infrequent. Reuse the Rust snapshot for all
+            // ordinary ticks; no extra JNI call for timer countdown.
+            bridge.reconcileCampaignCripple(campaign);
+            mirroredCripple = campaign;
+        } else {
+            mirroredCripple = Cripple.mirrorFpsCooldown(hero, buff, rust);
+        }
     }
 
     private static <T extends FlavourBuff> void applyFpsStatusEffect(
@@ -2846,6 +2869,7 @@ public final class RustFpsScene extends PixelScene {
         currentItemSpriteIds = items.sprites();
 
         Hero hero = Dungeon.hero;
+        reconcileCampaignCripple(hero, bridge.state());
         try {
             // JNI copies these existing per-floor arrays synchronously.
             bridge.syncCampaignSnapshot(playerX, playerY, Math.max(0, hero.HP),
