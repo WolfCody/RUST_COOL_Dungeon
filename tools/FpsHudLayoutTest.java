@@ -18,6 +18,19 @@ final class FpsHudLayoutTest {
         checkClaw(1536, 691);
         checkIndependentTouches();
         checkPocketWheel();
+        for (int width : new int[]{480, 1536, 2400}) {
+            FpsHudLayout.Rect[] dev = new FpsHudLayout.Rect[17];
+            dev[0] = FpsHudLayout.DEV_POTIONS;
+            dev[1] = FpsHudLayout.DEV_SCROLLS;
+            dev[2] = FpsHudLayout.DEV_PREVIEW;
+            dev[3] = FpsHudLayout.DEV_CLOSE;
+            dev[4] = FpsHudLayout.DEV_DZEK;
+            for (int i = 0; i < 12; i++) dev[5+i] = FpsHudLayout.devItem(i);
+            checkSeparated(dev, width, 691);
+            checkSeparated(new FpsHudLayout.Rect[]{FpsHudLayout.DZEK_BACK,
+                    FpsHudLayout.DZEK_STUDIO, FpsHudLayout.DZEK_ZOOM_IN,
+                    FpsHudLayout.DZEK_ZOOM_OUT}, width, 691);
+        }
         check(1536, 691); // Berserk on the owner's phone
         check(2400, 1080);
         check(2048, 921); // screenshot / roughly 20:9

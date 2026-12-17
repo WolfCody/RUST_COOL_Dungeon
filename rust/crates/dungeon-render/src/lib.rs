@@ -9,6 +9,7 @@ pub mod camera;
 pub mod door_fracture_mesh;
 pub mod door_fracture_world;
 pub mod dungeon_lighting;
+pub mod dzek_inspector;
 pub mod fracture_debris;
 pub mod projection;
 pub mod raycast;

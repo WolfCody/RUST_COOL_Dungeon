@@ -77,6 +77,12 @@ final class FpsHudLayout {
     static final Rect DEV_SCROLLS = new Rect(.35f, .12f, .24f, .105f);
     static final Rect DEV_PREVIEW = new Rect(.60f, .12f, .18f, .105f);
     static final Rect DEV_CLOSE = new Rect(.79f, .12f, .11f, .105f);
+    static final Rect DEV_DZEK = new Rect(.10f, .79f, .30f, .105f);
+    static final Rect DZEK_BACK = new Rect(.78f, .06f, .18f, .11f);
+    static final Rect DZEK_STUDIO = new Rect(.04f, .06f, .20f, .11f);
+    static final Rect DZEK_ZOOM_OUT = new Rect(.04f, .82f, .11f, .12f);
+    static final Rect DZEK_ZOOM_IN = new Rect(.16f, .82f, .11f, .12f);
+
 
     static Rect devItem(int code) {
         return new Rect(.10f + (code % 3) * .27f, .27f + (code / 3) * .125f,

@@ -32,6 +32,7 @@ use dungeon_render::billboard::{
 };
 use dungeon_render::camera::{CameraEffects, CameraPose, Vec3 as CameraVec3};
 use dungeon_render::door_fracture_world::{frame_distance, FracturedPanel, PanelPose};
+use dungeon_render::dzek_inspector::{self, DzekInspector};
 use dungeon_render::fracture_debris::FractureDebris;
 use dungeon_render::raycast::{GridRaycaster, RaycastError};
 use dungeon_render::viewmodel::drink::DrinkVisual;
@@ -830,6 +831,7 @@ struct AndroidFpsSession {
     gpu_weapon_revision: u32,
     viewmodel_lag: BodycamViewmodelLag,
     avatar: ViewmodelAvatar,
+    dzek_inspector: Option<DzekInspector>,
     dzek_motion: DzekMotion,
     flashlight_enabled: bool,
 }
@@ -1408,6 +1410,7 @@ impl AndroidFpsSession {
             gpu_weapon_revision: 0,
             viewmodel_lag: BodycamViewmodelLag::default(),
             avatar: ViewmodelAvatar::Standard,
+            dzek_inspector: None,
             dzek_motion: DzekMotion::default(),
             flashlight_enabled: false,
         };
@@ -5509,29 +5512,33 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             return -1;
         }
     };
-    let asleep = session.runtime.incapacitated();
-    session.manual_lean_target = if asleep {
-        0.0
-    } else {
-        lean_axis.clamp(-1.0, 1.0)
-    };
-    if let Err(error) = session.step_with_defense(
-        f64::from(frame_seconds),
-        controls,
-        reload_pressed != 0,
-        flashlight_toggle_pressed != 0,
-        vertical_input,
-        FpsHitModifiers {
-            player_defense_skill,
-            player_defense_roll_multiplier,
-            enemy_attack_roll_multipliers: raw_enemy_attack_roll_multipliers,
-        },
-    ) {
-        throw_argument(&mut env, error);
-        return -1;
-    }
-    if weapon_switch_pressed != 0 && !asleep {
-        session.switch_weapon();
+    // The detached developer camera never drives a combat/physics tick,
+    // even if the caller accidentally sends a normal input packet.
+    if session.dzek_inspector.is_none() {
+        let asleep = session.runtime.incapacitated();
+        session.manual_lean_target = if asleep {
+            0.0
+        } else {
+            lean_axis.clamp(-1.0, 1.0)
+        };
+        if let Err(error) = session.step_with_defense(
+            f64::from(frame_seconds),
+            controls,
+            reload_pressed != 0,
+            flashlight_toggle_pressed != 0,
+            vertical_input,
+            FpsHitModifiers {
+                player_defense_skill,
+                player_defense_roll_multiplier,
+                enemy_attack_roll_multipliers: raw_enemy_attack_roll_multipliers,
+            },
+        ) {
+            throw_argument(&mut env, error);
+            return -1;
+        }
+        if weapon_switch_pressed != 0 && !asleep {
+            session.switch_weapon();
+        }
     }
 
     if weapon_output_len != session.gpu_weapon_vertices.len() {
@@ -7041,6 +7048,87 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     u8::from(session.runtime.preview_rune_fx(seed, label, tint))
 }
 
+/// Cold-path DEV orbit command. The player controller and gameplay snapshot
+/// are deliberately untouched; Java pauses the same way as the DEV console.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeDzekInspect(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    action: jint,
+    dx: jfloat,
+    dy: jfloat,
+    output: JFloatArray<'_>,
+) -> jboolean {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    if action == -1 {
+        session.dzek_inspector = None;
+        return 1;
+    }
+    let controller = session.runtime.player_controller();
+    if !session.live
+        || session.avatar != ViewmodelAvatar::BlackWolfDzek
+        || !controller.grounded()
+        || session.runtime.player_health().vitals().hp() <= 0
+        || env.get_array_length(&output).ok() != Some(dzek_inspector::FRAME_FLOATS as i32)
+    {
+        return 0;
+    }
+    let yaw = controller.yaw_radians();
+    let player = controller.position();
+    let floor = controller.floor_height();
+    let mut inspector = match action {
+        0 => DzekInspector::new(yaw),
+        _ => match session.dzek_inspector {
+            Some(value) => value,
+            None => return 0,
+        },
+    };
+    if action != 0 && !inspector.command(action, dx, dy) {
+        return 0;
+    }
+    let frame = inspector.frame(
+        [player.x, player.y, floor],
+        yaw,
+        &session.height_field,
+        &session.solid,
+    );
+    if env.set_float_array_region(&output, 0, &frame).is_err() {
+        return 0;
+    }
+    session.dzek_inspector = Some(inspector);
+    1
+}
+
+/// Copy the full owner-authored body once on demand, never per frame.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeDzekBody(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jfloatArray {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return std::ptr::null_mut();
+    };
+    if session.avatar != ViewmodelAvatar::BlackWolfDzek || session.dzek_inspector.is_none() {
+        return std::ptr::null_mut();
+    }
+    let data = dzek_inspector::body_vertices();
+    let Ok(output) = env.new_float_array(data.len() as i32) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_float_array_region(&output, 0, data).is_err() {
+        return std::ptr::null_mut();
+    }
+    output.into_raw()
+}
+
 /// Add ammunition to the currently active Rust weapon.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -7168,6 +7256,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             };
             if session.avatar != avatar {
                 session.avatar = avatar;
+                session.dzek_inspector = None;
                 session.dzek_motion = DzekMotion::default();
                 session.viewmodel_lag = BodycamViewmodelLag::default();
                 session.previous_render_camera = None;
@@ -10461,6 +10550,7 @@ mod tests {
             for avatar in [ViewmodelAvatar::Standard, ViewmodelAvatar::BlackWolfDzek] {
                 let mut session = test_session();
                 session.avatar = avatar;
+                session.dzek_inspector = None;
                 session.select_weapon(kind);
                 assert!((scale(&session) - expected).abs() < 0.0001);
                 assert!(session
