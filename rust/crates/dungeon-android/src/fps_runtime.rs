@@ -355,6 +355,7 @@ const MIRROR_POSE_OUTPUT_FLOATS: usize = AQUATIC_OUTPUT_FLOATS + 2 * 2;
 const PRISM_OUTPUT_FLOATS: usize = MIRROR_POSE_OUTPUT_FLOATS + 7;
 const CLEANSING_OUTPUT_FLOATS: usize = PRISM_OUTPUT_FLOATS + 1;
 const MAGICAL_SIGHT_OUTPUT_FLOATS: usize = CLEANSING_OUTPUT_FLOATS + 1;
+const BARKSKIN_OUTPUT_FLOATS: usize = MAGICAL_SIGHT_OUTPUT_FLOATS + 1;
 
 fn nearby_secret_door(tiles: &[i32], width: usize, height: usize, pos: Vec2) -> Option<usize> {
     const SECRET_DOOR: i32 = 16; // Legacy campaign Terrain.SECRET_DOOR.
@@ -416,13 +417,12 @@ fn valid_output_len(len: usize) -> bool {
         || len == PRISM_OUTPUT_FLOATS
         || len == CLEANSING_OUTPUT_FLOATS
         || len == MAGICAL_SIGHT_OUTPUT_FLOATS
+        || len == BARKSKIN_OUTPUT_FLOATS
 }
 
-fn effect_hud_tail(
-    session: &AndroidFpsSession,
-) -> [f32; MAGICAL_SIGHT_OUTPUT_FLOATS - OUTPUT_FLOATS] {
+fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; BARKSKIN_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    let mut tail = [0.0; MAGICAL_SIGHT_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    let mut tail = [0.0; BARKSKIN_OUTPUT_FLOATS - OUTPUT_FLOATS];
     tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
         session
             .runtime
@@ -528,6 +528,7 @@ fn effect_hud_tail(
     }
     tail[PRISM_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.cleansing_remaining();
     tail[CLEANSING_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.magical_sight_remaining();
+    tail[MAGICAL_SIGHT_OUTPUT_FLOATS - OUTPUT_FLOATS] = f32::from(session.runtime.barkskin_level());
     tail
 }
 
@@ -6744,6 +6745,29 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     )
 }
 
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeReserveEarthenArmor(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    quantity: jint,
+    label: jint,
+    hero_level: jint,
+) -> jlong {
+    let Ok(level) = u16::try_from(hero_level) else {
+        return 0;
+    };
+    reserve_exotic_drink(
+        handle,
+        dungeon_fps::consumable::ExoticDrinkKind::EarthenArmor as jint,
+        label,
+        quantity,
+        false,
+        Some((false, level)),
+    )
+}
+
 fn reserve_exotic_drink(
     handle: jlong,
     direct_code: jint,
@@ -6785,6 +6809,9 @@ fn reserve_exotic_drink(
             ExoticDrinkKind::HoneyedHealing => session
                 .runtime
                 .start_honeyed_elixir(count, no_healing, level),
+            ExoticDrinkKind::EarthenArmor => {
+                session.runtime.start_earthen_armor(label, count, level)
+            }
             _ => return 0,
         }
     } else if has_target {

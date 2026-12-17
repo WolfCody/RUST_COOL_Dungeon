@@ -96,6 +96,11 @@ These checks do not replace Android playtesting.
   seconds, marks occluded contacts inside the 12-tile radius, and reveals
   discoverable campaign fog without uncovering traps or secret doors. The
   remaining duration survives saves and 2D/3D mode changes.
+- **Drink:** Earthen Armor applies the original level-scaled potion Barkskin.
+  Native melee and physical projectiles roll mitigation before Vulnerable;
+  magic, poison and burning are not reduced. Its strength and time to the next
+  decay survive saves and a return to 2D. Other campaign Barkskin sources
+  retain their existing slots.
 - **Read:** Psionic Blast damages visible hostiles using their native current
   and maximum HP, adjusted by the original campaign resistances. Its own
   backlash decreases as more targets are hit, and applies weakness and
@@ -108,7 +113,7 @@ These checks do not replace Android playtesting.
 
 | Family | Items |
 | --- | --- |
-| 8 exotic potions | Corrosive Gas, Divine Inspiration, Dragon's Breath, Earthen Armor, Shielding, Shrouding Fog, Snap Freeze, Storm Clouds |
+| 7 exotic potions | Corrosive Gas, Divine Inspiration, Dragon's Breath, Shielding, Shrouding Fog, Snap Freeze, Storm Clouds |
 | 6 exotic scrolls | Anti-Magic, Challenge, Dread, Enchantment, Metamorphosis, Siren's Song |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
 | 4 elixirs | Arcane Armor, Dragon's Blood, Icy Touch, Toxic Essence |

@@ -148,7 +148,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int PRISM_HEALTH = PRISM_START + 6;
     public static final int CLEANSING_SECONDS = PRISM_HEALTH + 1;
     public static final int MAGICAL_SIGHT_SECONDS = CLEANSING_SECONDS + 1;
-    public static final int STATE_FLOATS = MAGICAL_SIGHT_SECONDS + 1;
+    public static final int BARKSKIN_LEVEL = MAGICAL_SIGHT_SECONDS + 1;
+    public static final int STATE_FLOATS = BARKSKIN_LEVEL + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -568,6 +569,14 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native long nativeReserveHoneyedElixir(long handle, int quantity,
                                                            boolean noHealing, int heroLevel);
 
+    public long reserveEarthenArmor(int quantity, int appearance, int heroLevel) {
+        requireOpen();
+        return nativeReserveEarthenArmor(handle, quantity, appearance, heroLevel);
+    }
+
+    private static native long nativeReserveEarthenArmor(long handle, int quantity,
+                                                         int appearance, int heroLevel);
+
     public int tacticalScroll(long token, int action) {
         requireOpen();
         return nativeTacticalScroll(handle, token, action);
@@ -588,7 +597,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int PRISM_RESERVE_WORD = ARTIFACT_RECHARGE_START + 2;
     public static final int CLEANSING_SAVE_WORD = PRISM_RESERVE_WORD + 1;
     public static final int MAGICAL_SIGHT_SAVE_WORD = CLEANSING_SAVE_WORD + 1;
-    public static final int REALTIME_STATUS_WORDS = MAGICAL_SIGHT_SAVE_WORD + 1;
+    public static final int BARKSKIN_SAVE_WORD = MAGICAL_SIGHT_SAVE_WORD + 1;
+    public static final int REALTIME_STATUS_WORDS = BARKSKIN_SAVE_WORD + 1;
 
     public long[] realtimeStatus() {
         requireOpen();
@@ -603,6 +613,7 @@ public final class RustFpsBridge implements AutoCloseable {
                 ? (float)Double.longBitsToDouble(words[CLEANSING_SAVE_WORD]) : 0f;
         state[MAGICAL_SIGHT_SECONDS] = words.length > MAGICAL_SIGHT_SAVE_WORD
                 ? (float)Double.longBitsToDouble(words[MAGICAL_SIGHT_SAVE_WORD]) : 0f;
+        state[BARKSKIN_LEVEL] = words.length > BARKSKIN_SAVE_WORD ? (int)(words[BARKSKIN_SAVE_WORD] >>> 32) : 0;
         return true;
     }
 

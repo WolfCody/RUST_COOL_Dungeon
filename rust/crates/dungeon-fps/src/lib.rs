@@ -7,6 +7,7 @@
 
 pub mod aim_stability;
 mod amok;
+mod barkskin;
 pub mod clock;
 pub mod combat;
 pub mod combat_adrenaline;
