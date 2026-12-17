@@ -4087,8 +4087,17 @@ public final class RustFpsScene extends PixelScene {
             closeRadioShop();
         }
         if (darts != null) {
-            if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) closeRadioShop();
-            else darts.update(Game.elapsed, Gdx.input.isKeyJustPressed(Input.Keys.ENTER));
+            if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE) || Dungeon.hero == null
+                    || !Dungeon.hero.isAlive() || activeLevelSnapshot == null
+                    || !activeLevelSnapshot.isCurrentFloor()) {
+                closeRadioShop();
+            } else {
+                int reward = darts.update(Game.elapsed, Gdx.input.isKeyJustPressed(Input.Keys.ENTER));
+                if (reward > 0) {
+                    Dungeon.gold = (int)Math.min(Integer.MAX_VALUE, (long)Dungeon.gold + reward);
+                    com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.GOLD);
+                }
+            }
         }
         if (controlsAvailable && !radioShopOpen && Gdx.input.isKeyJustPressed(Input.Keys.I)) {
             setInventoryOpen(!inventoryOpen);
