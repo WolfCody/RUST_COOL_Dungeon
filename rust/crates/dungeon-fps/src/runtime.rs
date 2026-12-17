@@ -178,6 +178,8 @@ pub struct FpsEnemyUnit {
     terror_vulnerable: bool,
     campaign_ally: bool,
     siren_charm_remaining: f32,
+    icy_chill: f32,
+    chill_resistance: f32,
     blindness_remaining: f32,
     amok: crate::amok::Amok,
     last_rival_damage_source: Option<u64>,
@@ -226,6 +228,8 @@ impl FpsEnemyUnit {
             terror_vulnerable: true,
             campaign_ally: false,
             siren_charm_remaining: 0.0,
+            icy_chill: 0.0,
+            chill_resistance: 1.0,
             blindness_remaining: 0.0,
             amok: crate::amok::Amok::default(),
             last_rival_damage_source: None,
@@ -635,6 +639,7 @@ pub struct FpsRuntime {
     cleansing_remaining: f64,
     magical_sight_remaining: f64,
     anti_magic_remaining: f64,
+    icy_touch_remaining: f64,
     barkskin: crate::barkskin::Barkskin,
     barkskin_roll_state: u64,
     arcane_armor: crate::arcane_armor::ArcaneArmor,
@@ -697,6 +702,7 @@ impl FpsRuntime {
             cleansing_remaining: self.cleansing_remaining,
             magical_sight_remaining: self.magical_sight_remaining,
             anti_magic_remaining: self.anti_magic_remaining,
+            icy_touch_remaining: self.icy_touch_remaining,
             barkskin: self.barkskin,
             barkskin_roll_state: self.barkskin_roll_state,
             arcane_armor: self.arcane_armor,
@@ -771,6 +777,7 @@ impl FpsRuntime {
             cleansing_remaining: 0.0,
             magical_sight_remaining: 0.0,
             anti_magic_remaining: 0.0,
+            icy_touch_remaining: 0.0,
             barkskin: crate::barkskin::Barkskin::default(),
             barkskin_roll_state: (u64::from(player.position().x.to_bits()) << 32)
                 | u64::from(player.position().y.to_bits()),
@@ -892,6 +899,63 @@ impl FpsRuntime {
         self.player_health.set_barrier(points);
         self.barrier_loss = if points > 0 { partial_loss } else { 0.0 };
         true
+    }
+
+    const ICY_TOUCH_DURATION: f64 = 50.0;
+
+    pub fn icy_touch_remaining(&self) -> f32 {
+        self.icy_touch_remaining as f32
+    }
+
+    pub fn set_chill_resistances(&mut self, resistances: &[f32]) -> bool {
+        if resistances.len() != self.enemies.len()
+            || resistances.iter().any(|v| !(0.0..=1.0).contains(v))
+        {
+            return false;
+        }
+        for (enemy, &resist) in self.enemies.iter_mut().zip(resistances) {
+            enemy.chill_resistance = resist;
+        }
+        true
+    }
+
+    pub fn confirm_icy_touch(&mut self, token: u64, resistances: &[f32]) -> bool {
+        if !self.player_health.vitals().is_alive()
+            || !self
+                .exotic_drink_receipt()
+                .is_some_and(|r| r.token == token && r.kind == ExoticDrinkKind::IcyTouch)
+            || !self.set_chill_resistances(resistances)
+        {
+            return false;
+        }
+        self.icy_touch_remaining = Self::ICY_TOUCH_DURATION;
+        self.player_health
+            .status_effects_mut()
+            .clear(StatusKind::Slow);
+        self.acknowledge_scroll_receipt(token)
+    }
+
+    fn apply_icy_touch_to_hits(&mut self, hits: &[FpsDamageFeedback]) {
+        if self.icy_touch_remaining <= 0.0 {
+            return;
+        }
+        let source = self.player_id();
+        for hit in hits {
+            let event = hit.event;
+            if event.source_id == source
+                && matches!(
+                    event.kind,
+                    FpsDamageKind::PlayerMelee | FpsDamageKind::PlayerCounter
+                )
+            {
+                if let Some(enemy) = self.enemies.iter_mut().find(|e| {
+                    e.id() == event.target_id && e.is_living_hostile() && e.chill_resistance > 0.0
+                }) {
+                    enemy.icy_chill = enemy.icy_chill.max(3.0 * enemy.chill_resistance);
+                    enemy.health.status_effects_mut().clear(StatusKind::Burning);
+                }
+            }
+        }
     }
 
     pub fn confirm_shielding(&mut self, token: u64, no_healing: bool, level: u16) -> bool {
@@ -1323,6 +1387,7 @@ impl FpsRuntime {
             self.cleansing_remaining = 0.0;
             self.magical_sight_remaining = 0.0;
             self.anti_magic_remaining = 0.0;
+            self.icy_touch_remaining = 0.0;
             self.barkskin = crate::barkskin::Barkskin::default();
             self.arcane_armor = Default::default();
             self.challenge = Default::default();
@@ -1375,6 +1440,10 @@ impl FpsRuntime {
         source_id: u64,
     ) -> Result<bool, StatusError> {
         let target = if target_id == self.player_id() {
+            // All existing native callers of Slow are cold sources (Frost).
+            if kind == StatusKind::Slow && self.icy_touch_remaining > 0.0 {
+                return Ok(false);
+            }
             if self.cleansing_remaining > 0.0
                 && matches!(
                     kind,
@@ -1699,7 +1768,8 @@ impl FpsRuntime {
                         | ExoticDrinkKind::Might
                         | ExoticDrinkKind::ArcaneArmor
                         | ExoticDrinkKind::DivineInspiration
-                        | ExoticDrinkKind::Shielding => {}
+                        | ExoticDrinkKind::Shielding
+                        | ExoticDrinkKind::IcyTouch => {}
                         ExoticDrinkKind::Cleansing => self.cleanse_player(),
                         ExoticDrinkKind::EarthenArmor => self.barkskin.drink(pending.hero_level),
                         ExoticDrinkKind::MagicalSight => {
@@ -1831,6 +1901,7 @@ impl FpsRuntime {
                     StatusKind::Slow | StatusKind::Poison | StatusKind::Burning
                 );
             if !blocked_by_cleanse
+                && (kind != StatusKind::Slow || self.icy_touch_remaining <= 0.0)
                 && (!matches!(identity.code, 3..=5)
                     || self.potion_remaining(PotionTimer::Purity) <= 0.0)
             {
@@ -2532,7 +2603,8 @@ impl FpsRuntime {
     const BARKSKIN_EFFECT_SNAPSHOT_WORDS: usize = Self::MAGICAL_SIGHT_EFFECT_SNAPSHOT_WORDS + 1;
     const ARCANE_EFFECT_SNAPSHOT_WORDS: usize = Self::BARKSKIN_EFFECT_SNAPSHOT_WORDS + 1;
     const BARRIER_EFFECT_SNAPSHOT_WORDS: usize = Self::ARCANE_EFFECT_SNAPSHOT_WORDS + 2;
-    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::BARRIER_EFFECT_SNAPSHOT_WORDS + 1;
+    const ANTI_MAGIC_EFFECT_SNAPSHOT_WORDS: usize = Self::BARRIER_EFFECT_SNAPSHOT_WORDS + 1;
+    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::ANTI_MAGIC_EFFECT_SNAPSHOT_WORDS + 1;
 
     pub fn player_effect_snapshot(&self) -> [u64; Self::PLAYER_EFFECT_SNAPSHOT_WORDS] {
         let mut words = [0; Self::PLAYER_EFFECT_SNAPSHOT_WORDS];
@@ -2562,6 +2634,7 @@ impl FpsRuntime {
                     | u64::from(self.barrier_loss.to_bits());
         }
         words[Self::BARRIER_EFFECT_SNAPSHOT_WORDS] = self.anti_magic_remaining.to_bits();
+        words[Self::ANTI_MAGIC_EFFECT_SNAPSHOT_WORDS] = self.icy_touch_remaining.to_bits();
         words
     }
 
@@ -2581,6 +2654,7 @@ impl FpsRuntime {
             || len == Self::BARKSKIN_EFFECT_SNAPSHOT_WORDS
             || len == Self::ARCANE_EFFECT_SNAPSHOT_WORDS
             || len == Self::BARRIER_EFFECT_SNAPSHOT_WORDS
+            || len == Self::ANTI_MAGIC_EFFECT_SNAPSHOT_WORDS
             || len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS
     }
 
@@ -2703,9 +2777,18 @@ impl FpsRuntime {
         } else {
             (0, 0.0, 0.0)
         };
-        let anti_magic = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+        let anti_magic = if len >= Self::ANTI_MAGIC_EFFECT_SNAPSHOT_WORDS {
             let seconds = f64::from_bits(words[Self::BARRIER_EFFECT_SNAPSHOT_WORDS]);
             if !(0.0..=Self::ANTI_MAGIC_DURATION).contains(&seconds) {
+                return Err(StatusError::InvalidSnapshot);
+            }
+            seconds
+        } else {
+            0.0
+        };
+        let icy_touch = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+            let seconds = f64::from_bits(words[Self::ANTI_MAGIC_EFFECT_SNAPSHOT_WORDS]);
+            if !(0.0..=Self::ICY_TOUCH_DURATION).contains(&seconds) {
                 return Err(StatusError::InvalidSnapshot);
             }
             seconds
@@ -2737,6 +2820,12 @@ impl FpsRuntime {
             self.barrier_tick = barrier_tick;
             self.barrier_loss = barrier_loss;
             self.anti_magic_remaining = anti_magic;
+            self.icy_touch_remaining = icy_touch;
+            if icy_touch > 0.0 {
+                self.player_health
+                    .status_effects_mut()
+                    .clear(StatusKind::Slow);
+            }
             if anti_magic > 0.0 {
                 self.clear_magic_afflictions();
             }
@@ -3027,6 +3116,11 @@ impl FpsRuntime {
             (self.anti_magic_remaining - f64::from(input.delta_seconds)).max(0.0);
         self.barkskin.advance(input.delta_seconds);
         self.arcane_armor.advance(input.delta_seconds);
+        self.icy_touch_remaining =
+            (self.icy_touch_remaining - f64::from(input.delta_seconds)).max(0.0);
+        for enemy in &mut self.enemies {
+            enemy.icy_chill = (enemy.icy_chill - input.delta_seconds).max(0.0);
+        }
         self.advance_challenge(
             input.delta_seconds,
             collision.cell_at(self.player.position()),
@@ -3064,6 +3158,7 @@ impl FpsRuntime {
             self.cleansing_remaining = 0.0;
             self.magical_sight_remaining = 0.0;
             self.anti_magic_remaining = 0.0;
+            self.icy_touch_remaining = 0.0;
             self.barkskin = crate::barkskin::Barkskin::default();
             self.arcane_armor = Default::default();
             self.challenge = Default::default();
@@ -3611,6 +3706,7 @@ impl FpsRuntime {
                 }
             }
         }
+        self.apply_icy_touch_to_hits(damage);
         let before_hostile_attacks = damage.len();
         let mirror_candidates = std::array::from_fn::<_, { crate::mirror::SLOTS }, _>(|index| {
             let image = self.mirrors[index].filter(|image| image.revealed);
@@ -3791,7 +3887,11 @@ impl FpsRuntime {
                     enemy.brain.mark_dead();
                 }
             }
-            let speed = enemy.health.status_effects().movement_multiplier();
+            let speed = enemy
+                .health
+                .status_effects()
+                .movement_multiplier()
+                .min((1.0 - 0.1 * enemy.icy_chill).max(0.5));
             let brain_frame = if panic != 0.0 && enemy.health.vitals().is_alive() && player_alive {
                 enemy.dread_remaining =
                     panic.signum() * (panic.abs() - input.delta_seconds).max(0.0);
@@ -4008,6 +4108,7 @@ impl FpsRuntime {
             self.cleansing_remaining = 0.0;
             self.magical_sight_remaining = 0.0;
             self.anti_magic_remaining = 0.0;
+            self.icy_touch_remaining = 0.0;
             self.barkskin = crate::barkskin::Barkskin::default();
             self.arcane_armor = Default::default();
             self.challenge = Default::default();
@@ -6794,6 +6895,60 @@ mod tests {
         assert!(frame.weapon.shot.is_some());
         assert_eq!(game.enemies()[0].brain.mode(), EnemyMode::Investigating);
         assert!(frame.damage.is_empty());
+    }
+
+    #[test]
+    fn icy_touch_blocks_frost_and_chills_only_resisted_melee_contacts() {
+        let mut game = runtime(Vec2::new(10.0, 13.0));
+        let token = game
+            .start_exotic_drink(ExoticDrinkKind::IcyTouch, 7, 1)
+            .unwrap();
+        assert!(!game.confirm_icy_touch(token, &[0.5]));
+        game.apply_status_effect(1, StatusKind::Slow, 2.0, 0, 7)
+            .unwrap();
+        game.finish_drink();
+        assert!(game.confirm_icy_touch(token, &[0.5]));
+        assert!(!game.confirm_icy_touch(token, &[1.0]));
+        assert!(!game.player_realtime_status().is_active(StatusKind::Slow));
+        assert!(!game
+            .apply_status_effect(1, StatusKind::Slow, 2.0, 0, 7)
+            .unwrap());
+        assert!(game
+            .apply_status_effect(7, StatusKind::Burning, 5.0, 1, 1)
+            .unwrap());
+        for kind in [FpsDamageKind::PlayerFirearm, FpsDamageKind::PlayerMelee] {
+            let event = FpsDamageEvent {
+                source_id: 1,
+                target_id: 7,
+                damage: 1,
+                kind,
+            };
+            let resolution = game.enemies[0]
+                .health
+                .apply_damage_event(event, DamageModifiers::neutral())
+                .unwrap();
+            game.apply_icy_touch_to_hits(&[FpsDamageFeedback::from_resolution(event, resolution)]);
+            if kind == FpsDamageKind::PlayerFirearm {
+                assert_eq!(game.enemies[0].icy_chill, 0.0);
+                assert!(game.enemies[0]
+                    .health
+                    .status_effects()
+                    .is_active(StatusKind::Burning));
+            }
+        }
+        assert_eq!(game.enemies[0].icy_chill, 1.5);
+        assert!(!game.enemies[0]
+            .health
+            .status_effects()
+            .is_active(StatusKind::Burning));
+        let saved = game.player_effect_snapshot();
+        let mut restored = runtime(Vec2::new(10.0, 13.0));
+        restored.restore_player_effect_snapshot(&saved).unwrap();
+        assert_eq!(restored.icy_touch_remaining(), 50.0);
+        restored
+            .restore_player_effect_snapshot(&saved[..FpsRuntime::ANTI_MAGIC_EFFECT_SNAPSHOT_WORDS])
+            .unwrap();
+        assert_eq!(restored.icy_touch_remaining(), 0.0);
     }
 
     #[test]

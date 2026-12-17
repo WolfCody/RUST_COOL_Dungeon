@@ -114,6 +114,11 @@ These checks do not replace Android playtesting.
   whitelist through the mirrored buff, and the remaining phase survives
   save/load and 2D handoff. Other glyph reductions and boss AI parity are
   not supplied by this elixir.
+- **Crafted drink:** Icy Touch grants 50 seconds of cold immunity and
+  extinguishes a burning target on successful player melee hits. Hits
+  apply the original three-second Chill and movement curve, adjusted for
+  campaign resistance. It does not imbue firearm shots. The hero effect
+  survives saves and mode changes; the brief enemy chill is session-local.
 - **Crafted drink:** Might adds one permanent Strength and the original saved
   maximum-health boost, which decays over the next five level-ups. Current
   and maximum HP synchronize with Rust at the typed drink marker.
@@ -178,7 +183,7 @@ These checks do not replace Android playtesting.
 | --- | --- |
 | 5 exotic potions | Corrosive Gas, Dragon's Breath, Shrouding Fog, Snap Freeze, Storm Clouds |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
-| 3 elixirs | Dragon's Blood, Icy Touch, Toxic Essence |
+| 2 elixirs | Dragon's Blood, Toxic Essence |
 
 For each exotic effect, extend
 the disjoint direct catalog and check ordinary appearance, identification

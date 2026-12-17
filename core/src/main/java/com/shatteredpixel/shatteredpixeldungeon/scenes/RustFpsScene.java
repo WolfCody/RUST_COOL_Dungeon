@@ -135,6 +135,8 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Terror;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfDread;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.ArcaneArmor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Barrier;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Chill;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.FrostImbue;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.AK102;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
@@ -974,6 +976,7 @@ public final class RustFpsScene extends PixelScene {
             take2DBarkskin();
             take2DArcaneArmor();
             take2DAntiMagic();
+            take2DIcyTouch();
             restoreCampaignChallenge();
             importCampaignBarrier();
             wandRechargeActive = live && activeLevelSnapshot != null;
@@ -2116,6 +2119,67 @@ public final class RustFpsScene extends PixelScene {
                 && activeLevelSnapshot.isCurrentFloor() && Dungeon.hero != null && Dungeon.hero.isAlive();
     }
 
+    private boolean setIcyTouchPolicy(long token) {
+        if (!canTransferCampaignDefense()) return false;
+        Mob[] roster = activeLevelSnapshot.enemyRefs;
+        float[] multipliers = new float[roster.length];
+        for (int i = 0; i < roster.length; i++) {
+            Mob mob = roster[i];
+            multipliers[i] = mob == null || mob.isImmune(Chill.class) ? 0f
+                    : Math.max(0f, Math.min(1f, mob.resist(Chill.class)));
+        }
+        return bridge.icyTouchPolicy(token, multipliers);
+    }
+
+    private void take2DIcyTouch() {
+        if (!canTransferCampaignDefense()) return;
+        FrostImbue existing = Dungeon.hero.buff(FrostImbue.class);
+        if (existing != null && bridge.state()[RustFpsBridge.ICY_TOUCH_SECONDS] <= 0f) {
+            float remaining = Math.min(FrostImbue.DURATION, existing.cooldown());
+            long[] words = remaining > 0f ? bridge.realtimeStatus() : null;
+            if (words != null) {
+                words[RustFpsBridge.ICY_TOUCH_SAVE_WORD] = Double.doubleToLongBits(remaining);
+                bridge.restoreRealtimeStatus(words);
+            }
+        }
+        if (bridge.state()[RustFpsBridge.ICY_TOUCH_SECONDS] > 0f) setIcyTouchPolicy(0L);
+        mirrorIcyTouchToCampaign();
+    }
+
+    private void mirrorIcyTouchToCampaign() {
+        if (!canTransferCampaignDefense()) return;
+        Hero hero = Dungeon.hero;
+        float remaining = bridge.state()[RustFpsBridge.ICY_TOUCH_SECONDS];
+        FrostImbue existing = hero.buff(FrostImbue.class);
+        if (remaining > 0f) {
+            if (existing == null) existing = Buff.affect(hero, FrostImbue.class);
+            existing.syncFromFps(remaining);
+        } else if (existing != null) {
+            existing.detach();
+        }
+    }
+
+    static void adoptIcyTouchIn2D(Hero hero) {
+        long[] words = hero.fpsRealtimeStatus();
+        int i = RustFpsBridge.ICY_TOUCH_SAVE_WORD;
+        if (words == null || words.length <= i || words[i] == 0L) return;
+        double remaining = Double.longBitsToDouble(words[i]);
+        if (hero.isAlive() && remaining > 0 && remaining <= FrostImbue.DURATION) {
+            Buff.affect(hero, FrostImbue.class).syncFromFps((float)remaining);
+        }
+        words[i] = 0L;
+    }
+
+    private void returnIcyTouchTo2D() {
+        if (!canTransferCampaignDefense()) return;
+        mirrorIcyTouchToCampaign();
+        long[] words = bridge.realtimeStatus();
+        if (words != null && words[RustFpsBridge.ICY_TOUCH_SAVE_WORD] != 0L) {
+            words[RustFpsBridge.ICY_TOUCH_SAVE_WORD] = 0L;
+            bridge.restoreRealtimeStatus(words);
+        }
+    }
+
     private void take2DAntiMagic() {
         if (!canTransferCampaignDefense()) return;
         MagicImmune existing = Dungeon.hero.buff(MagicImmune.class);
@@ -2486,6 +2550,10 @@ public final class RustFpsScene extends PixelScene {
                             Dungeon.isChallenged(com.shatteredpixel.shatteredpixeldungeon.Challenges.NO_HEALING),
                             Dungeon.hero.lvl);
                     if (valid) mirrorBarrierToCampaign();
+                }
+                if (valid && exoticCode == FpsExoticPotionCatalog.ICY_TOUCH) {
+                    valid = ownsReservedConsumable() && setIcyTouchPolicy(tacticalScrollToken);
+                    if (valid) mirrorIcyTouchToCampaign();
                 }
                 if (valid && exoticCode == FpsExoticPotionCatalog.FEATHER_FALL) {
                     valid = Dungeon.hero != null && Dungeon.hero.isAlive() && ownsReservedConsumable();
@@ -4529,6 +4597,7 @@ public final class RustFpsScene extends PixelScene {
             returnBarkskinTo2D();
             returnArcaneArmorTo2D();
             returnAntiMagicTo2D();
+            returnIcyTouchTo2D();
             returnBarrierTo2D();
             captureRealtimeStatus(Dungeon.hero);
             RustGameModeBridge.leaveFpsMode();
@@ -4745,6 +4814,7 @@ public final class RustFpsScene extends PixelScene {
             revealMagicalSightTerrain();
             mirrorArcaneArmorToCampaign();
             mirrorAntiMagicToCampaign();
+            mirrorIcyTouchToCampaign();
             mirrorBarrierToCampaign();
             pumpWandRecharge();
             pumpArtifactRecharge();
@@ -6535,6 +6605,7 @@ public final class RustFpsScene extends PixelScene {
             boolean harmful = realtimeEffects.length() != 0;
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.MAGICAL_SIGHT_SECONDS], "MAGICAL SIGHT");
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.ANTI_MAGIC_SECONDS], "ANTI-MAGIC");
+            appendDebuffLabel(realtimeEffects, state[RustFpsBridge.ICY_TOUCH_SECONDS], "ICY TOUCH");
             if (bridge.challengeSeconds() > 0f) {
                 if (realtimeEffects.length() > 0) realtimeEffects.append("  ");
                 realtimeEffects.append("CHALLENGE ").append((int)Math.ceil(bridge.challengeSeconds()));
