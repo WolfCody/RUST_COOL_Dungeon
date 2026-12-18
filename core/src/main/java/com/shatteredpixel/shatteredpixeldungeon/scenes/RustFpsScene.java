@@ -6479,10 +6479,12 @@ public final class RustFpsScene extends PixelScene {
                 radius = stick.h(height) * .5f;
                 x = stick.x(width) + stick.w(width) * .5f;
                 y = stick.bottom(height) + radius;
+                drawStepCharge(shapes, x, y, radius);
                 FpsClawHud.stick(shapes, x, y, radius, moveRight, moveForward,
                         dragging, dragging && touchInput.movementSprinting);
                 return;
             }
+            drawStepCharge(shapes, x, y, radius);
             shapes.setColor(0.65f, 0.65f, 0.60f, dragging ? 0.24f : 0.13f);
             shapes.circle(x, y, radius, 24);
             if (dragging && touchInput.movementSprinting) {
@@ -6492,6 +6494,14 @@ public final class RustFpsScene extends PixelScene {
             }
             shapes.circle(x + moveRight * radius * 0.68f,
                     y + moveForward * radius * 0.68f, radius * 0.34f, 16);
+        }
+
+        private void drawStepCharge(ShapeRenderer renderer, float x, float y, float radius) {
+            if (!redMoon || bridge == null || bridge.moonBossFrame() == null) return;
+            float charge = bridge.moonBossFrame()[RustFpsBridge.MOON_STEP];
+            if (charge >= 1f) renderer.setColor(.48f,.96f,.84f,.84f);
+            else renderer.setColor(1f,.69f,.30f,.8f);
+            renderer.rect(x - radius * .70f, y - radius * 1.1f, radius * 1.4f * charge, radius * .044f);
         }
 
         private void drawActionButton(ShapeRenderer renderer, FpsHudLayout.Rect rect,

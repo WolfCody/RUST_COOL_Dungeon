@@ -7,6 +7,11 @@ use crate::red_moon_boss::RedMoonBoss;
 pub(super) const ID: u64 = 0x524d_4f4f;
 
 impl FpsRuntime {
+    pub fn start_red_moon_lab(&mut self) {
+        self.start_red_moon();
+        self.player.enable_lab_step();
+    }
+
     pub fn start_red_moon(&mut self) {
         if self.red_moon.is_none() {
             self.enter_duel(RedMoonBoss::new());

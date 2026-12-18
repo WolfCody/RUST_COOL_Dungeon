@@ -40,7 +40,7 @@ public final class FpsRedMoonTest {
         try (RustFpsBridge b = new RustFpsBridge(floor)) {
             vertices = b.worldMeshVertexCount();
             float[] pose = b.moonBossPalette();
-            check(b.score()==1, "intro ambience");
+            check(b.score()==1 && pose[MOON_STEP]==0, "campaign must not have LAB dash");
             check(pose != null && pose[MOON_HP]==100000 && pose[MOON_LINE]==1, "court intro");
             float[] model = b.moonBossVertices();
             check(model != null && model.length>360 && model.length%36==0, "boss triangles");
@@ -54,6 +54,7 @@ public final class FpsRedMoonTest {
         int hp = Dungeon.hero.HP;
         int gold = Dungeon.gold;
         try (RustFpsBridge lab = new RustFpsBridge(null,true)) {
+            check(lab.moonBossFrame()[MOON_STEP]==1, "LAB sidestep not ready");
             check(lab.hasMoonCrown(), "LAB crown preview unavailable");
             lab.chooseMoonReply(3);
             lab.chooseMoonReply(3);

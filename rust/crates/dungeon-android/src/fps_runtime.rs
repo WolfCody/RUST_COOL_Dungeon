@@ -4762,7 +4762,7 @@ fn red_moon_session() -> Result<AndroidFpsSession, String> {
     )?;
     session.world_mesh = court::build().map_err(|err| err.to_string())?;
     session.moon_court = true;
-    session.runtime.start_red_moon();
+    session.runtime.start_red_moon_lab();
     session.select_weapon(ViewmodelKind::Berserk);
     Ok(session)
 }

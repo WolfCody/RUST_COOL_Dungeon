@@ -5,7 +5,7 @@ use dungeon_render::{moon_avatar, world_mesh::red_moon as court};
 
 const SAVE: usize = 32;
 const HUD: usize = moon_avatar::PALETTE_FLOATS;
-const FRAME: usize = HUD + 17;
+const FRAME: usize = HUD + 18;
 
 // Cinematic presentation follows only the saved boss clock, not wall time.
 // Ease in/out on the first/last beats of the ritual so resuming a save
@@ -210,6 +210,7 @@ impl AndroidFpsSession {
             u8::from(boss.sealed()) as f32,
             cinematic_weight(boss.action, boss.progress()),
             boss.gold_reward() as f32,
+            self.runtime.player_controller().lab_step_readiness(),
         ]);
         Some(boss.save())
     }
