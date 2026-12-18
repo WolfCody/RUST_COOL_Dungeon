@@ -2,7 +2,8 @@
 use dungeon_core::surface_town::{
     extend_legacy_town, new_town, surface_car_row, upper_inn_cells, TownTiles, GROCER_CELL,
     GROCER_FALLBACK, INN_CEILING, INN_CELLS, INN_FIRST_ROW, INN_FLOOR, INN_STAIR_RISE,
-    LARGE_COURT_HEIGHT, LEGACY_HEIGHT, LEGACY_INN_HEIGHT, SMALL_COURT_HEIGHT, WIDTH,
+    LARGE_COURT_HEIGHT, LEGACY_HEIGHT, LEGACY_INN_HEIGHT, PREVIOUS_HEIGHT, SMALL_COURT_HEIGHT,
+    WIDTH,
 };
 use jni::{
     objects::{JClass, JIntArray},
@@ -49,6 +50,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_Surf
                 SMALL_COURT_HEIGHT,
                 LARGE_COURT_HEIGHT,
                 LEGACY_INN_HEIGHT,
+                PREVIOUS_HEIGHT,
             ]
             .into_iter()
             .any(|height| len == WIDTH * height)

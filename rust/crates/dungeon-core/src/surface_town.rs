@@ -3,7 +3,15 @@
 //! Deterministic Wolf Haven geometry with stable, width-preserving save indices.
 
 pub const WIDTH: usize = 25;
-pub const HEIGHT: usize = 155;
+pub const HEIGHT: usize = 181;
+pub const PREVIOUS_HEIGHT: usize = 155;
+pub const HIGHLAND_START: usize = PREVIOUS_HEIGHT - 1;
+pub const COTTAGE_DOOR: usize = 10 + 168 * WIDTH;
+pub const OVERLOOK_CELL: usize = 2 + 174 * WIDTH;
+
+pub const fn modern_height(height: usize) -> bool {
+    matches!(height, PREVIOUS_HEIGHT | HEIGHT)
+}
 pub const LEGACY_INN_HEIGHT: usize = 63;
 pub const LARGE_COURT_HEIGHT: usize = 51;
 pub const LEGACY_HEIGHT: usize = 19;
@@ -81,7 +89,9 @@ pub const fn surface_car_row(width: usize, height: usize) -> Option<usize> {
     }
     match height {
         LEGACY_HEIGHT => Some(4),
-        SMALL_COURT_HEIGHT | LARGE_COURT_HEIGHT | LEGACY_INN_HEIGHT | HEIGHT => Some(22),
+        SMALL_COURT_HEIGHT | LARGE_COURT_HEIGHT | LEGACY_INN_HEIGHT | PREVIOUS_HEIGHT | HEIGHT => {
+            Some(22)
+        }
         _ => None,
     }
 }
@@ -173,6 +183,7 @@ pub fn new_town(tiles: TownTiles) -> Vec<i32> {
     map[INN_GROUND_STAIR] = tiles.paving;
     append_inn(&mut map, tiles);
     append_south_district(&mut map, tiles);
+    append_highlands(&mut map, tiles);
     map
 }
 
@@ -180,8 +191,8 @@ fn append_south_district(map: &mut [i32], tiles: TownTiles) {
     // Keep the north circuit. A ten-cell bypass west of the inn lets
     // vehicles reach the long straight without entering either room.
     fill(map, (2, 49), (11, 63), tiles.paving);
-    fill(map, (1, 64), (23, HEIGHT - 2), tiles.grass);
-    fill(map, (2, 64), (22, HEIGHT - 3), tiles.paving);
+    fill(map, (1, 64), (23, PREVIOUS_HEIGHT - 2), tiles.grass);
+    fill(map, (2, 64), (22, PREVIOUS_HEIGHT - 3), tiles.paving);
     for (start, end) in [(84, 99), (108, 128)] {
         fill(map, (10, start), (14, end), tiles.grass);
     }
@@ -203,6 +214,28 @@ fn append_south_district(map: &mut [i32], tiles: TownTiles) {
         }
     }
     map[13 + 70 * WIDTH] = tiles.barricade;
+}
+
+fn append_highlands(map: &mut [i32], tiles: TownTiles) {
+    // The original road ends at a broad pedestrian terrace. Keep its entire
+    // previous interior untouched, including every actor/heap/save index.
+    fill(map, (8, HIGHLAND_START), (16, HIGHLAND_START), tiles.paving);
+    fill(map, (1, 155), (23, HEIGHT - 2), tiles.grass);
+    fill(map, (8, 155), (16, 161), tiles.paving);
+    fill(map, (7, 162), (17, 164), tiles.paving);
+    fill(map, (11, 165), (13, 175), tiles.paving);
+    fill(map, (2, 173), (13, 176), tiles.paving);
+    // An isolated timber cottage with a hearth, east-facing entry and
+    // west-facing porch. The broad overlook remains clear for the view.
+    building(map, (5, 165), (10, 171), (10, 168), tiles);
+    map[6 + 166 * WIDTH] = tiles.barricade;
+    fill(map, (2, 165), (4, 171), tiles.paving);
+    map[7 + 170 * WIDTH] = tiles.barricade;
+    map[3 + 174 * WIDTH] = tiles.barricade;
+    // Small garden and sitting stones, outside all routes.
+    for (x, y) in [(18, 160), (18, 165), (20, 170), (19, 176)] {
+        map[x + y * WIDTH] = tiles.statue;
+    }
 }
 
 fn append_inn(map: &mut [i32], tiles: TownTiles) {
@@ -233,6 +266,7 @@ pub fn extend_legacy_town(previous: &[i32], tiles: TownTiles) -> Option<Vec<i32>
         n if n == WIDTH * SMALL_COURT_HEIGHT => SMALL_COURT_HEIGHT,
         n if n == WIDTH * LARGE_COURT_HEIGHT => LARGE_COURT_HEIGHT,
         n if n == WIDTH * LEGACY_INN_HEIGHT => LEGACY_INN_HEIGHT,
+        n if n == WIDTH * PREVIOUS_HEIGHT => PREVIOUS_HEIGHT,
         _ => return None,
     };
     if previous[GATE] != tiles.exit
@@ -249,7 +283,14 @@ pub fn extend_legacy_town(previous: &[i32], tiles: TownTiles) -> Option<Vec<i32>
 
     let mut expanded = new_town(tiles);
     expanded[..previous.len()].copy_from_slice(previous);
-    if height >= LARGE_COURT_HEIGHT {
+    if height == PREVIOUS_HEIGHT {
+        fill(
+            &mut expanded,
+            (8, height - 1),
+            (16, height - 1),
+            tiles.paving,
+        );
+    } else if height >= LARGE_COURT_HEIGHT {
         // Reject a modified rock strip rather than replacing saved content.
         for y in LARGE_COURT_HEIGHT - 1..height {
             if previous[y * WIDTH + 2..=y * WIDTH + 11]
@@ -321,6 +362,46 @@ mod tests {
             assert!(cell < WIDTH * LEGACY_HEIGHT);
             assert_eq!(map[cell], t.ground);
         }
+    }
+
+    #[test]
+    fn mountain_extension_keeps_old_map_and_opens_only_the_new_terrace() {
+        let t = tiles();
+        let map = new_town(t);
+        let mut old = map[..WIDTH * PREVIOUS_HEIGHT].to_vec();
+        old[(PREVIOUS_HEIGHT - 1) * WIDTH..].fill(t.wall);
+        old[85] = t.barricade;
+        let extended = extend_legacy_town(&old, t).unwrap();
+        assert_eq!(
+            &extended[..(PREVIOUS_HEIGHT - 1) * WIDTH],
+            &old[..(PREVIOUS_HEIGHT - 1) * WIDTH]
+        );
+        assert_eq!(extended[COTTAGE_DOOR], t.door);
+        assert_eq!(extended[OVERLOOK_CELL], t.paving);
+        for y in 0..HEIGHT {
+            assert_eq!(extended[y * WIDTH], t.wall);
+            assert_eq!(extended[(y + 1) * WIDTH - 1], t.wall);
+        }
+        assert!(extended[(HEIGHT - 1) * WIDTH..]
+            .iter()
+            .all(|&v| v == t.wall));
+        let mut reached = vec![false; extended.len()];
+        let mut work = vec![GATE];
+        reached[GATE] = true;
+        while let Some(c) = work.pop() {
+            for n in [c - 1, c + 1, c - WIDTH, c + WIDTH] {
+                if !reached[n]
+                    && [t.ground, t.grass, t.paving, t.indoors, t.door].contains(&extended[n])
+                {
+                    reached[n] = true;
+                    work.push(n);
+                }
+            }
+        }
+        assert!(reached[COTTAGE_DOOR] && reached[OVERLOOK_CELL]);
+        assert!(reached[COTTAGE_DOOR - 1]);
+        old[(PREVIOUS_HEIGHT - 1) * WIDTH + 12] = t.barricade;
+        assert!(extend_legacy_town(&old, t).is_none());
     }
 
     #[test]

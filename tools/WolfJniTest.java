@@ -322,7 +322,7 @@ public final class WolfJniTest {
             for (int y = row; y < row + 2; y++) {
                 Arrays.fill(blocked, y * w + 10, y * w + 14, false);
             }
-            drive(session, blocked, live && h == 155);
+            drive(session, blocked, live && (h == 155 || h == 181));
             check(nativeWorldMeshVertexCount(session) == count);
             float[] after = new float[packed.length];
             check(nativeCopyWorldUpload(session, after, bounds, tiles, tiles) == car);
@@ -771,6 +771,7 @@ public final class WolfJniTest {
         town(19, true, new int[0], "", 20);
         town(155, false, new int[0], "", 20);
         town(155, true, new int[0], "", 20);
+        town(181, true, new int[0], "", 20);
         int[] full = new int[21 * 8];
         String[] names = new String[21];
         for (int i = 0; i < 21; i++) {

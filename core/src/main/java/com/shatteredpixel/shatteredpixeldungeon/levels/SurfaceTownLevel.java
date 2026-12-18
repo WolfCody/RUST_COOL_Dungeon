@@ -31,7 +31,8 @@ import com.watabou.noosa.audio.Music;
 /** Wolf Haven: a persistent, non-combat settlement on the surface. */
 public class SurfaceTownLevel extends Level {
     public static final int WIDTH = 25;
-    public static final int HEIGHT = 155;
+    public static final int HEIGHT = 181;
+    public static final int PREVIOUS_HEIGHT = 155;
     public static final int LEGACY_INN_HEIGHT = 63;
     public static final int MOTOR_COURT_HEIGHT = 51;
     public static final int SMALL_COURT_HEIGHT = 31;
@@ -58,7 +59,7 @@ public class SurfaceTownLevel extends Level {
     public TownJukebox jukebox() { return jukebox; }
 
     private int[] inn() {
-        if (width() != WIDTH || (height() != HEIGHT && height() != LEGACY_INN_HEIGHT)) return null;
+        if (width() != WIDTH || (height() != HEIGHT && height() != PREVIOUS_HEIGHT && height() != LEGACY_INN_HEIGHT)) return null;
         if (innCells == null) {
             RustLibrary.ensureLoaded();
             int[] cells = nativeInnCells();
@@ -236,7 +237,7 @@ public class SurfaceTownLevel extends Level {
         combatClaims = Math.max(0, Math.min(3, bundle.getInt("wolf_haven_combat_claims")));
         // Earlier Wolf Haven saves already contain a map and real shop stock.
         // Backfill residents in-place; never regenerate the settlement or its heaps.
-        if (width() == WIDTH && (height() == HEIGHT || height() == LEGACY_INN_HEIGHT
+        if (width() == WIDTH && (height() == HEIGHT || height() == PREVIOUS_HEIGHT || height() == LEGACY_INN_HEIGHT
                 || height() == MOTOR_COURT_HEIGHT || height() == SMALL_COURT_HEIGHT
                 || height() == LEGACY_HEIGHT)) {
             migrateSurfaceMerchant();
@@ -250,7 +251,7 @@ public class SurfaceTownLevel extends Level {
      */
     private void extendLegacyTown() {
         if (width() != WIDTH || (height() != LEGACY_HEIGHT && height() != SMALL_COURT_HEIGHT
-                && height() != MOTOR_COURT_HEIGHT && height() != LEGACY_INN_HEIGHT)
+                && height() != MOTOR_COURT_HEIGHT && height() != LEGACY_INN_HEIGHT && height() != PREVIOUS_HEIGHT)
                 || map == null || visited == null || mapped == null
                 || map.length != length() || visited.length != length() || mapped.length != length()
                 || !customTiles.isEmpty() || !customTerrain.isEmpty() || !customWalls.isEmpty()) return;
@@ -308,7 +309,7 @@ public class SurfaceTownLevel extends Level {
         addServiceResident(TownResident.Role.QUARTERMASTER, 7, 13, 3, 7, 12, 15, reservedCell);
         placeInnkeeper(reservedCell);
         addServiceResident(TownResident.Role.CONTRACT_AGENT, 17, 6, 17, 21, 3, 6, reservedCell);
-        if (height() == HEIGHT && residentWithRole(TownResident.Role.GROCER) == null) {
+        if ((height() == HEIGHT || height() == PREVIOUS_HEIGHT) && residentWithRole(TownResident.Role.GROCER) == null) {
             int cell = nativeGrocerCell(false);
             if (!residentCellFree(cell, reservedCell)) cell = nativeGrocerCell(true);
             if (residentCellFree(cell, reservedCell)) {

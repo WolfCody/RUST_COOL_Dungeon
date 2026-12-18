@@ -52,6 +52,9 @@ pub fn town_lights(height: usize) -> impl Iterator<Item = [f32; 4]> {
     let curb_lamps = LAMP_ROWS
         .into_iter()
         .flat_map(|y| [2.5, 22.5].map(|x| [x, y as f32 + 0.5, 2.13, 0.0]));
+    let cottage = [[6.17, 168.5, 2.12, 0.0], [6.5, 166.79, 0.55, 1.0]]
+        .into_iter()
+        .filter(move |_| height == dungeon_core::surface_town::HEIGHT);
     let fires = FIRE_ROWS
         .into_iter()
         .map(|y| [12.5, y as f32 + 0.5, 0.55, 1.0]);
@@ -60,6 +63,7 @@ pub fn town_lights(height: usize) -> impl Iterator<Item = [f32; 4]> {
         .chain([[10.5, 3.5, 0.55, 1.0], [14.5, 3.5, 0.55, 1.0]])
         .chain(curb_lamps)
         .chain(fires)
+        .chain(cottage)
         .filter(move |p| {
             surface_car_row(WIDTH, height).is_some()
                 && p[1] < height as f32 - 1.0
@@ -272,6 +276,67 @@ pub(super) fn append_furniture(
             groceries(v, x, y, floor, id)?;
         }
         (13, 70, 13) => register(v, x, y, floor)?,
+        (18, 160 | 165, 25) | (20, 170, 25) | (19, 176, 25) => pine(v, x, y, floor)?,
+        (6, 166, 13) => {
+            // Fireplace in the cottage's actual blocked furniture cell.
+            append_solid_box(
+                v,
+                [6.10, 166.10, floor],
+                [6.90, 166.90, floor + 0.25],
+                BLACK,
+            )?;
+            append_solid_box(
+                v,
+                [6.16, 166.17, floor + 0.25],
+                [6.84, 166.83, floor + 0.82],
+                OAK,
+            )?;
+            append_solid_box(
+                v,
+                [6.25, 166.83, floor + 0.32],
+                [6.75, 166.86, floor + 0.65],
+                AMBER,
+            )?;
+            append_solid_box(
+                v,
+                [6.10, 166.10, floor + 0.82],
+                [6.90, 166.90, floor + 0.91],
+                BRASS,
+            )?;
+        }
+        (7, 170, 13) => {
+            append_solid_box(v, [7.12, 170.12, floor], [7.88, 170.88, floor + 0.40], OAK)?;
+            append_solid_box(
+                v,
+                [7.16, 170.16, floor + 0.40],
+                [7.84, 170.84, floor + 0.51],
+                BONE,
+            )?;
+            append_solid_box(
+                v,
+                [7.16, 170.69, floor + 0.51],
+                [7.84, 170.84, floor + 0.62],
+                OAK,
+            )?;
+        }
+        (3, 174, 13) => {
+            // A west-facing bench on an existing collision cell.
+            for y in [174.13, 174.79] {
+                append_solid_box(v, [3.16, y, floor], [3.84, y + 0.10, floor + 0.45], BLACK)?;
+            }
+            append_solid_box(
+                v,
+                [3.12, 174.08, floor + 0.43],
+                [3.88, 174.92, floor + 0.51],
+                OAK,
+            )?;
+            append_solid_box(
+                v,
+                [3.76, 174.08, floor + 0.51],
+                [3.88, 174.92, floor + 0.94],
+                OAK,
+            )?;
+        }
         _ => return Ok(false),
     }
     Ok(true)
@@ -989,7 +1054,7 @@ mod tests {
             }
         }
         // 5 fires, 12 lamps, 3 pines, a fountain, 8 shelves, a till.
-        assert_eq!(count, 30);
+        assert_eq!(count, 37);
     }
 
     #[test]
@@ -1102,8 +1167,8 @@ mod tests {
             .chunks_exact(WORLD_VERTEX_STRIDE)
             .filter(|v| v[11] == GLOW)
             .collect();
-        assert_eq!(town_lights(HEIGHT).count(), 35);
-        assert_eq!(town_lights(HEIGHT).filter(|l| l[3] > 0.).count(), 5);
+        assert_eq!(town_lights(HEIGHT).count(), 37);
+        assert_eq!(town_lights(HEIGHT).filter(|l| l[3] > 0.).count(), 6);
         for [x, y, z, _] in town_lights(HEIGHT) {
             assert!(
                 glows.iter().any(|p| {

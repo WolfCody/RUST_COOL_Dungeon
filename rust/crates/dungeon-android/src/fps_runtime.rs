@@ -1744,7 +1744,7 @@ impl AndroidFpsSession {
             self.depth == 0
                 && self.branch == 0
                 && self.width == surface_town::WIDTH
-                && self.height == surface_town::HEIGHT
+                && surface_town::modern_height(self.height)
                 && player.grounded()
                 && self.runtime.player_health().vitals().is_alive()
                 && dungeon_core::lift_lab::RoofRide::can_board(p.x, p.y),
@@ -1765,7 +1765,7 @@ impl AndroidFpsSession {
             || self.depth != 0
             || self.branch != 0
             || self.width != surface_town::WIDTH
-            || self.height != surface_town::HEIGHT
+            || !surface_town::modern_height(self.height)
             || !self.runtime.player_health().vitals().is_alive()
         {
             return false;

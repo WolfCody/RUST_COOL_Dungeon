@@ -152,6 +152,7 @@ fn room_finishes(x: usize, y: usize) -> Option<(Finish, Finish)> {
         (16..=22, 11..=17) => Some((Boards, Brick)),
         (13..=23, 52..=61) => Some((Carpet, Oak)),
         (10..=14, 68..=79) => Some((Grocery, Plaster)),
+        (5..=10, 165..=171) => Some((Boards, Oak)),
         _ => None,
     }
 }
@@ -187,12 +188,14 @@ pub(crate) fn paint_cell(vertices: &mut [f32], x: usize, y: usize, tile: i32) {
                 27 if matches!(room, Some((Grocery, _))) => Grocery,
                 1 | 5 | 6 | 14 | 20 | 23 | 25 => match room {
                     Some((floor, _)) => floor,
-                    None if y >= 19 && matches!(tile, 20 | 23 | 25) => match (x, y) {
-                        (2 | 22, _) => Curb,
-                        (_, 21..=22 | 66..=67 | 80..=81) => Zebra,
-                        (6 | 18, _) if y % 4 < 2 => Divider,
-                        _ => Asphalt,
-                    },
+                    None if (19..155).contains(&y) && matches!(tile, 20 | 23 | 25) => {
+                        match (x, y) {
+                            (2 | 22, _) => Curb,
+                            (_, 21..=22 | 66..=67 | 80..=81) => Zebra,
+                            (6 | 18, _) if y % 4 < 2 => Divider,
+                            _ => Asphalt,
+                        }
+                    }
                     None if tile == 20 => Setts,
                     None => Gravel,
                 },

@@ -34,7 +34,10 @@ impl Tiles<'_> {
         }
         // Sky, town features, doors, shelves and rooftop parts own their UVs.
         if self.floors.is_empty()
-            || matches!(material, 0.60 | 0.62 | 0.71 | 0.76 | 0.79 | 0.80 | 0.81)
+            || matches!(
+                material,
+                0.60 | 0.62 | 0.69 | 0.71 | 0.76 | 0.79 | 0.80 | 0.81
+            )
             || (2.0..18.0).contains(&material)
         {
             return;

@@ -18,6 +18,7 @@ pub mod throwable;
 pub mod transit;
 pub use chunks::DRAW_BOUNDS_FLOATS;
 mod gallery;
+mod highlands;
 mod owner_art;
 pub mod red_moon;
 mod rooftop;
@@ -256,7 +257,8 @@ pub fn build_campaign_grid_mesh_with_roof(
             })
     });
     let modern_town =
-        rooftop_enabled && surface_town && height == dungeon_core::surface_town::HEIGHT;
+        rooftop_enabled && surface_town && dungeon_core::surface_town::modern_height(height);
+    let highland = modern_town && height == dungeon_core::surface_town::HEIGHT;
     let surface_inn = surface_town && height >= dungeon_core::surface_town::LEGACY_INN_HEIGHT;
     for y in 0..height {
         let mut ceiling_end = 0;
@@ -417,58 +419,27 @@ pub fn build_campaign_grid_mesh_with_roof(
             }
             let wall_start = vertices.len();
             let material = wall_color(render_tile);
-            append_edge(
-                &mut vertices,
-                width,
-                height,
-                &full_walls,
-                x,
-                y,
-                floor,
-                ceiling,
-                -1,
-                0,
-                material,
-            )?;
-            append_edge(
-                &mut vertices,
-                width,
-                height,
-                &full_walls,
-                x,
-                y,
-                floor,
-                ceiling,
-                1,
-                0,
-                material,
-            )?;
-            append_edge(
-                &mut vertices,
-                width,
-                height,
-                &full_walls,
-                x,
-                y,
-                floor,
-                ceiling,
-                0,
-                -1,
-                material,
-            )?;
-            append_edge(
-                &mut vertices,
-                width,
-                height,
-                &full_walls,
-                x,
-                y,
-                floor,
-                ceiling,
-                0,
-                1,
-                material,
-            )?;
+            for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                if highland && highlands::is_parapet(x, y, dx, dy, height) {
+                    // The original solid perimeter stays in the collision grid:
+                    // only its visible height is lowered at the panorama.
+                    highlands::parapet(&mut vertices, x, y, dx, dy, floor)?;
+                } else {
+                    append_edge(
+                        &mut vertices,
+                        width,
+                        height,
+                        &full_walls,
+                        x,
+                        y,
+                        floor,
+                        ceiling,
+                        dx,
+                        dy,
+                        material,
+                    )?;
+                }
+            }
 
             // A stair boundary follows the visible tread heights on both sides,
             // not just the room's base height. Pits own their own rim geometry.
@@ -536,7 +507,14 @@ pub fn build_campaign_grid_mesh_with_roof(
 
     if surface_town {
         if modern_town {
-            rooftop::append(&mut vertices)?;
+            rooftop::append(&mut vertices, height)?;
+            if highland {
+                let door = dungeon_core::surface_town::COTTAGE_DOOR;
+                let cottage = matches!(tile_types[door], 5 | 6)
+                    && full_walls[door - width]
+                    && full_walls[door + width];
+                highlands::append(&mut vertices, cottage)?;
+            }
         }
         town::append_details(
             &mut vertices,

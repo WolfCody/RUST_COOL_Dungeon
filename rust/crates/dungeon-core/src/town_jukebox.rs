@@ -3,7 +3,8 @@
 //! One real sound source on the tavern’s west facade. No global or game-RNG state.
 
 use crate::surface_town::{
-    HEIGHT, LARGE_COURT_HEIGHT, LEGACY_HEIGHT, LEGACY_INN_HEIGHT, SMALL_COURT_HEIGHT, WIDTH,
+    HEIGHT, LARGE_COURT_HEIGHT, LEGACY_HEIGHT, LEGACY_INN_HEIGHT, PREVIOUS_HEIGHT,
+    SMALL_COURT_HEIGHT, WIDTH,
 };
 
 pub const TRACK_COUNT: u8 = 3;
@@ -58,6 +59,7 @@ impl Speaker {
                     | SMALL_COURT_HEIGHT
                     | LARGE_COURT_HEIGHT
                     | LEGACY_INN_HEIGHT
+                    | PREVIOUS_HEIGHT
                     | HEIGHT
             )
         {

@@ -3,7 +3,7 @@
 //! materials. Fixed landing lights mark the footprint even when the lift is up.
 
 use super::{append_quad, append_solid_box, town, WorldMeshError, PROP_MATERIAL};
-use dungeon_core::surface_town::{HEIGHT, WIDTH};
+use dungeon_core::surface_town::WIDTH;
 
 pub(super) const PLATFORM: f32 = 0.79;
 pub(super) const RAILS: f32 = 0.80;
@@ -13,9 +13,9 @@ pub(super) const TRAVEL: f32 = 3.60;
 type Draw = Result<(), WorldMeshError>;
 const UV: [[f32; 2]; 4] = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
 
-pub(super) fn append(v: &mut Vec<f32>) -> Draw {
+pub(super) fn append(v: &mut Vec<f32>, height: usize) -> Draw {
     let start = v.len();
-    let (w, h) = (WIDTH as f32, HEIGHT as f32);
+    let (w, h) = (WIDTH as f32, height as f32);
     append_quad(
         v,
         [[0., 0., 10.], [0., h, 10.], [w, h, 10.], [w, 0., 10.]],
@@ -139,7 +139,7 @@ mod tests {
     #[test]
     fn lift_alignment_and_exit() {
         let mut vertices = Vec::new();
-        append(&mut vertices).unwrap();
+        append(&mut vertices, dungeon_core::surface_town::HEIGHT).unwrap();
         let all = vertices.chunks_exact(WORLD_VERTEX_STRIDE);
         assert!(all.clone().take(6).all(|v| v[2] == 10. && v[5] == -1.));
         assert!(all

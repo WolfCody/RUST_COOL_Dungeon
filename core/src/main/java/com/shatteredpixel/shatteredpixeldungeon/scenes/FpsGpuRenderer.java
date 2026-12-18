@@ -379,6 +379,16 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "    fragColor = vec4(mix(v_color.rgb * chips, vec3(0.115,0.053,0.064), mist), 1.0);",
             "    return;",
             "  }",
+            "  if (surface && abs(v_color.a - 0.69) < 0.002) {",
+            "    float range = length(v_worldPos-u_cameraPos);",
+            "    float haze = 1.0-exp(-range*0.010);",
+            "    vec3 sun = normalize(u_sunDirection);",
+            "    float light = max(dot(normal,sun),0.0);",
+            "    vec3 land = albedo * (vec3(0.63,0.72,0.82) + vec3(0.70,0.44,0.21)*light);",
+            "    vec3 air = mix(vec3(0.32,0.25,0.28),vec3(0.45,0.37,0.32),u_dzekDawn);",
+            "    fragColor = vec4(mix(land,air,haze)*exp(-max(u_fogDensity-0.1,0.0)*range),1.0);",
+            "    return;",
+            "  }",
             "  if (surface && abs(v_color.a - 0.62) < 0.002) {",
             "    vec3 dir = normalize(v_worldPos - u_cameraPos);",
             "    vec3 dusk = mix(vec3(0.39,0.22,0.24), vec3(0.045,0.08,0.17), smoothstep(0.0,0.7,dir.z));",
@@ -392,7 +402,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "      dawn += vec3(0.48,0.24,0.075) * pow(facing,8.0) * (1.0-horizon);",
             "      vec3 solar = vec3(1.0,0.94,0.71);",
             "      fragColor = vec4(mix(dawn,solar,smoothstep(0.9990,0.9996,facing)),1.0);",
-            "    } else fragColor = vec4(dusk + vec3(step(0.998,glint) * dir.z * 0.67), 1.0);",
+            "    } else {",
+            "      float facing = max(dot(dir,normalize(vec3(-0.92,0.25,0.10))),0.0);",
+            "      dusk += vec3(0.56,0.24,0.055)*pow(facing,9.0)*(1.0-smoothstep(0.0,0.55,dir.z));",
+            "      dusk += vec3(0.08,0.035,0.02)*moonNoise(dir.xy*27.0+dir.z*11.0);",
+            "      fragColor = vec4(mix(dusk,vec3(1.0,0.78,0.40),smoothstep(0.9991,0.9996,facing)),1.0);",
+            "    }",
             "    return;",
             "  } else if (surface && abs(v_color.a - 0.71) < 0.002) {",
             "    albedo = texture(u_gallery, v_uv).rgb;",
@@ -772,11 +787,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private FpsRenderStats stats;
 
     private final boolean redMoon;
+    private final boolean highlandTown;
     private final float[] freeDzekPose;
     private int freeDzekCell = -1;
 
     public FpsGpuRenderer(FpsLevelSnapshot snapshot, boolean redMoon, boolean blackWolfDzek) {
         this.redMoon = redMoon;
+        highlandTown = snapshot != null && snapshot.depth == 0
+                && snapshot.height == com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel.HEIGHT;
         freeDzekPose = snapshot != null && snapshot.depth == 0
                 && com.shatteredpixel.shatteredpixeldungeon.Statistics.dzekFreed
                 ? new float[160] : null;
@@ -1514,7 +1532,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             ratBillboardShader.setUniformf("u_flashlightIntensity", lampIntensity);
             setSceneLight(ratBillboardShader);
             ratBillboardShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
-            ratBillboardShader.setUniformf("u_fogDensity", Math.max(0.075f, blindnessFog));
+            ratBillboardShader.setUniformf("u_fogDensity", Math.max(highlandTown ? 0.023f : 0.075f, blindnessFog));
             ratBillboardShader.setUniformf("u_spriteTint", 1f, 1f, 1f);
             ratBillboardShader.setUniformf("u_alpha", 1.0f);
             ratBillboardShader.setUniformf("u_shadowPass", 0.0f);
@@ -1858,7 +1876,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         else worldShader.setUniformf("u_sunDirection", -0.34f, 0.46f, 0.82f);
         worldShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
         worldShader.setUniformf("u_fogDensity", camera == worldCamera
-                ? Math.max(fogDensity, blindnessFog) : fogDensity);
+                ? Math.max(highlandTown ? Math.min(fogDensity, 0.023f) : fogDensity, blindnessFog) : fogDensity);
         worldShader.setUniformf("u_flashPos",
                 flashPosition.x, flashPosition.y, flashPosition.z);
         worldShader.setUniformf("u_flashColor", 1.0f, 0.34f, 0.12f);
@@ -1903,7 +1921,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         // Keep it constant across landscape aspect ratios.
         worldCamera.fieldOfView = 72.0f;
         worldCamera.near = 0.05f;
-        worldCamera.far = redMoon ? 110.0f : 48.0f;
+        worldCamera.far = redMoon ? 110.0f : highlandTown ? 390.0f : 48.0f;
         // Apply Rust's bodycam lateral sway along the actual camera-right
         // basis so the world and the attached AK/paws share the same offset.
         right.set(cameraDirection).crs(up).nor();
@@ -2773,7 +2791,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             ratBillboardShader.setUniformf("u_flashlightIntensity", lampIntensity);
             setSceneLight(ratBillboardShader);
             ratBillboardShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
-            ratBillboardShader.setUniformf("u_fogDensity", Math.max(0.075f, blindnessFog));
+            ratBillboardShader.setUniformf("u_fogDensity", Math.max(highlandTown ? 0.023f : 0.075f, blindnessFog));
             ratBillboardShader.setUniformf("u_shadowPass", 0.0f);
             ratBillboardShader.setUniformf("u_spriteTint", 1f, 1f, 1f);
             ratBillboardShader.setUniformf("u_alpha", 1.0f);
@@ -2901,7 +2919,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             ratBillboardShader.setUniformf("u_flashlightIntensity", lampIntensity);
             setSceneLight(ratBillboardShader);
             ratBillboardShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
-            ratBillboardShader.setUniformf("u_fogDensity", Math.max(0.075f, blindnessFog));
+            ratBillboardShader.setUniformf("u_fogDensity", Math.max(highlandTown ? 0.023f : 0.075f, blindnessFog));
             ratBillboardShader.setUniformi("u_texture", 0);
             ratBillboardShader.setUniformf("u_spriteTint", 1f, 1f, 1f);
             ratBillboardShader.setUniformf("u_alpha", 1.0f);

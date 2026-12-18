@@ -3,7 +3,7 @@
 //! The driving grid belongs to the vehicle. Never write the campaign Level.
 use crate::destruction::{Breakable, Change, Contact, Material};
 use crate::fragments::{Debris, DEBRIS_CAPACITY, DEBRIS_STRIDE};
-use crate::surface_town::{HEIGHT, WIDTH};
+use crate::surface_town::{modern_height, WIDTH};
 
 // First crate is straight ahead of the parked car, one is beside the grocery.
 // These positions are not part of older towns or the on-foot collision grid.
@@ -21,7 +21,7 @@ pub struct DriveProps {
 impl DriveProps {
     /// Only empty cells in the private collision grid can become props.
     pub fn place(grid: &mut [u8], width: usize, height: usize) -> Option<Self> {
-        if (width, height) != (WIDTH, HEIGHT) || grid.len() != WIDTH * HEIGHT {
+        if width != WIDTH || !modern_height(height) || grid.len() != WIDTH * height {
             return None;
         }
         let crates = SITES.map(|(x, y)| {
@@ -64,7 +64,8 @@ impl DriveProps {
 
     pub fn tick(&mut self, grid: &[u8]) {
         if !self.debris.is_empty() {
-            let wall = |x, y| x >= WIDTH || y >= HEIGHT || grid.get(x + y * WIDTH) != Some(&0);
+            let wall =
+                |x, y| x >= WIDTH || y >= grid.len() / WIDTH || grid.get(x + y * WIDTH) != Some(&0);
             self.debris.tick(wall);
         }
     }
@@ -93,6 +94,7 @@ impl DriveProps {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::surface_town::HEIGHT;
 
     #[test]
     fn occupied_sites_legacy_maps_and_non_props_remain_unchanged() {
