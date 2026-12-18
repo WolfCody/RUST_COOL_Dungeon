@@ -17,6 +17,7 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
+import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.NPC;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsEnemySpriteCatalog;
@@ -41,8 +42,10 @@ import java.util.Map;
  */
 public final class FpsGpuRenderer implements AutoCloseable {
 
-    private static final int WORLD_WIDTH = 480;
-    private static final int WORLD_HEIGHT = 270;
+    private final int worldWidth = SPDSettings.wolfWorldWidth();
+    private final float film = SPDSettings.wolfFilm() / 100f;
+    private final Texture.TextureFilter sampling = SPDSettings.wolfSmooth()
+            ? Texture.TextureFilter.Linear : Texture.TextureFilter.Nearest;
     private static final int STRIDE = RustFpsBridge.GPU_VERTEX_STRIDE;
     private static final int MAX_ENEMY_VERTICES = 16_384;
     // 64 visible heaps can each need up to four 3D backpack prop boxes.
@@ -917,8 +920,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating GPU meshes");
         enemyMesh = createDynamicWorldMesh(MAX_ENEMY_VERTICES);
         itemMesh = createDynamicWorldMesh(MAX_ITEM_VERTICES);
-        com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating color/depth framebuffer");
-        ensureSceneBuffer(WORLD_WIDTH, WORLD_HEIGHT);
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: constructor complete");
     }
 
@@ -981,11 +982,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
             uploadedWeaponRevision = weaponRevision;
         }
 
-        int targetHeight = chooseLowResolutionHeight(screenWidth, screenHeight);
-        ensureSceneBuffer(WORLD_WIDTH, targetHeight);
+        int targetHeight = SPDSettings.wolfWorldHeight(worldWidth, screenWidth, screenHeight);
+        ensureSceneBuffer(worldWidth, targetHeight);
 
         float[] inspection = bridge.dzekInspectorFrame();
-        updateCamera(state, inspection, WORLD_WIDTH, targetHeight);
+        updateCamera(state, inspection, worldWidth, targetHeight);
         // Container billboards need the current camera-facing basis.
         updateItemSprites(state, itemSpriteIds);
         updateDynamicEnemies(state);
@@ -1013,7 +1014,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
                 // The exact GLB muzzle socket is appended after the Rust vertex stream.
                 // Transform it with the same matrix used for the selected firearm and wolf paws.
-                configureWeaponCamera(WORLD_WIDTH, targetHeight, state);
+                configureWeaponCamera(worldWidth, targetHeight, state);
                 copyRustViewmodelMatrix(state);
                 int metadata = weaponFloatCount;
                 flashPosition.set(weaponVertices[metadata],
@@ -1165,7 +1166,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     private void drawCabin(RustFpsBridge bridge, int height) {
         prepareSceneFx(bridge);
-        cabinCamera.viewportWidth = WORLD_WIDTH;
+        cabinCamera.viewportWidth = worldWidth;
         cabinCamera.viewportHeight = height;
         cabinCamera.fieldOfView = 74f;
         cabinCamera.near = 0.025f;
@@ -3688,7 +3689,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         postShader.setUniformf("u_lens",
                 clamp(state[RustFpsBridge.LENS_DISTORTION], 0.0f, 0.48f));
         postShader.setUniformf("u_chroma",
-                clamp(state[RustFpsBridge.CHROMATIC_ABERRATION] * 0.30f, 0.0f, 0.055f));
+                film * clamp(state[RustFpsBridge.CHROMATIC_ABERRATION] * 0.30f, 0.0f, 0.055f));
         postShader.setUniformf("u_vignette",
                 clamp(state[RustFpsBridge.VIGNETTE] * 1.4f, 0.0f, 0.60f));
         // A restrained red heartbeat appears only while the operator is
@@ -3700,9 +3701,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         postShader.setUniformf("u_critical", criticalHealth);
         postShader.setUniformf("u_grain",
-                clamp(state[RustFpsBridge.SENSOR_GRAIN] * 0.85f, 0.0f, 0.12f));
+                film * clamp(state[RustFpsBridge.SENSOR_GRAIN] * 0.85f, 0.0f, 0.12f));
         postShader.setUniformf("u_scanlines",
-                clamp(state[RustFpsBridge.SCANLINE_STRENGTH] * 0.60f, 0.0f, 0.08f));
+                film * clamp(state[RustFpsBridge.SCANLINE_STRENGTH] * 0.60f, 0.0f, 0.08f));
         postShader.setUniformf("u_time", postTime += Gdx.graphics.getDeltaTime());
         fullscreenQuad.render(postShader, GL20.GL_TRIANGLES);
     }
@@ -3715,15 +3716,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
             sceneBuffer.dispose();
         }
         sceneBuffer = new FrameBuffer(Pixmap.Format.RGBA8888, width, height, true);
-        sceneBuffer.getColorBufferTexture().setFilter(
-                Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        sceneBuffer.getColorBufferTexture().setFilter(sampling, sampling);
         sceneWidth = width;
         sceneHeight = height;
-    }
-
-    private static int chooseLowResolutionHeight(int width, int height) {
-        float aspect = Math.max(1.0f, (float)width / Math.max(height, 1));
-        return Math.max(1, Math.round(WORLD_WIDTH / aspect));
     }
 
     /** Validate the Java source and actual VBO capacity before LibGDX's native copy. */

@@ -294,6 +294,7 @@ public final class RustFpsScene extends PixelScene {
 
     private float moveForward;
     private float moveRight;
+    private float touchSensitivity;
     private float lookDeltaX;
     private float lookDeltaY;
     private final FpsFireInput fireInput = new FpsFireInput();
@@ -950,6 +951,7 @@ public final class RustFpsScene extends PixelScene {
     public void create() {
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: begin");
         touchLeanEnabled = SPDSettings.wolfTouchLean();
+        touchSensitivity = SPDSettings.wolfLook() / 100f;
         // Release cached classic GPU textures before building the FPS HUD/world.
         // Asset wrappers survive and any needed texture uploads on first bind.
         com.watabou.gltextures.TextureCache.evictFileTextures();
@@ -6058,8 +6060,8 @@ public final class RustFpsScene extends PixelScene {
                 handled = true;
             }
             if (pointer == fireInput.lookPointer()) {
-                lookDeltaX += screenX - lookLastX;
-                lookDeltaY += screenY - lookLastY;
+                lookDeltaX += (screenX - lookLastX) * touchSensitivity;
+                lookDeltaY += (screenY - lookLastY) * touchSensitivity;
                 lookLastX = screenX;
                 lookLastY = screenY;
                 handled = true;

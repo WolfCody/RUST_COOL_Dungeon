@@ -2,6 +2,8 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 import com.badlogic.gdx.Gdx;
+import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
+import com.watabou.noosa.Group;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
@@ -22,6 +24,17 @@ public final class FpsMenuSettingsTest {
         TitleScene.openSettings();
         WndSettings settings = members(menu).stream().filter(WndSettings.class::isInstance)
                 .map(WndSettings.class::cast).findFirst().orElseThrow();
+        Group console = (Group)members(settings).stream().filter(g -> g.getClass().getSimpleName().equals("WolfSettings"))
+                .findFirst().orElseThrow();
+        check(console.visible && console.active, "Operator panel must open first");
+        Group about = (Group)members(console).stream().filter(g -> g.getClass().getSimpleName().equals("Row"))
+                .reduce((left,right) -> right).orElseThrow();
+        var click = about.getClass().getDeclaredMethod("onClick");
+        click.setAccessible(true);
+        click.invoke(about);
+        var info = (com.shatteredpixel.shatteredpixeldungeon.ui.Window)members(menu).stream()
+                .filter(g -> g.getClass().getSimpleName().equals("About")).findFirst().orElseThrow();
+        info.onBackPressed();
         settings.onBackPressed();
         check(Game.scene() == menu && !Game.switchingScene() && !members(menu).contains(settings),
                 "Closing front-menu settings must remove only the overlay");
@@ -70,6 +83,12 @@ public final class FpsMenuSettingsTest {
 
     public static void main(String[] args) throws Exception {
         boot(args[0]);
+        for (int expected : new int[]{720,960,1280,480}) {
+            check(SPDSettings.wolfWorldWidth()==expected, "3D resolution preset");
+            check(SPDSettings.wolfWorldHeight(expected,2048,921)==Math.round(expected*921f/2048f),
+                    "ultrawide aspect");
+            SPDSettings.cycleWolfResolution();
+        }
         dismissalKeepsScene(new TitleScene());
         dismissalKeepsScene(new WelcomeScene());
         atlasUploadInvalidatesCachedBinding();
