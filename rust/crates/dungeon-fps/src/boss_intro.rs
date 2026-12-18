@@ -1,5 +1,5 @@
 //! A one-shot HUD cue for the original, main-route arenas only.
-pub const DURATION_NS: i64 = 200_000_000;
+pub const DURATION_NS: i64 = 600_000_000;
 pub const FLOATS: usize = 20;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -20,6 +20,13 @@ impl BossIntro {
                 (depth, boss),
                 (5, 1) | (10, 2) | (15, 3) | (20, 4) | (25, 5)
             )
+    }
+
+    /// A button outside the visible interval cannot consume a future cue.
+    pub fn dismiss(&mut self) {
+        if matches!(self, Self::Visible { .. }) {
+            *self = Self::Spent;
+        }
     }
 
     /// -1: exhausted (or ineligible), 0: waiting, 1: visible.
@@ -84,6 +91,19 @@ mod tests {
         assert_eq!(fresh.sample(true, start.wrapping_add(DURATION_NS)), -1);
         assert_eq!(fresh.sample(false, start.wrapping_add(DURATION_NS + 1)), -1);
         assert_eq!(fresh.sample(true, start.wrapping_add(DURATION_NS + 2)), -1);
+    }
+
+    #[test]
+    fn button_spends_visible_cue_only() {
+        let mut intro = BossIntro::default();
+        intro.dismiss();
+        assert_eq!(intro.sample(false, 0), 0);
+        intro.dismiss();
+        assert_eq!(intro.sample(true, 10), 1);
+        intro.dismiss();
+        assert_eq!(intro.sample(true, 11), -1);
+        assert_eq!(intro.sample(false, DURATION_NS), -1);
+        assert_eq!(intro.sample(true, DURATION_NS + 10), -1);
     }
 
     #[test]

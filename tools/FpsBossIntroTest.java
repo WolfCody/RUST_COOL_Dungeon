@@ -14,6 +14,9 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.PrisonBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.ui.BossHealthBar;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
+import com.badlogic.gdx.Input;
+import com.badlogic.gdx.InputProcessor;
+import com.watabou.input.KeyEvent;
 import com.watabou.noosa.Camera;
 
 import static com.shatteredpixel.shatteredpixeldungeon.scenes.FpsCampaignDialogueTest.*;
@@ -21,7 +24,7 @@ import static com.shatteredpixel.shatteredpixeldungeon.scenes.FpsCampaignDialogu
 public final class FpsBossIntroTest {
     private static final long START = 872_000_000L;
 
-    private static void boss(int depth, boolean wolfLive) throws Exception {
+    private static void boss(int depth, boolean wolfLive, int dismissMode) throws Exception {
         field(BossHealthBar.class, "boss").set(null, null);
         SPDSettings.wolfLive(wolfLive);
         initFloor(depth, 131621);
@@ -38,6 +41,12 @@ public final class FpsBossIntroTest {
 
             FpsBossIntro intro = FpsBossIntro.create(bridge, floor, false);
             check(!floor.locked && intro != null && !intro.visible, "fresh boss not armed " + depth);
+            field(RustFpsScene.class, "bossIntro").set(fps, intro);
+            var inputType = Class.forName(RustFpsScene.class.getName() + "$FpsTouchInput");
+            var ctor = inputType.getDeclaredConstructor(RustFpsScene.class);
+            ctor.setAccessible(true);
+            InputProcessor inputs = (InputProcessor)ctor.newInstance(fps);
+            check(!inputs.keyDown(Input.Keys.A), "ordinary key was consumed");
             intro.present(floor, START - 1);
             check(!intro.visible, "intro before encounter " + depth);
 
@@ -78,10 +87,29 @@ public final class FpsBossIntroTest {
             RenderedTextBlock title = (RenderedTextBlock)field(FpsBossIntro.class, "title").get(intro);
             check(!title.text().contains("NO TEXT") && title.width() > 0
                     && title.width() < Camera.main.width * .47f, "boss title missing or clipped " + depth);
-            intro.present(floor, START + 199_999_999L);
-            check(intro.visible, "intro ended early " + depth);
-            intro.present(floor, START + 200_000_000L);
-            check(!intro.visible, "intro exceeded 200 ms " + depth);
+            if (dismissMode == 0) {
+                intro.present(floor, START + 599_999_999L);
+                check(intro.visible, "intro ended early " + depth);
+                intro.present(floor, START + 600_000_000L);
+                check(!intro.visible, "intro exceeded 600 ms " + depth);
+            } else {
+                if (dismissMode == 1) {
+                    check(!inputs.keyDown(Input.Keys.A), "dismissal blocked gameplay key");
+                } else if (dismissMode == 2) {
+                    inputs.touchDown(490, 270, 0, Input.Buttons.LEFT);
+                } else {
+                    KeyEvent.addKeyEvent(new KeyEvent(Input.Keys.BUTTON_B, false));
+                    KeyEvent.processKeyEvents();
+                    check(intro.visible, "release alone dismissed the intro");
+                    KeyEvent.addKeyEvent(new KeyEvent(Input.Keys.BUTTON_B, true));
+                    KeyEvent.processKeyEvents();
+                }
+                check(!intro.visible, "input did not dismiss immediately: " + dismissMode);
+                intro.present(floor, START + 1);
+                check(!intro.visible, "dismissed banner replayed before its deadline");
+                check(bridge.bossIntro(depth / 5, true, START + 1, new float[20]) == -1,
+                        "engine still reporting an active cue after input");
+            }
             if (depth == 10) {
                 PrisonBossLevel prison = (PrisonBossLevel)floor;
                 prison.progress();
@@ -106,13 +134,14 @@ public final class FpsBossIntroTest {
         boot(args[0]);
         Camera.reset(new Camera(0, 0, 320, 180, 3f));
         PixelScene.defaultZoom = 3;
-        for (int depth : new int[]{5, 10, 15, 20, 25}) boss(depth, true);
-        boss(5, false); // ordinary campaign with Wolf Live disabled
+        for (int depth : new int[]{5, 10, 15, 20, 25}) boss(depth, true, 0);
+        boss(5, false, 0); // ordinary campaign with Wolf Live disabled
+        for (int mode = 1; mode <= 3; mode++) boss(5, true, mode);
         initFloor(2, 7);
         try (RustFpsBridge bridge = new RustFpsBridge(FpsLevelSnapshot.captureCurrentFloor())) {
             Dungeon.level.locked = true;
             check(FpsBossIntro.create(bridge, Dungeon.level, false) == null, "normal floor received banner");
         }
-        System.out.println("PASS five real boss activation points, original localized titles, 200 ms deadline, dormant Yog, phases, reload and exclusions");
+        System.out.println("PASS five real boss activation points, original localized titles, 600 ms deadline, keyboard/touch/controller dismissal, dormant Yog, phases, reload and exclusions");
     }
 }

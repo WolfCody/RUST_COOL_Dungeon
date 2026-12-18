@@ -5541,7 +5541,14 @@ public final class RustFpsScene extends PixelScene {
         }
 
         @Override
+        public boolean keyDown(int keycode) {
+            if (bossIntro != null) bossIntro.dismissOnPress();
+            return false;
+        }
+
+        @Override
         public boolean touchDown(int screenX, int screenY, int pointer, int button) {
+            if (bossIntro != null) bossIntro.dismissOnPress();
             if (inCabin && runtimeFailure == null) return true;
             if (campaignDialogue || ascensionPromptOpen()) return false;
             if (pointer < 0 || pointer >= MAX_POINTERS) return true;

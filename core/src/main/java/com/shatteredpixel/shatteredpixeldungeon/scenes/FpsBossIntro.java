@@ -16,13 +16,15 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.SewerBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
+import com.watabou.input.KeyEvent;
+import com.watabou.utils.Signal;
 import com.watabou.noosa.Camera;
 import com.watabou.noosa.ColorBlock;
 import com.watabou.noosa.Group;
 import com.watabou.noosa.Image;
 
 /** Projects the Rust banner packet with the installed campaign sprite and localized name. */
-final class FpsBossIntro extends Group {
+final class FpsBossIntro extends Group implements Signal.Listener<KeyEvent> {
     private enum Boss {
         GOO(1, Goo.class, Assets.Sprites.GOO, 20, 14),
         TENGU(2, Tengu.class, Assets.Sprites.TENGU, 14, 16),
@@ -78,7 +80,9 @@ final class FpsBossIntro extends Group {
         if (bridge.bossIntro(boss.kind, encounterStarted(boss, floor), System.nanoTime(), rects) != 0) {
             return null;
         }
-        return new FpsBossIntro(bridge, floor, boss, rects);
+        FpsBossIntro intro = new FpsBossIntro(bridge, floor, boss, rects);
+        KeyEvent.addKeyListener(intro);
+        return intro;
     }
 
     private static boolean encounterStarted(Boss boss, Level floor) {
@@ -127,6 +131,25 @@ final class FpsBossIntro extends Group {
         if (state != 1) return;
         if (!arranged) arrange();
         visible = true;
+    }
+
+    void dismissOnPress() {
+        if (!visible) return;
+        bridge.dismissBossIntro(boss.kind, rects);
+        exhausted = true;
+        visible = false;
+    }
+
+    @Override
+    public boolean onSignal(KeyEvent event) {
+        if (event.pressed) dismissOnPress();
+        return false; // The underlying game action still receives its input.
+    }
+
+    @Override
+    public synchronized void destroy() {
+        KeyEvent.removeKeyListener(this);
+        super.destroy();
     }
 
     private void arrange() {

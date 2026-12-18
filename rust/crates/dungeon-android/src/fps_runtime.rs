@@ -7416,6 +7416,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     boss: jint,
     engaged: jboolean,
     now_ns: jlong,
+    dismiss: jboolean,
     packet: JFloatArray<'_>,
 ) -> jint {
     use dungeon_fps::boss_intro::{BossIntro, FLOATS, LAYOUT};
@@ -7427,6 +7428,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return -1;
     };
     if !BossIntro::supported(session.depth, session.branch, boss) {
+        return -1;
+    }
+    if dismiss != 0 {
+        session.boss_intro.dismiss();
         return -1;
     }
     let state = session.boss_intro.sample(engaged != 0, now_ns);

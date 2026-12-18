@@ -1714,11 +1714,15 @@ public final class RustFpsBridge implements AutoCloseable {
             int family, int appearance, int quantity, int targetFamily, int targetAppearance,
             int targetQuantity);
     public int bossIntro(int kind, boolean engaged, long nowNs, float[] packet) {
-        return handle == 0 ? -1 : nativeBossIntro(handle, kind, engaged, nowNs, packet);
+        return handle == 0 ? -1 : nativeBossIntro(handle, kind, engaged, nowNs, false, packet);
+    }
+
+    public void dismissBossIntro(int kind, float[] packet) {
+        if (handle != 0) nativeBossIntro(handle, kind, false, 0L, true, packet);
     }
 
     private static native int nativeBossIntro(long handle, int kind, boolean engaged,
-            long nowNs, float[] packet);
+            long nowNs, boolean dismiss, float[] packet);
 
     private static native int nativeTacticalScroll(long handle, long token, int action);
     private static native int nativeTacticalGesture(float seconds, float dx, float dy, int mask, int selected);
