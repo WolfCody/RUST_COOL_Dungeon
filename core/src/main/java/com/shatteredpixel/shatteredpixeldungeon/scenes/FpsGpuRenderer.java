@@ -99,7 +99,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform float u_blindness;",
             "out vec4 fragColor;",
             "void main() {",
-            "  vec3 texel = v_uv.x <= -1.0 ? (u_dzekAtlasReady ? texture(u_black_Wolf_Dzek, vec2(-v_uv.x - 1.0, v_uv.y)).rgb : vec3(0.14, 0.14, 0.16))",
+            "  vec3 texel = u_moonRig && v_uv.x < -2.5 ? vec3(1.0) : v_uv.x <= -1.0 ? (u_dzekAtlasReady ? texture(u_black_Wolf_Dzek, vec2(-v_uv.x - 1.0, v_uv.y)).rgb : vec3(0.14, 0.14, 0.16))",
             "                               : texture(u_atlas, v_uv).rgb;",
             "  vec3 color = texel * v_tint;",
             "  if (u_moonRig) {",

@@ -33,11 +33,11 @@ final class RedMoonHud extends Group {
     private final RenderedTextBlock first = label(7, 0x95F8ED);
     private final RenderedTextBlock second = label(7, 0xFFB5AC);
     private final String[] phases = new String[4], shortPhases = new String[4];
-    private final String[] lines = new String[23], cues = new String[36], replies = new String[4];
-    private final String returnHint = msg("lab"), descendHint = msg("descend");
+    private final String[] lines = new String[26], cues = new String[40], replies = new String[6];
+    private final String returnHint = msg("lab"), descendHint = msg("descend"), withAmulet = msg("return_amulet"), noScroll = msg("no_scroll");
     private int width, height, lastHp = -1, lastLine = -1, lastPhase = -1, lastCue = -1;
     private FpsHudLayout.Controls lastControls;
-    private boolean lastRitual;
+    private boolean lastRitual, lastOffer, lastCleanse;
 
     RedMoonHud() {
         camera = Camera.main;
@@ -50,8 +50,8 @@ final class RedMoonHud extends Group {
         }
         for (int i = 1; i < lines.length; i++) lines[i] = msg("line" + i);
         for (int i = 0; i < replies.length; i++) replies[i] = msg("reply" + i);
-        for (int id : new int[]{5, 8, 10, 12, 14, 15, 18, 20, 21, 22, 23, 24,
-                25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35}) cues[id] = msg("cue" + id);
+        for (int id : new int[]{5, 8, 10, 12, 14, 15, 18, 19, 20, 21, 22, 23, 24,
+                25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39}) cues[id] = msg("cue" + id);
     }
 
     private static String msg(String key) {
@@ -99,19 +99,23 @@ final class RedMoonHud extends Group {
     int choiceAt(float x, float y, float screenWidth, float screenHeight) {
         if (!visible || !left.visible || leftBox == null) return 0;
         if (leftBox.contains(x, y, screenWidth, screenHeight)) return 1;
-        if (rightBox.contains(x, y, screenWidth, screenHeight)) return 2;
+        if (rightBox.contains(x, y, screenWidth, screenHeight)) return lastOffer && !lastCleanse ? 0 : 2;
         return 0;
     }
 
     void present(float hp, int phase, int action, float progress, int dialogue, boolean lab,
-                 FpsHudLayout.Controls controls) {
+                 FpsHudLayout.Controls controls, boolean canCleanse) {
         if (Camera.main == null) return;
         visible = true;
         FpsHudLayout.Readouts lanes = controls.readouts;
-        boolean ritual = action >= 20 && action <= 22;
+        boolean ending = action >= 36 && action <= 39 && !(action >= 38 && progress >= 1f);
+        boolean offer = action == 37 && progress >= 1f;
+        boolean ritual = (action >= 20 && action <= 22) || ending;
         boolean resized = width != Camera.main.width || height != Camera.main.height
-                || lastControls != controls || ritual != lastRitual;
+                || lastControls != controls || ritual != lastRitual || offer != lastOffer || canCleanse != lastCleanse;
         lastRitual = ritual;
+        lastOffer = offer;
+        lastCleanse = canCleanse;
         width = Camera.main.width;
         height = Camera.main.height;
         lastControls = controls;
@@ -125,9 +129,9 @@ final class RedMoonHud extends Group {
         if (resized) {
             // Blade campaign reserves the lower right for its tactical slot.
             // The adaptive firearm HUD keeps two effect lines below the choices.
-            float padX = controls.blade && !lab ? .236f : .268f;
-            float padW = controls.blade && !lab ? .178f : .224f;
-            float padY = lanes != null ? lanes.debuffs.top - .118f : .735f;
+            float padX = offer ? .268f : controls.blade && !lab ? .236f : .268f;
+            float padW = offer ? .224f : controls.blade && !lab ? .178f : .224f;
+            float padY = offer ? .765f : lanes != null ? lanes.debuffs.top - .118f : .735f;
             leftBox = new FpsHudLayout.Rect(padX, padY, padW, .110f);
             rightBox = new FpsHudLayout.Rect(padX + padW + .014f, padY, padW, .110f);
             place(plate, x, y, w, h);
@@ -153,7 +157,7 @@ final class RedMoonHud extends Group {
             blood.visible = !ritual && current > 0;
             place(blood, x, y + h * .81f, w * current / MAX_HP, h * .19f);
         }
-        int signal = action >= 0 && action < cues.length && cues[action] != null ? action : 0;
+        int signal = !offer && (ending || action < 36) && action >= 0 && action < cues.length && cues[action] != null ? action : 0;
         if (resized || signal != lastCue) {
             lastCue = signal;
             cue.visible = cuePlate.visible = signal > 0;
@@ -172,21 +176,22 @@ final class RedMoonHud extends Group {
         int id = dialogue >= 1 && dialogue < lines.length ? dialogue : current == 0 ? -2 : 0;
         if (resized || id != lastLine) {
             lastLine = id;
-            boolean choices = !ritual && id >= 1 && id <= 3;
+            boolean choices = offer || (!ritual && id >= 1 && id <= 3);
             left.visible = right.visible = first.visible = second.visible = choices;
             speech.visible = stripe.visible = line.visible = id != 0;
             if (line.visible) {
-                float top = ritual ? .788f : choices ? Math.max(.526f, leftBox.top - .154f) : .605f;
-                float panelHeight = ritual ? .088f : choices ? leftBox.top - top - .008f : .107f;
+                float top = offer ? .615f : ritual ? .788f : choices ? Math.max(.526f, leftBox.top - .154f) : .605f;
+                float panelHeight = offer ? .125f : ritual ? .088f : choices ? leftBox.top - top - .008f : .107f;
                 place(speech, .268f, top, .464f, panelHeight);
                 place(stripe, .268f, top, .003f, panelHeight);
-                caption(line, id > 0 ? lines[id] : lab ? returnHint : descendHint,
+                caption(line, id > 0 ? lines[id] : lab ? returnHint : com.shatteredpixel.shatteredpixeldungeon.Statistics.amuletObtained ? withAmulet : descendHint,
                         .276f, top, .448f, panelHeight);
             }
             if (choices) {
-                int pair = id == 1 ? 0 : 2;
+                int pair = offer ? 4 : id == 1 ? 0 : 2;
+                right.hardlight(offer && !canCleanse ? 0x29232B : 0x451F25);
                 reply(left, first, leftBox, replies[pair]);
-                reply(right, second, rightBox, replies[pair+1]);
+                reply(right, second, rightBox, offer && !canCleanse ? noScroll : replies[pair+1]);
             }
         }
         // Rebuilding RenderedText can turn visibility back on; enforce the

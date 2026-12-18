@@ -19,6 +19,9 @@ fn cinematic_weight(action: i32, progress: f32) -> f32 {
         20 => smooth(progress * 2.),
         21 => 1.,
         22 => smooth((1. - progress) * 2.),
+        36 => smooth(progress * 2.),
+        37 => 1.,
+        38 | 39 => smooth((1. - progress) * 3.),
         _ => 0.,
     }
 }
@@ -88,11 +91,13 @@ impl AndroidFpsSession {
             + match boss.action {
                 20 => -0.16 + 0.10 * boss.progress(),
                 21 => -0.06 + 0.20 * boss.progress(),
+                36..=39 => 0.24,
                 _ => 0.14 + 0.08 * boss.progress(),
             };
         let radius = match boss.action {
             20 => 5.15 - 0.45 * boss.progress(),
             21 => 4.7,
+            36..=39 => 3.5,
             _ => 4.7 + 0.5 * boss.progress(),
         };
         let (sin, cos) = angle.sin_cos();
@@ -100,11 +105,12 @@ impl AndroidFpsSession {
         let target_y = (boss.pos.y + radius * sin).clamp(1.5, court::HEIGHT as f32 - 1.5);
         let x = pose.position.x + (target_x - pose.position.x) * weight;
         let y = pose.position.y + (target_y - pose.position.y) * weight;
-        let z = pose.position.z + (1.28 - pose.position.z) * weight;
+        let ending = (36..=39).contains(&boss.action);
+        let z = pose.position.z + (if ending { 1.04 } else { 1.28 } - pose.position.z) * weight;
         let dx = boss.pos.x - x;
         let dy = boss.pos.y - y;
         let yaw = dx.atan2(dy);
-        let pitch = (1.20 - z).atan2(dx.hypot(dy).max(0.1));
+        let pitch = (if ending { 0.91 } else { 1.20 } - z).atan2(dx.hypot(dy).max(0.1));
         let turn = (yaw - pose.yaw_radians + std::f32::consts::PI)
             .rem_euclid(std::f32::consts::TAU)
             - std::f32::consts::PI;

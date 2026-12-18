@@ -1462,6 +1462,10 @@ impl FpsRuntime {
         potency: u16,
         source_id: u64,
     ) -> Result<bool, StatusError> {
+        // Dzek is an oathbound duel state, not a generic status-bearing NPC.
+        if target_id == red_moon::ID && self.red_moon.is_some() {
+            return Ok(false);
+        }
         let target = if target_id == self.player_id() {
             // All existing native callers of Slow are cold sources (Frost).
             if kind == StatusKind::Slow && self.icy_touch_remaining > 0.0 {
@@ -3239,6 +3243,7 @@ impl FpsRuntime {
         // actions after reservation. Do not spend or reveal an item on the
         // contact tick, even if the disabling timer expires during that tick.
         let cinematic = self.red_moon_cinematic();
+        let moon_ending = cinematic && self.red_moon_boss().is_some_and(|boss| boss.hp == 0);
         if cinematic {
             // A conversation-opening swing must not repeat its sound or finish
             // a buffered combo on the first vulnerable tick after the ritual.
@@ -3543,20 +3548,25 @@ impl FpsRuntime {
         let player_id = self.player_id();
         self.advance_challenge(0.0, collision.cell_at(self.player.position()));
         let environmental = self.challenge_damage_multipliers();
-        advance_realtime_status(
-            &mut self.player_health,
-            input.delta_seconds,
-            environmental,
-            damage,
-        )?;
-        apply_corrosion_tick(
-            &mut self.player_corrosion,
-            &mut self.player_health,
-            input.delta_seconds,
-            player_id,
-            environmental,
-            damage,
-        )?;
+        // The offer can wait for an arbitrarily long time. Freeze periodic
+        // damage after the duel, so reading the farewell cannot kill a winner.
+        // The exact remaining pulses resume after the handover.
+        if !moon_ending {
+            advance_realtime_status(
+                &mut self.player_health,
+                input.delta_seconds,
+                environmental,
+                damage,
+            )?;
+            apply_corrosion_tick(
+                &mut self.player_corrosion,
+                &mut self.player_health,
+                input.delta_seconds,
+                player_id,
+                environmental,
+                damage,
+            )?;
+        }
         for enemy in &mut self.enemies {
             let hp_before = enemy.health.vitals().hp();
             let died =

@@ -2,6 +2,8 @@
 package com.shatteredpixel.shatteredpixeldungeon.levels;
 
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
+import com.shatteredpixel.shatteredpixeldungeon.Statistics;
+import com.shatteredpixel.shatteredpixeldungeon.items.Amulet;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
@@ -19,12 +21,14 @@ public final class RedMoonLevel extends Level {
     private static final String STATE = "red_moon_state_v1";
     private static final String VICTORY = "red_moon_victory";
     private static final String RITUAL = "red_moon_disarmed";
+    private static final String WAND_RITUAL = "red_moon_wands_disarmed";
     private static final int WORDS = 32;
     private static final int[] EMPTY = new int[0];
 
     private int[] state = EMPTY;
     private boolean cleared;
     private boolean ritualApplied;
+    private boolean wandsRemoved;
 
     private static native int[] nativeTerrain();
 
@@ -48,16 +52,17 @@ public final class RedMoonLevel extends Level {
     public void onArrival(Hero hero) {
         if (locked) {
             Buff.affect(hero, LockedFloor.class);
-            if (ritualApplied) RedMoonInventory.dissolve(hero);
+            if (ritualApplied) { RedMoonInventory.dissolve(hero); wandsRemoved = true; }
         }
     }
 
     /** Scene frames only deliver the Rust event. Never touch the campaign from an isolated LAB. */
     public void syncRitual(Hero owner, boolean active) {
-        if (!active || ritualApplied || cleared || owner == null
+        if (!active || (ritualApplied && wandsRemoved) || cleared || owner == null
                 || Dungeon.hero != owner || Dungeon.level != this) return;
         ritualApplied = true;
         RedMoonInventory.dissolve(owner);
+        wandsRemoved = true;
     }
 
     public static boolean ritualActive() {
@@ -87,6 +92,16 @@ public final class RedMoonLevel extends Level {
         }
     }
 
+    /** The final native cinematic has completed. Use the existing Amulet pickup
+     * flow (victory/ascension/save), rather than creating a second ending system.
+     * A full bag leaves the old floor-27 reward available as a fallback. */
+    public void receiveAmulet(Hero hero) {
+        if (!cleared || Statistics.amuletObtained || hero == null || Dungeon.hero != hero
+                || Dungeon.level != this || !hero.isAlive()
+                || hero.belongings.getItem(Amulet.class) != null) return;
+        new Amulet().doPickUp(hero, hero.pos);
+    }
+
     // No legacy mob death or terrain callback may grant a victory.
     @Override public void unseal() {
         if (cleared) super.unseal();
@@ -100,6 +115,7 @@ public final class RedMoonLevel extends Level {
         super.storeInBundle(bundle);
         bundle.put(VICTORY, cleared);
         bundle.put(RITUAL, ritualApplied);
+        bundle.put(WAND_RITUAL, wandsRemoved);
         if (state.length == WORDS) bundle.put(STATE, state);
     }
 
@@ -111,6 +127,7 @@ public final class RedMoonLevel extends Level {
         state = words != null && words.length == WORDS ? words : EMPTY;
         cleared = bundle.getBoolean(VICTORY);
         ritualApplied = bundle.getBoolean(RITUAL);
+        wandsRemoved = bundle.getBoolean(WAND_RITUAL);
         locked = !cleared;
     }
 

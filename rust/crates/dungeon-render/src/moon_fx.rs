@@ -2,7 +2,9 @@
 //! Camera-facing Red Moon sigils, telegraphs and disintegration. The same
 //! fixed-step pose yields identical particles after pause, resize or restore.
 //! Triangle layout is shared with the GLES additive beam pass (XYZ + RGBA).
-use dungeon_core::red_moon_floor::{CROWN_CONTACT, CROWN_INNER_RADIUS, CROWN_OUTER_RADIUS};
+use dungeon_core::red_moon_floor::{
+    CROWN_CONTACT, CROWN_INNER_RADIUS, CROWN_OUTER_RADIUS, SPIN_CONTACT, SPIN_RADIUS,
+};
 use std::f32::consts::{PI, TAU};
 
 pub const MAX_FLOATS: usize = 3072 * 7;
@@ -172,6 +174,16 @@ impl Batch<'_> {
             " #  ######    ",
             "    #         ",
         ];
+        const WAND: &[&str] = &[
+            "       ##",
+            "      ###",
+            "     ##  ",
+            "    ##   ",
+            "   ##    ",
+            "  ##     ",
+            " ##      ",
+            "##       ",
+        ];
         let view = unit(sub(offset(root, UP, 1.1), camera));
         let up = [
             -view[2] * self.right[1],
@@ -183,6 +195,7 @@ impl Batch<'_> {
             (RIFLE, -0.86, 0.08, 0.064, 0.22),
             (BOMB, 0.84, -0.22, 0.064, -0.38),
             (DART, 0.62, 0.59, 0.049, -0.23),
+            (WAND, -0.63, 0.61, 0.048, 0.27),
         ] {
             let start = offset(camera, view, 1.65);
             let mid = mix(camera, offset(root, UP, 1.15), 0.67);
@@ -237,7 +250,7 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
     if frame.len() < 174
         || frame[165] != 0.
         || out.len() < MAX_FLOATS
-        || !(20..=35).contains(&(frame[163] as i32))
+        || !(18..=39).contains(&(frame[163] as i32))
         || !frame[..174]
             .iter()
             .chain(&camera)
@@ -273,6 +286,27 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
         right,
     };
     match action {
+        18 | 19 => {
+            let power = if action == 18 {
+                0.3 + 0.7 * progress
+            } else {
+                1. - smooth((progress - SPIN_CONTACT) / (1. - SPIN_CONTACT))
+            };
+            fx.ring(floor, SPIN_RADIUS - 0.075, 0.075, 64, fade(HOT, power));
+            let radius = if action == 18 {
+                0.7 + 0.7 * progress
+            } else {
+                0.5 + (SPIN_RADIUS - 0.5) * smooth(progress / SPIN_CONTACT)
+            };
+            fx.ring(
+                floor,
+                radius.min(SPIN_RADIUS - 0.12),
+                0.12,
+                64,
+                fade(RED, power),
+            );
+        }
+
         20..=22 => {
             let rise = if action == 20 { smooth(progress) } else { 1. };
             let power = rise * (1. - smooth((dust - 0.78) * 4.55));
@@ -400,6 +434,63 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
             }
             fx.orb(hand, time, power);
         }
+        36..=39 => {
+            // The Amulet is a faceted crimson gem suspended in a golden
+            // frame. On a chosen ending it glides to the player, not a gun.
+            let release = action == 38;
+            let transfer = if action >= 38 {
+                smooth((progress - 0.30) / 0.58)
+            } else {
+                0.
+            };
+            let strength = if action == 36 {
+                smooth((progress - 0.5) * 2.)
+            } else {
+                1.
+            };
+            let emitter = offset(hand, UP, 0.19);
+            let gem = mix(emitter, offset(target, UP, 1.14), transfer);
+            let tint = fade(
+                [1., 0.68, 0.24, 1.],
+                strength * (1. - smooth((transfer - 0.86) / 0.14)),
+            );
+            let red = fade(if release { [0.78, 0.96, 1., 1.] } else { HOT }, tint[3]);
+            let plane = Plane {
+                center: gem,
+                x: right,
+                y: UP,
+            };
+            fx.ring(plane, 0.12, 0.025, 4, tint);
+            fx.ring(plane, 0., 0.081, 4, red);
+            for i in 0..36 {
+                let a = TAU * i as f32 / 36. + time * 0.9;
+                let spark = plane.radial(a, 0.18 + 0.10 * hash(i));
+                fx.spark(spark, 0.013 + hash(i) * 0.014, fade(tint, 0.65));
+            }
+            if release {
+                // Gold-white light removes three floor seals and rises from
+                // the armor as the wolf stands, before the camera returns.
+                let power = (PI * progress).sin().max(0.);
+                for j in 0..3 {
+                    fx.ring(
+                        floor,
+                        0.75 + j as f32 * 0.43,
+                        0.04,
+                        48,
+                        fade([0.85, 0.94, 1., 1.], power),
+                    );
+                }
+                for i in 0..48 {
+                    let angle = TAU * hash(i + 72) + progress * 3.;
+                    let p = offset(
+                        floor.radial(angle, 0.45 + hash(i) * 0.85),
+                        UP,
+                        0.15 + 2.5 * progress * hash(i + 12),
+                    );
+                    fx.spark(p, 0.028, fade([0.94, 0.82, 0.48, 1.], power));
+                }
+            }
+        }
         34 | 35 => {
             // An elegant crescent along the live sword, with a short streak
             // instead of a misleading second damage volume.
@@ -472,7 +563,7 @@ mod tests {
     fn packet_is_bounded_and_reproducible_across_restore() {
         let mut a = vec![-9.; MAX_FLOATS + 1];
         let mut b = vec![0.; MAX_FLOATS];
-        for action in 20..=35 {
+        for action in 18..=39 {
             for i in 0..=20 {
                 let f = frame(action, i as f32 / 20.);
                 let n = write(&f, [16., 12., 1.5], [16., 10., 0.], &mut a);
@@ -492,7 +583,7 @@ mod tests {
         let mut f = frame(20, 0.5);
         assert_eq!(write(&f[..170], X, Y, &mut out), 0);
         assert_eq!(write(&f, X, Y, &mut out[..42]), 0);
-        assert_eq!(write(&frame(19, 0.5), X, Y, &mut out), 0);
+        assert_eq!(write(&frame(17, 0.5), X, Y, &mut out), 0);
         f[165] = 1.;
         assert_eq!(write(&f, X, Y, &mut out), 0);
         f[165] = 0.;

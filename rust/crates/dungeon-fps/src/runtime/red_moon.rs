@@ -197,6 +197,65 @@ mod tests {
     }
 
     #[test]
+    fn poison_clock_waits_until_the_wolf_finishes_his_farewell() {
+        use crate::red_moon_boss::OFFER;
+        let map = [false; 32 * 30];
+        let grid = GridCollision::new(32, 30, &map).unwrap();
+        let mut game = duel(16.);
+        let mut checkpoint = game.red_moon_boss().unwrap().save();
+        checkpoint[1] = 0;
+        checkpoint[5] = OFFER;
+        checkpoint[6] = 1.5_f32.to_bits() as i32;
+        checkpoint[7] = checkpoint[6];
+        checkpoint[14] = 23;
+        assert!(game.restore_red_moon(&checkpoint));
+        assert_eq!(
+            game.apply_status_effect(1, StatusKind::Poison, 5., 5, 7),
+            Ok(true)
+        );
+        let before = *game.player_realtime_status();
+        for _ in 0..1200 {
+            let frame = game.step(input(false), grid).unwrap();
+            assert_eq!(frame.player_hp, 100);
+            assert!(frame.damage.is_empty());
+        }
+        assert_eq!(*game.player_realtime_status(), before);
+        assert!(game.choose_red_moon(1));
+        while game.red_moon_cinematic() {
+            assert_eq!(game.step(input(false), grid).unwrap().player_hp, 100);
+        }
+        for _ in 0..121 {
+            game.step(input(false), grid).unwrap();
+        }
+        assert!(game.player_health.vitals().hp() < 100);
+    }
+
+    #[test]
+    fn oathbound_wolf_rejects_every_status_and_non_blade_damage() {
+        let mut game = duel(16.);
+        let before = game.red_moon_boss().unwrap().save();
+        for kind in StatusKind::ALL {
+            assert_eq!(game.apply_status_effect(ID, kind, 10., 20, 1), Ok(false));
+        }
+        let mut feedback = Vec::new();
+        for kind in [
+            FpsDamageKind::PlayerFirearm,
+            FpsDamageKind::PlayerPulse,
+            FpsDamageKind::Burning,
+            FpsDamageKind::Poison,
+            FpsDamageKind::Corrosion,
+            FpsDamageKind::EnemyProjectile,
+            FpsDamageKind::EnemyMagicBolt,
+            FpsDamageKind::EnemyMelee,
+        ] {
+            assert!(!game.strike_moon(1000, kind, &mut feedback));
+        }
+        assert!(feedback.is_empty());
+        assert_eq!(game.red_moon_boss().unwrap().save(), before);
+        assert!(game.enemies().is_empty());
+    }
+
+    #[test]
     fn seal_lends_a_sword_and_preserves_stowed_loadout_across_restore() {
         let map = [false; 32 * 30];
         let grid = GridCollision::new(32, 30, &map).unwrap();
@@ -360,6 +419,10 @@ mod tests {
         let mut guards = 0;
         let mut counters = 0;
         for _ in 0..(720 * 120) {
+            let boss = game.red_moon_boss().unwrap();
+            if boss.action == crate::red_moon_boss::OFFER {
+                game.choose_red_moon(1);
+            }
             let boss = game.red_moon_boss().unwrap();
             if boss.defeated() {
                 break;

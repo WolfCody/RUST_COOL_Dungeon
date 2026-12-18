@@ -36,7 +36,7 @@ public final class FpsRedMoonHudTest {
         ColorBlock track = (ColorBlock)field(RedMoonHud.class, "track").get(hud);
         for (int id = 1; id <= 22; id++) {
             int action = id >= 10 && id <= 12 ? id + 10 : 1;
-            hud.present(100_000, 1, action, .8f, id, lab, controls);
+            hud.present(100_000, 1, action, .8f, id, lab, controls, true);
             localized(line, language);
             check(line.top() >= 180 * .52f, "dialogue covered crosshair");
             if (action >= 20) {
@@ -59,7 +59,7 @@ public final class FpsRedMoonHudTest {
             check(hud.choiceAt(w * .5f, 90, w, 180) == 0, "reticle accepted a reply");
         }
         for (int id = 20; id <= 35; id++) {
-            hud.present(50_000, 2, id, .25f, 0, lab, controls);
+            hud.present(50_000, 2, id, .25f, 0, lab, controls, true);
             localized(cue, language);
             check(!line.visible, "stale subtitle");
             if (id > 22) {
@@ -67,9 +67,19 @@ public final class FpsRedMoonHudTest {
                 check(cue.bottom() < .4f * 180, "combat cue covered center");
             }
         }
-        hud.present(0, 3, 17, 1f, 0, lab, controls);
+        hud.present(0, 3, 17, 1f, 0, lab, controls, true);
         localized(line, language);
         check(!blood.visible && !cue.visible, "stale warning after victory");
+        for (boolean available : new boolean[]{false, true}) {
+            hud.present(0, 3, 37, .5f, 23, lab, controls, available);
+            check(hud.choiceAt(w*.38f, 180*.82f, w, 180)==0, "premature ending choice");
+            hud.present(0, 3, 37, 1f, 23, lab, controls, available);
+            localized(line, language);
+            check(!health.visible && line.bottom()<180*.765f, "ending overlap");
+            check(hud.choiceAt(w*.38f, 180*.82f, w, 180)==1, "accept gift unavailable");
+            check(hud.choiceAt(w*.62f, 180*.82f, w, 180)==(available ? 2:0), "scroll gate");
+            localized((RenderedTextBlock)field(RedMoonHud.class, "second").get(hud), language);
+        }
         hud.destroy();
     }
 

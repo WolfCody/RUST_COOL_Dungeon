@@ -17,6 +17,9 @@ import com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfHealing;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.AK102;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.SpiritBow;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.melee.Dagger;
+import com.shatteredpixel.shatteredpixeldungeon.items.wands.WandOfMagicMissile;
+import com.shatteredpixel.shatteredpixeldungeon.items.wands.Wand;
+import com.shatteredpixel.shatteredpixeldungeon.items.weapon.melee.MagesStaff;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.missiles.ThrowingKnife;
 import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.SkeletonKey.KeyReplacementTracker;
 import com.shatteredpixel.shatteredpixeldungeon.levels.LastLevel;
@@ -50,6 +53,12 @@ public final class FpsRedMoonFloorTest {
         MagicalHolster holster = new MagicalHolster();
         ThrowingKnife knife = new ThrowingKnife();
         holster.items.add(knife);
+        Wand wand = new WandOfMagicMissile();
+        holster.items.add(wand);
+        wand.charge(Dungeon.hero);
+        MagesStaff staff = new MagesStaff(new WandOfMagicMissile());
+        gear.backpack.items.add(staff);
+        staff.applyWandChargeBuff(Dungeon.hero);
         holster.quickUseItem = knife;
         gear.thrownWeapon = knife;
         Item grenades = new F1().quantity(4);
@@ -72,6 +81,9 @@ public final class FpsRedMoonFloorTest {
                 "equipment disarm");
         check(holster.items.isEmpty() && holster.quickUseItem == null && gear.backpack.contains(holster)
                 && !gear.backpack.contains(grenades) && gear.getItem(Bomb.class) == null, "nested weapon removal");
+        check(staff.wandClass() == null && gear.backpack.contains(staff)
+                && gear.getItem(Wand.class) == null && !wand.tryToZap(Dungeon.hero, Dungeon.hero.pos)
+                && !wand.collect(), "wand or embedded wand escaped the ritual");
         for (int i = 0; i < 4; i++) check(Dungeon.quickslot.getItem(i) == null, "ordnance quickslot " + i);
         check(Dungeon.quickslot.getItem(4) == healing && healing.quantity() == 3
                 && gear.backpack.contains(crown) && gear.backpack.contains(bow), "non-ordnance damage");

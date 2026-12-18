@@ -2,6 +2,9 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.Statistics;
+import com.shatteredpixel.shatteredpixeldungeon.items.Amulet;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfRemoveCurse;
 import com.shatteredpixel.shatteredpixeldungeon.items.F1;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.missiles.ThrowingKnife;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfHealing;
@@ -142,6 +145,43 @@ public final class FpsRedMoonTest {
             }
             check(court.bossState()[5]==action,"late-phase checkpoint lost");
         }
+        // Save directly at the choice, and prove the release has an atomic
+        // one-scroll debit, survives scene recreation, and grants the real Amulet.
+        int[] offer = court.bossState();
+        offer[1]=0; offer[5]=37; offer[6]=offer[7]=Float.floatToIntBits(1.5f);
+        offer[14]=23; offer[25]=0;
+        court.syncBossState(offer,false);
+        try (RustFpsBridge ending = new RustFpsBridge(floor)) {
+            check(ending.moonCinematic() && ending.moonSealed() && ending.moonBossFrame()[MOON_ACTION]==37,
+                    "offer not restored");
+            check(!ending.hasMoonCleanse(),"unexpected free curse scroll");
+            ending.chooseMoonReply(2);
+            check(ending.moonBossFrame()[MOON_ACTION]==37, "cleanse without scroll");
+            ScrollOfRemoveCurse scroll = new ScrollOfRemoveCurse();
+            scroll.quantity(2);
+            Dungeon.hero.belongings.backpack.items.add(scroll);
+            check(ending.hasMoonCleanse(),"real scroll missing");
+            ending.chooseMoonReply(2);
+            ending.chooseMoonReply(2);
+            check(scroll.quantity()==1 && ending.moonBossFrame()[MOON_ACTION]==38,
+                    "cleanse did not debit exactly one");
+            for (int i=0;i<30;i++) tick(ending);
+            check(!court.defeated() && !Statistics.amuletObtained, "early victory/reward");
+        }
+        try (RustFpsBridge ending = new RustFpsBridge(floor)) {
+            check(ending.moonBossFrame()[MOON_ACTION]==38,"release checkpoint lost");
+            for (int i=0;i<240;i++) tick(ending);
+            check(court.defeated() && Statistics.amuletObtained
+                    && Dungeon.hero.belongings.getItem(Amulet.class)!=null, "real Amulet was not bestowed");
+            check(Dungeon.hero.belongings.getItem(ScrollOfRemoveCurse.class).quantity()==1,"duplicate scroll debit");
+        }
+        check(court.defeated() && !court.locked,"ending did not unlock floor");
+        // No duplicate Amulet on a newly generated old final floor.
+        Dungeon.depth=27;
+        LastLevel emptyLast = new LastLevel();
+        emptyLast.create();
+        check(emptyLast.heaps.get(LastLevel.AMULET_POS)==null,"duplicate Amulet floor reward");
+        Dungeon.depth=26;
         court.syncBossState(saved,true);
         try (RustFpsBridge cleared = new RustFpsBridge(floor)) {
             tick(cleared);

@@ -4,6 +4,8 @@ import com.badlogic.gdx.Gdx;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.levels.RedMoonLevel;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfRemoveCurse;
+import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.watabou.utils.RuntimeDiagnostics;
 
@@ -432,7 +434,7 @@ public final class RustFpsBridge implements AutoCloseable {
     }
     public int moonFx(float x, float y, float z, float[] out) {
         return moonFrame == null || handle == 0 || moonFrame[MOON_DEFEATED] != 0f
-                || moonFrame[MOON_ACTION] < 20f ? 0 : nativeMoonFx(handle, x, y, z, out);
+                || moonFrame[MOON_ACTION] < 18f ? 0 : nativeMoonFx(handle, x, y, z, out);
     }
 
     private void readMoon(int choice) {
@@ -443,12 +445,36 @@ public final class RustFpsBridge implements AutoCloseable {
             if (moonSealed() && moonFrame[MOON_DUST] > 0f)
                 moonLevel.syncRitual(Dungeon.hero, true);
             moonLevel.syncBossState(moonSave, cleared);
-            if (cleared) moonSave = null;
+            if (cleared) {
+                moonSave = null;
+                int action = (int)moonFrame[MOON_ACTION];
+                if (action == 38 || action == 39) moonLevel.receiveAmulet(Dungeon.hero);
+            }
         }
     }
 
+    public boolean hasMoonCleanse() {
+        return moonFrame != null && moonFrame[MOON_ACTION] == 37 && (moonLevel == null || (Dungeon.hero != null
+                && Dungeon.hero.belongings.getItem(ScrollOfRemoveCurse.class) != null));
+    }
+
     public void chooseMoonReply(int choice) {
-        if (moonFrame != null && handle != 0) readMoon(choice);
+        if (moonFrame == null || handle == 0) return;
+        // The Rust offer is held until a choice is committed. LAB has one
+        // virtual scroll; the real campaign must debit a real carried item.
+        if (choice == 2 && moonFrame[MOON_ACTION] == 37 && moonLevel != null) {
+            if (!level.isCurrentFloor() || Dungeon.hero == null || moonFrame[MOON_PROGRESS] < 1f) return;
+            ScrollOfRemoveCurse scroll = Dungeon.hero.belongings.getItem(ScrollOfRemoveCurse.class);
+            if (scroll == null || scroll.quantity() <= 0) return;
+            readMoon(choice);
+            if (moonFrame[MOON_ACTION] == 38) {
+                scroll.identify();
+                scroll.detach(Dungeon.hero.belongings.backpack);
+                Item.updateQuickslot();
+            }
+        } else {
+            readMoon(choice);
+        }
     }
 
     public float[] moonBossFrame() { return moonFrame; }

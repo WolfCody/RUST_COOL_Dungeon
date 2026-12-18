@@ -114,6 +114,7 @@ public abstract class Wand extends Item {
 	
 	@Override
 	public void execute( Hero hero, String action ) {
+        if (hero == Dungeon.hero && com.shatteredpixel.shatteredpixeldungeon.items.RedMoonInventory.blocked(this)) return;
 
 		super.execute( hero, action );
 
@@ -148,6 +149,7 @@ public abstract class Wand extends Item {
 	}
 
 	public boolean tryToZap( Hero owner, int target ){
+        if (owner == Dungeon.hero && com.shatteredpixel.shatteredpixeldungeon.items.RedMoonInventory.blocked(this)) return false;
 
 		if (owner.buff(WildMagic.WildMagicTracker.class) == null && owner.buff(MagicImmune.class) != null){
 			GLog.w( Messages.get(this, "no_magic") );

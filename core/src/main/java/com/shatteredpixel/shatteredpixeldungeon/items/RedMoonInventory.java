@@ -8,6 +8,8 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
 import com.shatteredpixel.shatteredpixeldungeon.items.bombs.Bomb;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.AK102;
+import com.shatteredpixel.shatteredpixeldungeon.items.wands.Wand;
+import com.shatteredpixel.shatteredpixeldungeon.items.weapon.melee.MagesStaff;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.missiles.MissileWeapon;
 import com.shatteredpixel.shatteredpixeldungeon.levels.RedMoonLevel;
 
@@ -18,7 +20,7 @@ public final class RedMoonInventory {
     // AK102 inherits SpiritBow, so matching its base type would consume the Huntress's bow.
     private static boolean ordnance(Item item) {
         return item instanceof AK102 || item instanceof F1 || item instanceof Bomb
-                || item instanceof MissileWeapon;
+                || item instanceof MissileWeapon || item instanceof Wand;
     }
 
     public static boolean blocked(Item item) {
@@ -30,9 +32,10 @@ public final class RedMoonInventory {
         Bag pack = Dungeon.hero.belongings.backpack;
         if (target != pack && !pack.contains(target)) return false;
         if (ordnance(item)) return true;
+        if (item instanceof MagesStaff && ((MagesStaff)item).wandClass() != null) return true;
         // Do not smuggle weapons in as contents of a pre-filled bag.
         if (item instanceof Bag) {
-            for (Item nested : (Bag)item) if (ordnance(nested)) return true;
+            for (Item nested : (Bag)item) if (ordnance(nested) || nested instanceof MagesStaff && ((MagesStaff)nested).wandClass() != null) return true;
         }
         return false;
     }
@@ -44,12 +47,20 @@ public final class RedMoonInventory {
         if (ordnance(gear.secondWep)) gear.secondWep = null;
         if (ordnance(gear.thrownWeapon)) gear.thrownWeapon = null;
         if (ordnance(gear.abilityWeapon)) gear.abilityWeapon = null;
+        stripStaff(gear.weapon);
+        stripStaff(gear.secondWep);
+        stripStaff(gear.thrownWeapon);
+        stripStaff(gear.abilityWeapon);
         dissolveBag(gear.backpack);
         // Also clear zero-count quickslot placeholders and stale item aliases.
         for (int i = 0; i < QuickSlot.SIZE; i++) {
             if (ordnance(Dungeon.quickslot.getItem(i))) Dungeon.quickslot.clearSlot(i);
         }
         Item.updateQuickslot();
+    }
+
+    private static void stripStaff(Item item) {
+        if (item instanceof MagesStaff) ((MagesStaff)item).dissolveWandForRedMoon();
     }
 
     private static void dissolveBag(Bag bag) {
@@ -62,6 +73,8 @@ public final class RedMoonInventory {
                 // Direct removal avoids detachAll's automatic bag refill during traversal.
                 bag.items.remove(i);
                 item.onDetach();
+            } else {
+                stripStaff(item);
             }
         }
     }

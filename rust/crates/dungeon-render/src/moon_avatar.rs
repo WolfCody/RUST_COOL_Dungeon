@@ -151,6 +151,139 @@ fn bind([x, y, z]: V) -> V {
     }
 }
 
+// Rigid black meteorite plates share the existing ten-joint skin. Each
+// narrow crimson rim is part of the mesh, not a texture pasted on clothing.
+// The original wolf's head, hands, tail and coat skirt stay recognizable.
+fn armor(out: &mut Vec<f32>) {
+    let metal = [0.095, 0.100, 0.125];
+    let ruby = [0.49, 0.046, 0.075];
+    // Octagonal beveled shell around a limb/torso, with alternating facets.
+    let mut shell = |joint: usize, axis: V, x: V, rings: &[(V, f32, f32)]| {
+        let y = unit(cross(axis, x));
+        let point = |ring: (V, f32, f32), i: usize| {
+            let angle = (i as f32 + 0.5) * TAU / 8.;
+            add(
+                ring.0,
+                add(mul(x, ring.1 * angle.cos()), mul(y, ring.2 * angle.sin())),
+            )
+        };
+        for (k, pair) in rings.windows(2).enumerate() {
+            for i in 0..8 {
+                let [a, b, c, d] = [
+                    point(pair[0], i),
+                    point(pair[0], i + 1),
+                    point(pair[1], i + 1),
+                    point(pair[1], i),
+                ];
+                let tint = if k == 0 || k == rings.len() - 2 {
+                    ruby
+                } else {
+                    let facet = [1.34, 0.92, 1.06, 0.72, 1.15, 0.83, 1.25, 0.94][i];
+                    mul(metal, facet)
+                };
+                for p in [a, b, c, a, c, d] {
+                    out.extend_from_slice(&[
+                        p[0],
+                        p[1],
+                        p[2],
+                        joint as f32,
+                        joint as f32,
+                        0.,
+                        -3.,
+                        0.,
+                        tint[0],
+                        tint[1],
+                        tint[2],
+                        1.,
+                    ]);
+                }
+            }
+        }
+    };
+    // A tapered cuirass; the raised sagittal facets form a knightly V.
+    shell(
+        8,
+        Z,
+        X,
+        &[
+            ([0., -0.048, 0.90], 0.18, 0.185),
+            ([0., -0.048, 0.93], 0.205, 0.21),
+            ([0., -0.038, 1.22], 0.249, 0.197),
+            ([0., -0.028, 1.34], 0.235, 0.175),
+            ([0., -0.018, 1.375], 0.19, 0.144),
+        ],
+    );
+    // Narrow belt and pointed fauld, leaving the original coat and tail free.
+    shell(
+        8,
+        Z,
+        X,
+        &[
+            ([0., -0.045, 0.79], 0.211, 0.208),
+            ([0., -0.045, 0.81], 0.228, 0.215),
+            ([0., -0.045, 0.88], 0.227, 0.208),
+            ([0., -0.045, 0.90], 0.205, 0.196),
+        ],
+    );
+    for (i, s) in [1., -1.].into_iter().enumerate() {
+        let upper = unit([s * 0.212, 0., -0.201]);
+        let lower = unit([s * 0.215, 0.033, -0.169]);
+        // Layered shoulder plates and forearm gauntlets stop short of the claws.
+        shell(
+            2 + i,
+            upper,
+            Y,
+            &[
+                ([s * 0.205, 0., 1.348], 0.128, 0.122),
+                ([s * 0.249, 0., 1.322], 0.151, 0.151),
+                ([s * 0.319, -0.02, 1.247], 0.143, 0.131),
+                ([s * 0.345, -0.02, 1.220], 0.106, 0.101),
+            ],
+        );
+        shell(
+            4 + i,
+            lower,
+            Y,
+            &[
+                ([s * 0.410, 0., 1.137], 0.119, 0.105),
+                ([s * 0.428, 0., 1.119], 0.134, 0.115),
+                ([s * 0.516, 0.017, 1.050], 0.115, 0.097),
+                ([s * 0.536, 0.020, 1.030], 0.098, 0.082),
+            ],
+        );
+    }
+    // Fine raised garnet crest on the chest, following the taper of the
+    // hammered meteorite plate. Smaller dark edges give it a beveled relief.
+    let mut facet = |points: [V; 3], tint: V| {
+        for p in points {
+            out.extend_from_slice(&[
+                p[0], p[1], p[2], 8., 8., 0., -3., 0., tint[0], tint[1], tint[2], 1.,
+            ]);
+        }
+    };
+    for s in [1., -1.] {
+        let upper = [s * 0.155, 0.113, 1.257];
+        let edge = [s * 0.135, 0.143, 1.279];
+        let point = [0., 0.173, 1.052];
+        let inner = [0., 0.174, 1.100];
+        facet([upper, edge, inner], mul(ruby, 0.85));
+        facet([upper, inner, point], mul(ruby, 0.70));
+    }
+    let top = [0., 0.173, 1.27];
+    let bottom = [0., 0.174, 1.145];
+    let left = [-0.036, 0.166, 1.209];
+    let right = [0.036, 0.166, 1.209];
+    let center = [0., 0.19, 1.209];
+    for (triangle, shade) in [
+        ([top, left, center], 1.35),
+        ([left, bottom, center], 0.68),
+        ([bottom, right, center], 0.94),
+        ([right, top, center], 1.12),
+    ] {
+        facet(triangle, mul(ruby, shade));
+    }
+}
+
 /// Atlas U <= -1 selects black_Wolf_Dzek. Positive UVs select Berserk.
 /// Keep the blade, wrapping, pommel and ribbons. Discard the source's
 /// first-person paws and inverted outlines for this two-sided world draw.
@@ -195,6 +328,7 @@ pub fn vertices() -> &'static [f32] {
                 1.,
             ]);
         }
+        armor(&mut out);
         out
     })
 }
@@ -737,7 +871,7 @@ fn pose(action: i32, t: f32, clock: f32) -> Pose {
             ..ready
         }
         .mix(ready, smooth(t)),
-        17 => ready.mix(
+        17 | 36 => ready.mix(
             Pose {
                 drop: 0.37,
                 spine: [0.14, 0.62, 0.09],
@@ -750,6 +884,50 @@ fn pose(action: i32, t: f32, clock: f32) -> Pose {
             },
             smooth(t * 1.15),
         ),
+        37..=39 => {
+            let kneel = Pose {
+                drop: 0.37,
+                spine: [0.14, 0.62, 0.09],
+                hand: [0.34, 0.35, 1.23],
+                angles: [0.84, 0.29, 1.4],
+                free: [-0.22, 0.38, 1.24],
+                stride: 0.91,
+                nod: -0.52,
+                ..ready
+            };
+            let offer = Pose {
+                spine: [0.04, 0.19, 0.02],
+                free: [-0.32, 0.52, 1.49],
+                hand: [0.39, 0.10, 0.97],
+                angles: [1.20, -0.46, 0.82],
+                nod: -0.12,
+                ..kneel
+            };
+            match action {
+                37 => kneel.mix(offer, smooth(t)),
+                38 => {
+                    // Breaking the oath: draw the palm to the breast, rise,
+                    // then bow one's head in gratitude. Keep the sword low.
+                    let freed = Pose {
+                        free: [-0.16, 0.20, 1.30],
+                        hand: [0.46, 0.08, 1.05],
+                        angles: [1.24, -0.35, 0.9],
+                        spine: [0., 0.05, 0.],
+                        nod: -0.22,
+                        ..ready
+                    };
+                    offer.mix(freed, smooth(t / 0.78))
+                }
+                _ => offer.mix(
+                    Pose {
+                        free: [-0.16, 0.22, 1.34],
+                        nod: -0.37,
+                        ..offer
+                    },
+                    smooth((t - 0.5) * 2.),
+                ),
+            }
+        }
         20..=22 => rite(action, t, ready),
         23..=30 => blood_strike(action, t, ready),
         32..=35 => late_strike(action, t, ready),
@@ -822,7 +1000,7 @@ pub fn write_palette(
             .into_iter()
             .chain([yaw, phase, time])
             .all(f32::is_finite)
-        || !(0..=35).contains(&action)
+        || !(0..=39).contains(&action)
     {
         return false;
     }
@@ -913,8 +1091,12 @@ mod tests {
     #[test]
     fn complete_static_body_and_blade_use_separate_atlases() {
         let v = vertices();
-        assert_eq!(v.len(), 31506 * STRIDE);
-        let (body, sword) = v.split_at(7318 * 3 * STRIDE);
+        assert!(v.len() > 31506 * STRIDE && v.len() < 35000 * STRIDE);
+        let (model, plates) = v.split_at(31506 * STRIDE);
+        let (body, sword) = model.split_at(7318 * 3 * STRIDE);
+        assert!(plates
+            .chunks_exact(STRIDE)
+            .all(|x| x[6] == -3. && x[3] == x[4]));
         assert!(body.chunks_exact(STRIDE).all(|x| x[6] <= -1.));
         assert!(sword.chunks_exact(STRIDE).all(|x| x[3] == 9. && x[6] >= 0.));
         for x in v.chunks_exact(STRIDE) {
@@ -940,7 +1122,7 @@ mod tests {
     fn blade_grip_tracks_palm_and_root_stays_on_floor() {
         let pos = [12., 15., 0.25];
         let mut p = [0.; PALETTE_FLOATS + 2];
-        for action in 0..=35 {
+        for action in 0..=39 {
             for step in 0..=64 {
                 let phase = step as f32 / 64.;
                 assert!(write_palette(pos, 1.65, action, phase, phase * 3., &mut p));
@@ -976,6 +1158,9 @@ mod tests {
             (34, 35),
             (33, 0),
             (35, 0),
+            (36, 37),
+            (37, 38),
+            (37, 39),
         ] {
             assert!(write_palette([0.; 3], 0., a, 1., 1., &mut p));
             let end = p;
@@ -989,7 +1174,7 @@ mod tests {
         let emitter = world(&p, 5, [-0.617, 0.033, 0.97]);
         let brow = world(&p, 1, [0., 0.08, 1.59]);
         assert!(emitter[2] > brow[2]);
-        assert!(!write_palette([0.; 3], 0., 36, 0., 1., &mut p));
+        assert!(!write_palette([0.; 3], 0., 40, 0., 1., &mut p));
     }
 
     #[test]

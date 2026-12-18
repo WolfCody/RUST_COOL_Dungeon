@@ -15,6 +15,9 @@ pub const CROWN_INNER_RADIUS: f32 = 2.1;
 pub const CROWN_OUTER_RADIUS: f32 = 5.6;
 pub const CROWN_CONTACT: f32 = 0.55;
 pub const CRESCENT_CONTACT: f32 = 0.62;
+/// Radial blade-and-magic reprisal, shared by combat and its red ground tell.
+pub const SPIN_RADIUS: f32 = 3.15;
+pub const SPIN_CONTACT: f32 = 0.50;
 
 pub fn solid(cell: usize) -> bool {
     let (x, y) = (cell % WIDTH, cell / WIDTH);

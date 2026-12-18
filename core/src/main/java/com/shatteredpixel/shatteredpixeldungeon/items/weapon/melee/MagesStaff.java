@@ -33,6 +33,8 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Talent;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.effects.particles.ElmoParticle;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.RedMoonInventory;
+import com.shatteredpixel.shatteredpixeldungeon.levels.RedMoonLevel;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.MagicalHolster;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfRecharging;
@@ -133,6 +135,7 @@ public class MagesStaff extends MeleeWeapon {
 
 	@Override
 	public void execute(Hero hero, String action) {
+        if (hero == Dungeon.hero && RedMoonLevel.ritualActive() && (AC_IMBUE.equals(action) || AC_ZAP.equals(action))) return;
 
 		super.execute(hero, action);
 
@@ -219,7 +222,16 @@ public class MagesStaff extends MeleeWeapon {
 		if (wand != null) wand.stopCharging();
 	}
 
-	public Item imbueWand(Wand wand, Char owner){
+	/** The Red Moon ritual burns the embedded wand, preserving the melee staff. */
+    public void dissolveWandForRedMoon() {
+        if (wand != null) {
+            wand.stopCharging();
+            wand = null;
+        }
+    }
+
+    public Item imbueWand(Wand wand, Char owner){
+        if (RedMoonInventory.blocked(wand) && (owner == Dungeon.hero || (owner == null && Dungeon.hero.belongings.contains(this)))) return this;
 
 		int oldStaffcharges = this.wand != null ? this.wand.curCharges : 0;
 
@@ -470,6 +482,7 @@ public class MagesStaff extends MeleeWeapon {
 		}
 
 		private void applyWand(Wand wand){
+            if (curUser == Dungeon.hero && RedMoonInventory.blocked(wand)) return;
 			Sample.INSTANCE.play(Assets.Sounds.BURNING);
 			curUser.sprite.emitter().burst( ElmoParticle.FACTORY, 12 );
 			evoke(curUser);
