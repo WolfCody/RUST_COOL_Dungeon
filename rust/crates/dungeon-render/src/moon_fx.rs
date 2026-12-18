@@ -251,7 +251,7 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
     if frame.len() < 174
         || frame[165] != 0.
         || out.len() < MAX_FLOATS
-        || !matches!(frame[163] as i32, 18..=39 | 41..=51)
+        || !matches!(frame[163] as i32, 18..=39 | 41..=52)
         || !frame[..174]
             .iter()
             .chain(&camera)
@@ -670,6 +670,25 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
             }
             fx.orb(hand, time, fadeout);
         }
+        52 => {
+            let clash = mix(tip, anchor(frame, 9, [0., 0., 0.]), 0.64);
+            let power = smooth(progress * 8.) * (1. - smooth((progress - 0.80) * 5.));
+            fx.spark(clash, 0.10, fade(HOT, power));
+            for i in 0..28 {
+                let t = (time * 3. + hash(i)).fract();
+                let p = offset(
+                    offset(clash, side, (hash(i + 40) - 0.5) * t * 1.35),
+                    UP,
+                    t * (0.72 * hash(i + 80) - t),
+                );
+                fx.strip(
+                    p,
+                    offset(p, UP, 0.07),
+                    mul(right, 0.009),
+                    fade(HOT, power * (1. - t)),
+                );
+            }
+        }
         50 | 51 => {
             use dungeon_core::red_moon_floor::{fang_half_width, FANG_CONTACT, FANG_REACH};
             let origin = floor.center;
@@ -804,6 +823,51 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
     }
     fx.used
 }
+pub const GATE_FLOATS: usize = 1024 * 7;
+/// A horizontal floor seal, two upright hoops and rising motes. Readable from
+/// either stair direction, including the wide landing of the dwarf citadel.
+pub fn gate(base: V, t: f32, out: &mut [f32]) -> usize {
+    if !t.is_finite() || !base.iter().all(|c| c.is_finite()) || out.len() < GATE_FLOATS {
+        return 0;
+    }
+    let mut b = Batch {
+        out,
+        used: 0,
+        right: X,
+    };
+    let cyan = [0.22, 1., 0.88, 0.86];
+    let gold = [1., 0.70, 0.3, 0.95];
+    let floor = Plane {
+        center: offset(base, UP, 0.055),
+        x: X,
+        y: Y,
+    };
+    b.ring(floor, 0.55, 0.028, 28, cyan);
+    let (s, c) = (t * 0.7).sin_cos();
+    let center = offset(base, UP, 0.7 + 0.026 * (t * 2.).sin());
+    for right in [[s, c, 0.], [c, -s, 0.]] {
+        b.right = right;
+        let hoop = Plane {
+            center,
+            x: right,
+            y: UP,
+        };
+        b.ring(hoop, 0.43, 0.016, 30, cyan);
+        b.ring(hoop, 0.375, 0.045, 24, fade(cyan, 0.20));
+        for i in 0..6 {
+            let angle = i as f32 * TAU / 6. + t;
+            b.spark(hoop.radial(angle, 0.43), 0.032, gold);
+            let lift = (hash(i) + 0.42 * t).fract();
+            b.spark(
+                offset(offset(base, right, hash(i + 14) - 0.5), UP, 1.45 * lift),
+                0.023,
+                fade(cyan, (PI * lift).sin()),
+            );
+        }
+    }
+    b.used
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -820,7 +884,7 @@ mod tests {
     fn packet_is_bounded_and_reproducible_across_restore() {
         let mut a = vec![-9.; MAX_FLOATS + 1];
         let mut b = vec![0.; MAX_FLOATS];
-        for action in (18..=39).chain(41..=51) {
+        for action in (18..=39).chain(41..=52) {
             for i in 0..=20 {
                 let f = frame(action, i as f32 / 20.);
                 let n = write(&f, [16., 12., 1.5], [16., 10., 0.], &mut a);

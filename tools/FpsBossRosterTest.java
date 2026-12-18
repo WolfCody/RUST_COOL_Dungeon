@@ -132,6 +132,7 @@ public final class FpsBossRosterTest {
         Level level = Dungeon.level;
         try (Fixture f = new Fixture()) {
             check(mob(DwarfKing.class) == null, "premature King spawn");
+            check(f.bridge.waygate() == -1, "gate before fight");
             int bottom = field(CityBossLevel.class,"bottomDoor").getInt(null);
             f.enter(bottom - level.width());
             DwarfKing king = mob(DwarfKing.class);
@@ -171,6 +172,7 @@ public final class FpsBossRosterTest {
             }
             check(!king.isAlive() && !level.locked && level.map[bottom] == Terrain.DOOR,
                     "final phase failed to reopen arena");
+            check(f.bridge.waygate() == 0,"King gate");
             boolean crown = false;
             for (com.shatteredpixel.shatteredpixeldungeon.items.Heap heap : level.heaps.valueList()) {
                 for (com.shatteredpixel.shatteredpixeldungeon.items.Item item : heap.items) {
@@ -245,6 +247,10 @@ public final class FpsBossRosterTest {
             check(level.locked && BossHealthBar.isBleeding(), "Goo didn't seal or enrage");
             f.nativeHp(goo, 0);
             check(!level.locked && level.map[level.entrance()] == Terrain.ENTRANCE, "Goo left arena sealed");
+            check(f.bridge.waygate() == 0, "Goo gate");
+            com.shatteredpixel.shatteredpixeldungeon.Statistics.amuletObtained = true;
+            check(f.bridge.waygate() == -1,"Amulet seals gate");
+            com.shatteredpixel.shatteredpixeldungeon.Statistics.amuletObtained = false;
             boolean key = false;
             for (com.shatteredpixel.shatteredpixeldungeon.items.Heap heap : level.heaps.valueList()) {
                 for (com.shatteredpixel.shatteredpixeldungeon.items.Item item : heap.items) {
@@ -253,6 +259,22 @@ public final class FpsBossRosterTest {
             }
             check(key, "Goo didn't drop its original key");
             System.out.println("PASS native Goo enrage, death and key");
+        }
+        Dungeon.hero.fpsReturnGate = 5;
+        Dungeon.hero.fpsTraining = 5;
+        com.watabou.utils.Bundle save = new com.watabou.utils.Bundle();
+        Dungeon.hero.storeInBundle(save);
+        Hero restored = new Hero();
+        restored.restoreFromBundle(save);
+        check(restored.fpsReturnGate == 5 && restored.fpsTraining == 5, "lost training or return gate");
+        Dungeon.depth = 0;
+        Dungeon.level = Dungeon.newLevel();
+        Dungeon.hero.pos = Dungeon.level.exit();
+        Actor.init();
+        try (Fixture f = new Fixture()) {
+            check(f.bridge.waygate() == 5, "missing city link");
+            check(RustFpsBridge.nativeGateFx(12.5f, 17.5f, 0, 3, new float[1024*7]) > 0, "gate mesh");
+            System.out.println("PASS city gate, seal and hero save");
         }
     }
 
@@ -272,6 +294,7 @@ public final class FpsBossRosterTest {
             check(level.state() == PrisonBossLevel.State.FIGHT_ARENA, "Tengu did not return for phase two");
             f.nativeHp(tengu, 0);
             check(level.state() == PrisonBossLevel.State.WON && !level.locked, "Tengu did not open exit");
+            check(f.bridge.waygate() == 0, "Tengu gate");
             System.out.println("PASS native Tengu both phases and exit");
         }
     }
@@ -299,6 +322,7 @@ public final class FpsBossRosterTest {
             }
             f.nativeHp(boss, 0);
             check(!level.locked && !level.mobs.contains(boss), "DM-300 victory didn't open exit");
+            check(f.bridge.waygate() == 0,"DM gate");
             System.out.println("PASS native DM-300 both pylons and exit");
         }
     }

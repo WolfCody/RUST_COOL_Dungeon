@@ -1214,6 +1214,14 @@ public class Badges {
 		}
 	}
 	
+    /** Campaign-local progress only. Account-wide unlocks must not open a new run. */
+    public static int fpsBossFlags() {
+        return (local.contains(Badge.BOSS_SLAIN_1) ? 1 : 0)
+                | (local.contains(Badge.BOSS_SLAIN_2) ? 2 : 0)
+                | (local.contains(Badge.BOSS_SLAIN_3) ? 4 : 0)
+                | (local.contains(Badge.BOSS_SLAIN_4) ? 8 : 0);
+    }
+
 	public static boolean isUnlocked( Badge badge ) {
 		return global.contains( badge );
 	}

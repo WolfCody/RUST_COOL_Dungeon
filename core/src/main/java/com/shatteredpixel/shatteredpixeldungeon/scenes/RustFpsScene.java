@@ -1075,6 +1075,7 @@ public final class RustFpsScene extends PixelScene {
             if (!resumedAlchemy && loadoutOwner != null) {
                 bridge.bindOperator(loadoutOwner.heroClass.operatorId, loadoutOwner.fpsCampaignLoadout());
             }
+            bridge.fieldTree(loadoutOwner, -1);
         }
         if (live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor() && Dungeon.hero != null) {
             Hero owner = Dungeon.hero;
@@ -1270,6 +1271,18 @@ public final class RustFpsScene extends PixelScene {
      */
     private int quickSlotAt(int screenX, int screenY, float width, float height) {
         return redMoon ? -1 : FpsHudLayout.quickSlotAt(screenX, screenY, width, height, QuickSlot.SIZE, controls().quickStrip);
+    }
+
+    private void openTraining() {
+        if (campaignDialogue || Game.switchingScene() || loadoutOwner != Dungeon.hero) return;
+        int[] data = bridge.fieldTree(loadoutOwner, -1);
+        if (data == null) return;
+        setInventoryOpen(false);
+        clearInputState();
+        positionInteractionLabel(null);
+        campaignDialogue = campaignDialogueReady = true;
+        campaignDialogueQuietFrame = false;
+        showCampaignWindow(new OperatorTreeWindow(bridge, loadoutOwner, data));
     }
 
     private void setInventoryOpen(boolean open) {
@@ -5407,6 +5420,8 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private String transitionActionLabel(LevelTransition transition) {
+        if (transition != null && transition.type == LevelTransition.Type.REGULAR_EXIT
+                && bridge != null && bridge.waygate() >= 0) return Messages.get(RustFpsScene.class, "gate");
         if (isCampaignLift(transition)) return transition.destDepth == 2 ? "LIFT 2" : "LIFT 1";
         if (transition == null) return "USE";
         switch (transition.type) {
@@ -5441,6 +5456,10 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private boolean activateCampaignTransition(int cell, LevelTransition confirmedAscension, boolean fromLift, boolean fromEye) {
+        return activateCampaignTransition(cell, confirmedAscension, fromLift, fromEye, -1);
+    }
+
+    private boolean activateCampaignTransition(int cell, LevelTransition confirmedAscension, boolean fromLift, boolean fromEye, int gateChoice) {
         Level level = Dungeon.level;
         Hero hero = Dungeon.hero;
         int width = level == null ? 0 : level.width();
@@ -5484,6 +5503,37 @@ public final class RustFpsScene extends PixelScene {
                     || transition.destDepth != Dungeon.RED_MOON_DEPTH || level.map[cell] != Terrain.EXIT) return false;
         } else if ((cell != facingCell && cell != currentCell) || bridge.throwVisible()) {
             return false;
+        }
+        int destination = transition.type == LevelTransition.Type.REGULAR_EXIT && !innStair
+                ? bridge.waygate() : -1;
+        if (gateChoice >= 0) {
+            if (destination != gateChoice || Game.switchingScene()
+                    || (destination > 0 && !Dungeon.levelHasBeenGenerated(destination, 0))) return false;
+            syncCampaignStateBack();
+            if (!hero.isAlive() || destination != bridge.waygate()) return false;
+            if (destination == 0) hero.fpsReturnGate = Dungeon.depth;
+            launchFpsAfterGeneratedFloor = true;
+            ScrollOfPassage.openCampaignReturn(destination, -2);
+            handoffToGeneratedCampaignFloor();
+            return true;
+        }
+        if (destination >= 0 && gateChoice != -2) {
+            if (campaignDialogue || Game.switchingScene() || activeCampaignScene != this) return false;
+            clearInputState();
+            positionInteractionLabel(null);
+            campaignDialogue = campaignDialogueReady = true;
+            campaignDialogueQuietFrame = false;
+            String route = destination == 0 ? Messages.get(RustFpsScene.class, "gate_town")
+                    : Messages.get(RustFpsScene.class, "gate_floor", destination);
+            return showCampaignWindow(new WndOptions(Messages.get(RustFpsScene.class,"gate_title"),
+                    Messages.get(RustFpsScene.class,"gate_hint"), route,
+                    Messages.get(RustFpsScene.class,"gate_stairs"), Messages.get(RustFpsScene.class,"gate_back")) {
+                @Override protected void onSelect(int index) {
+                    if (index < 0 || index > 1 || level != Dungeon.level || hero != Dungeon.hero
+                            || Game.scene() != RustFpsScene.this || Game.switchingScene()) return;
+                    activateCampaignTransition(cell, null, false, false, index == 0 ? destination : -2);
+                }
+            });
         }
         if (!fromLift && isCampaignLift(transition)
                 && bridge.campaignLift(transition.destDepth, cell, 0f) == 1) {
@@ -5899,7 +5949,8 @@ public final class RustFpsScene extends PixelScene {
             }
             if (claw ? route == 2 : pads.exit.contains(screenX, screenY, width, height)) {
                 consumePointer(pointer);
-                leaveMode();
+                if (inventoryOpen && loadoutOwner != null) openTraining();
+                else leaveMode();
                 return true;
             }
             if (!redMoon && (claw ? route == 1 : pads.pack.contains(screenX, screenY, width, height))) {
@@ -6711,7 +6762,7 @@ public final class RustFpsScene extends PixelScene {
             if (pads.blade) font.getData().setScale(Math.min(scale * .8f, width / 855f));
             if (pads.readouts != null) font.getData().setScale(Math.min(scale * .80f, pads.pack.w(width) / 54f));
             if (!redMoon) drawLabel(batch, font, inventoryOpen ? "CLOSE" : "PACK", pads.pack, width, height);
-            drawLabel(batch, font, "MENU", pads.exit, width, height);
+            drawLabel(batch, font, inventoryOpen && loadoutOwner != null ? Messages.get(OperatorTreeWindow.class, "open") : "MENU", pads.exit, width, height);
             font.getData().setScale(scale);
             batch.end();
         }

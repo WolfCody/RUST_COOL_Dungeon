@@ -343,10 +343,10 @@ pub(super) fn replace_skinned_arms(
                     // The model's local x axis identifies the forearm in
                     // both guard and cuts; the fitted position no longer
                     // has a linear wrist-to-shoulder axis.
-                    super::berserk::bind_katana_grip(vertex, (-point[0] - 0.10) / 0.58);
+                    super::berserk::bind_katana_grip(vertex, (-raw.points[i][0] - 0.10) / 0.58);
                 } else {
                     vertex[4] = 9.0;
-                    let arm = ((0.34 + position[2]) / 0.34).clamp(0.0, 1.0);
+                    let arm = ((-raw.points[i][0] * 0.39) / 0.34).clamp(0.0, 1.0);
                     vertex[5] = arm * arm * (3.0 - 2.0 * arm);
                 }
             }
@@ -505,6 +505,67 @@ mod tests {
             }
         }
         assert!(rigid > 100 && sleeve > 10);
+    }
+
+    #[test]
+    fn field_contacts_follow_both_hands_during_reload_and_parry() {
+        use crate::viewmodel::{update_berserk_palette, update_katana_palette};
+        let size = fps_viewmodel_triangle_count().unwrap() * 36 + GPU_VIEWMODEL_METADATA_FLOATS;
+        let mut reference = vec![0.; size];
+        let mut out = vec![0.; size];
+        for kind in ViewmodelKind::ALL {
+            for t in [0., 0.23, 0.5, 0.78, 1.] {
+                let pose = ViewmodelPose {
+                    avatar: ViewmodelAvatar::BlackWolfDzek,
+                    reload_progress: if kind.blade() { 0. } else { t },
+                    bolt_cycle: t,
+                    ..Default::default()
+                };
+                let n = render_selected_viewmodel_gpu(kind, pose, &mut reference).unwrap();
+                for id in 1..=7 {
+                    let avatar =
+                        ViewmodelAvatar::Field(crate::operator::Species::from_id(id).unwrap());
+                    assert_eq!(
+                        render_selected_viewmodel_gpu(
+                            kind,
+                            ViewmodelPose { avatar, ..pose },
+                            &mut out
+                        )
+                        .unwrap(),
+                        n
+                    );
+                    if kind == ViewmodelKind::Katana {
+                        update_katana_palette(116. + t * 136., t < 0.5, &mut out).unwrap();
+                    } else if kind == ViewmodelKind::Berserk {
+                        update_berserk_palette(116. + t * 136., &mut out).unwrap();
+                    }
+                    assert!(out.iter().all(|x| x.is_finite()));
+                    let mut matched = [0; 2];
+                    let mut arm = 0;
+                    for (a, b) in reference[..n * 36]
+                        .chunks_exact(12)
+                        .zip(out.chunks_exact(12))
+                    {
+                        if a[6] > -1. {
+                            continue;
+                        }
+                        let hand = arm / (3 * ARM_TRIANGLES);
+                        if kind.skinned() {
+                            assert_eq!(a[3..6], b[3..6], "{id} {kind:?} joint");
+                        }
+                        if a[..3] == b[..3] {
+                            matched[hand] += 1;
+                        }
+                        arm += 1;
+                    }
+                    assert_eq!(arm, TRIANGLES * 3);
+                    assert!(
+                        matched.iter().all(|&v| v >= 100),
+                        "{id} {kind:?} {matched:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

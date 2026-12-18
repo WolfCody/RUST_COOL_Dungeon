@@ -5,7 +5,7 @@ use dungeon_render::{moon_avatar, world_mesh::red_moon as court};
 
 const SAVE: usize = 32;
 const HUD: usize = moon_avatar::PALETTE_FLOATS;
-const FRAME: usize = HUD + 18;
+const FRAME: usize = HUD + 19;
 
 // Cinematic presentation follows only the saved boss clock, not wall time.
 // Ease in/out on the first/last beats of the ritual so resuming a save
@@ -42,7 +42,7 @@ pub(super) fn blade_cue(action: i32) -> u32 {
         17 | 26 | 33 | 46 => BladeSound::Slam,
         20 | 23 | 32 | 43 => BladeSound::Raise,
         21 | 24 => BladeSound::Draw,
-        22 | 28 => BladeSound::Clang,
+        22 | 28 | 52 => BladeSound::Clang,
         30 | 35 | 44 => BladeSound::Fast,
         34 | 45 | 48 | 50 => BladeSound::Draw,
         _ => return 0,
@@ -211,6 +211,7 @@ impl AndroidFpsSession {
             cinematic_weight(boss.action, boss.progress()),
             boss.gold_reward() as f32,
             self.runtime.player_controller().lab_step_readiness(),
+            boss.screen_cut(),
         ]);
         Some(boss.save())
     }
@@ -249,8 +250,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     output: JFloatArray<'_>,
     saved: JIntArray<'_>,
 ) -> jboolean {
-    if output.is_null()
-        || env.get_array_length(&output).ok() != Some(FRAME as i32)
+    if output.is_null() {
+        return 0;
+    }
+    let size = env.get_array_length(&output).unwrap_or(0) as usize;
+    if !(FRAME - 1..=FRAME).contains(&size)
         || (!saved.is_null() && env.get_array_length(&saved).ok() != Some(SAVE as i32))
     {
         return 0;
@@ -272,7 +276,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if !saved.is_null() && env.set_int_array_region(&saved, 0, &words).is_err() {
         return 0;
     }
-    env.set_float_array_region(&output, 0, &frame).is_ok() as jboolean
+    env.set_float_array_region(&output, 0, &frame[..size])
+        .is_ok() as jboolean
 }
 
 #[allow(unsafe_code)]

@@ -34,6 +34,7 @@ use dungeon_render::camera::{CameraEffects, CameraPose, Vec3 as CameraVec3};
 use dungeon_render::door_fracture_world::{frame_distance, FracturedPanel, PanelPose};
 mod field_unit;
 mod moon;
+mod waygate;
 mod yog_gate;
 use dungeon_render::dzek_inspector::{self, DzekInspector};
 use dungeon_render::fracture_debris::FractureDebris;
@@ -1543,7 +1544,7 @@ impl AndroidFpsSession {
         let skinned = self.active_weapon.skinned();
         let key = (
             self.active_weapon,
-            self.avatar,
+            pose.avatar,
             if skinned {
                 [0; 2]
             } else {
@@ -3394,12 +3395,13 @@ impl AndroidFpsSession {
                 if self.avatar == ViewmodelAvatar::BlackWolfDzek {
                     self.dzek_motion.shot(self.active_weapon);
                 }
-                let handling = self.operator.map_or(1., |op| {
-                    op.kick(
-                        self.active_weapon,
-                        self.runtime.player_controller().velocity().length(),
-                    )
-                });
+                let handling = self.runtime.field_tree.recoil()
+                    * self.operator.map_or(1., |op| {
+                        op.kick(
+                            self.active_weapon,
+                            self.runtime.player_controller().velocity().length(),
+                        )
+                    });
                 self.camera_yaw_sway = (self.camera_yaw_sway
                     + shot.camera_yaw_kick * 1.8 * handling)
                     .clamp(-0.085, 0.085);
@@ -3567,7 +3569,19 @@ impl AndroidFpsSession {
                 self.footstep_remaining -= fixed_delta;
                 if self.footstep_remaining <= 0.0 {
                     self.frame_event_flags |= EVENT_FOOTSTEP;
-                    self.footstep_remaining = if controls.sprint { 0.34 } else { 0.49 };
+                    let stride = self.operator.map_or(1., |op| {
+                        use dungeon_render::operator::Species::*;
+                        match op.species {
+                            Bear => 1.12,
+                            Fox => 0.91,
+                            Lynx => 0.96,
+                            Owl => 1.05,
+                            Panther => 0.94,
+                            Arctic => 1.03,
+                            Wolf => 1.,
+                        }
+                    });
+                    self.footstep_remaining = stride * if controls.sprint { 0.34 } else { 0.49 };
                 }
             } else {
                 self.footstep_remaining = self.footstep_remaining.clamp(0.08, 0.14);
@@ -8056,7 +8070,13 @@ fn write_dzek_inspection(
     ) {
         return 0;
     }
-    let frame = inspector.frame(origin, yaw, &session.height_field, &session.solid);
+    let mut frame = inspector.frame(origin, yaw, &session.height_field, &session.solid);
+    if session.operator.is_some() {
+        let Ok(ray) = session.runtime.player_controller().aim_ray() else {
+            return 0;
+        };
+        dzek_inspector::fit_field_body(&mut frame, ray.origin.z - origin[2]);
+    }
     if env
         .set_float_array_region(output, 0, &frame[..length])
         .is_err()

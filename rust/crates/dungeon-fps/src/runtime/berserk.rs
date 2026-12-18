@@ -63,7 +63,7 @@ impl Berserk {
         self.swept_moon = false;
     }
 
-    pub(super) fn deflect_moon(&mut self, player: Vec2, yaw: f32, pos: Vec2) -> bool {
+    pub(super) fn deflect_moon(&mut self, player: Vec2, yaw: f32, pos: Vec2, magic: bool) -> bool {
         if self.status() != 2 {
             return false;
         }
@@ -71,6 +71,12 @@ impl Berserk {
         let (dx, dy) = (pos.x - player.x, pos.y - player.y);
         if (dx * cos - dy * sin).atan2(dx * sin + dy * cos).abs() > 1.18 {
             return false;
+        }
+        if magic {
+            self.counter = None;
+            self.frame = PARRY_WINDOW_END + 0.01;
+            self.event = Some(BladeEvent::Clang);
+            return true;
         }
         self.counter = Some((red_moon::ID, self.frame <= PARRY_WINDOW_START + 3.));
         self.start(Action::Deflect);
@@ -230,6 +236,15 @@ impl FpsRuntime {
             self.berserk = Some(Berserk::default());
             return Ok(());
         }
+        if let Some(boss) = self.red_moon.as_ref().filter(|boss| boss.locked()) {
+            // Reconstruct the held pose even after a checkpoint restore.
+            let t = f64::from(boss.progress());
+            blade.action = Deflect;
+            blade.counter = Some((red_moon::ID, false));
+            blade.frame = 3. + 6. * t + 0.85 * (t * 38.).sin();
+            self.berserk = Some(blade);
+            return Ok(());
+        }
         if blade.action == Idle {
             if pressed {
                 blade.start(Guard);
@@ -256,7 +271,11 @@ impl FpsRuntime {
             _ => 1.,
         };
         let sweep_damage = if self.katana { 19 } else { 26 };
+        let sweep_damage = self
+            .field_tree
+            .slash(sweep_damage, self.training, true, false);
         let sweep_reach = if self.katana { 2.0 } else { 2.15 };
+        let sweep_reach = sweep_reach + self.field_tree.reach();
         blade.frame += f64::from(dt) * FPS * rate;
         let now = blade.frame;
         let crossed = |key: f64| old < key && now >= key;
@@ -393,6 +412,9 @@ impl FpsRuntime {
                         (false, Some(false)) => 48,
                         (false, None) => 55,
                     };
+                    let strength =
+                        self.field_tree
+                            .slash(strength, self.training, false, counter.is_some());
                     if self
                         .moon_hitbox()
                         .and_then(|body| hitbox_contact(body, aim, collision, BERSERK_HEAVY_REACH))

@@ -381,7 +381,7 @@ public final class RustFpsBridge implements AutoCloseable {
             if (!moonLevel.defeated()) moonSave = new int[32];
         }
         if (moonLevel != null || (level == null && redMoon)) {
-            moonFrame = new float[MOON_STEP + 1];
+            moonFrame = new float[MOON_CUT + 1];
             try {
                 readMoon(0);
             } catch (RuntimeException error) {
@@ -421,7 +421,7 @@ public final class RustFpsBridge implements AutoCloseable {
             MOON_ACTION = 163, MOON_PROGRESS = 164, MOON_DEFEATED = 165, MOON_GLOW = 166,
             MOON_CINEMATIC = 167, MOON_DUST = 168, MOON_X = 169,
             MOON_Y = 170, MOON_Z = 171, MOON_YAW = 172, MOON_TIME = 173,
-            MOON_SEALED = 174, MOON_LETTERBOX = 175, MOON_GOLD = 176, MOON_STEP = 177;
+            MOON_SEALED = 174, MOON_LETTERBOX = 175, MOON_GOLD = 176, MOON_STEP = 177, MOON_CUT = 178;
     public static final int MOON_FX_FLOATS = 3072 * 7;
     private RedMoonLevel moonLevel;
     private int[] moonSave;
@@ -448,6 +448,25 @@ public final class RustFpsBridge implements AutoCloseable {
     public static native boolean nativeFreeDzekPose(float x, float y, float z, float time, float[] out);
     public static float[] freeDzekVertices() { return nativeMoonVertices(); }
     private static native int nativeMoonFx(long handle, float x, float y, float z, float[] output);
+
+    private static native int nativeWaygate(int depth, int branch, int flags, int anchor, boolean sealed);
+    public static native int nativeGateFx(float x, float y, float z, float time, float[] output);
+    private int gateFlags = -1, gateAnchor = -1, gateDestination = -1;
+    private boolean gateSealed;
+
+    public int waygate() {
+        if (handle == 0 || level == null || !level.isCurrentFloor() || Dungeon.hero == null) return -1;
+        int flags = com.shatteredpixel.shatteredpixeldungeon.Badges.fpsBossFlags();
+        int anchor = Dungeon.hero.fpsReturnGate;
+        boolean sealed = Dungeon.level.locked || com.shatteredpixel.shatteredpixeldungeon.Statistics.amuletObtained;
+        if (flags != gateFlags || anchor != gateAnchor || sealed != gateSealed) {
+            gateFlags = flags;
+            gateAnchor = anchor;
+            gateSealed = sealed;
+            gateDestination = nativeWaygate(level.depth, level.branch, flags, anchor, sealed);
+        }
+        return gateDestination;
+    }
 
     public boolean moonCinematic() {
         return moonFrame != null && moonFrame[MOON_CINEMATIC] > 0f;
@@ -582,6 +601,16 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public int[] campaignLoadout() {
         return handle != 0L ? nativeCampaignLoadout(handle) : null;
+    }
+
+    private static native int[] nativeFieldTree(long handle, int level, int saved, int buy);
+
+    public int[] fieldTree(com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero owner, int buy) {
+        if (owner == null || handle == 0 || fieldOperator != owner.heroClass.operatorId) return null;
+        int[] result = nativeFieldTree(handle, owner.lvl, owner.fpsTraining, buy);
+        if (result == null || result.length != 107) return null;
+        owner.fpsTraining = result[0];
+        return result;
     }
 
     private static native boolean nativeOperator(long handle, int operatorId, boolean fresh);
@@ -1556,10 +1585,12 @@ public final class RustFpsBridge implements AutoCloseable {
             // The reserved JNI argument slots keep the ABI stable; casing audio
             // is disabled and the Rust mixer never reads these arrays.
             byte[] mutedCasing = new byte[0];
-            return nativeInitializeAudio(androidContext, shotOne, shotTwo, shotThree, shotFour,
+            boolean ok = nativeInitializeAudio(androidContext, shotOne, shotTwo, shotThree, shotFour,
                     saigaShot, mutedCasing, mutedCasing, mutedCasing, mutedCasing,
                     mutedCasing, mutedCasing, footstepOne, footstepTwo, footstepThree, footstepFour,
                     footstepFive, footstepSix, reload, mechanicalClick);
+            if (ok && hasFieldOperator()) nativeFitBoots(fieldOperator);
+            return ok;
         } catch (LinkageError error) {
             nativeAudioAvailable = false;
             if (Gdx.app != null) {
@@ -1568,6 +1599,8 @@ public final class RustFpsBridge implements AutoCloseable {
             return false;
         }
     }
+
+    private static native void nativeFitBoots(int id);
 
     /** Optional bundled CC0 cues; failure leaves the original mixer active. */
     public boolean installNativeCc0WeaponAudio(byte[] report, byte[] alternate, byte[] switchCue, byte[] mechanical) {

@@ -115,19 +115,32 @@ impl FpsRuntime {
         if let Some(body) = target {
             boss.react_aim(aim, body);
         }
-        let amount = boss.tick(dt, player);
+        let mut amount = boss.tick(dt, player);
         if amount == 0 {
             return;
         }
         // A feint, dodge or missed rush must never grant a free riposte.
+        let mut warded = false;
         if let Some(blade) = &mut self.berserk {
-            if blade.deflect_moon(player, self.player.yaw_radians(), boss.pos) {
-                boss.parried();
+            if blade.deflect_moon(
+                player,
+                self.player.yaw_radians(),
+                boss.pos,
+                boss.magic_contact(),
+            ) {
                 self.parry.event = Some(ParryEvent::Guard);
-                return;
+                if !boss.magic_contact() {
+                    boss.cross_blades();
+                    return;
+                }
+                warded = true;
+                amount = boss.ward(amount);
+                if amount == 0 {
+                    return;
+                }
             }
         }
-        // A parried spell never queues a second hit or a debuff. Use the same
+        // A ward absorbs the debuff even if the wave deals chip damage. Use the same
         // resistance, armor, cleansing and campaign slots as ordinary casters.
         let (style, status_effect) = if boss.magic_contact() {
             let effect = match boss.action {
@@ -139,7 +152,7 @@ impl FpsRuntime {
             // physical Cripple. Preserve the existing physical status rules.
             (
                 EnemyAttackStyle::MagicBolt,
-                (self.anti_magic_remaining <= 0.).then_some(effect),
+                (!warded && self.anti_magic_remaining <= 0.).then_some(effect),
             )
         } else {
             (EnemyAttackStyle::Melee, None)
@@ -416,7 +429,53 @@ mod tests {
     }
 
     #[test]
-    fn timed_guards_can_win_the_complete_duel_and_unlock_firearms() {
+    fn blocking_spells_never_grants_riposte_or_stun() {
+        let map = [false; 32 * 30];
+        let grid = GridCollision::new(32, 30, &map).unwrap();
+        for (action, duration) in [(26, 0.52_f32), (33, 0.58), (24, 0.4), (44, 0.6)] {
+            let mut game = duel(14.5);
+            let mut save = game.red_moon_boss().unwrap().save();
+            save[1] = 50000;
+            save[5] = action;
+            save[6] = 0;
+            save[7] = duration.to_bits() as i32;
+            save[9] = 15.5_f32.to_bits() as i32;
+            save[10] = 14.5_f32.to_bits() as i32;
+            save[13] = 2;
+            save[14] = 0;
+            assert!(game.restore_red_moon(&save));
+            let mut open = game.clone();
+            let mut result = [0; 2];
+            game.press_parry();
+            for (i, g) in [&mut game, &mut open].into_iter().enumerate() {
+                for _ in 0..46 {
+                    let frame = g.step(input(false), grid).unwrap();
+                    for d in frame.damage {
+                        result[i] += i32::from(d.event.damage);
+                    }
+                }
+            }
+            assert!(result[1] > 0);
+            assert_eq!(
+                result[0],
+                if matches!(action, 26 | 33) {
+                    (result[1] + 1) / 2
+                } else {
+                    0
+                },
+                "action {action}"
+            );
+            let boss = game.red_moon_boss().unwrap();
+            assert!(!matches!(boss.action, 15 | 52));
+            if matches!(action, 24 | 44) {
+                assert_eq!(boss.action, 29);
+            }
+            assert_ne!(game.parry_status(), 3);
+        }
+    }
+
+    #[test]
+    fn timed_guards_and_leaving_waves_can_win_the_complete_duel_and_unlock_firearms() {
         for katana in [false, true] {
             win_duel(katana);
         }
@@ -442,13 +501,17 @@ mod tests {
             let pos = game.player.position();
             let delta = Vec2::new(boss.pos.x - pos.x, boss.pos.y - pos.y);
             let yaw = delta.x.atan2(delta.y) - game.player.yaw_radians();
-            let parry = boss.attack_lead().is_some_and(|s| s < 0.235);
+            let wave = matches!(boss.action, 25 | 26);
+            let parry = !wave && boss.attack_lead().is_some_and(|s| s < 0.235);
             game.player.apply_recoil(0., yaw).unwrap();
             if parry && game.parry_status() == 0 {
                 game.press_parry();
             }
             let mut step = input(false);
-            if delta.length() > 1.6 {
+            if wave {
+                step.controls.move_forward = -1.;
+                step.controls.sprint = true;
+            } else if delta.length() > 1.6 {
                 step.controls.move_forward = 1.;
             }
             let frame = game.step(step, collision).unwrap();

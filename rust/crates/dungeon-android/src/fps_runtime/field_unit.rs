@@ -88,6 +88,38 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         as jboolean
 }
 
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeFieldTree(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    level: jint,
+    saved: jint,
+    buy: jint,
+) -> jintArray {
+    let mut bank = sessions();
+    let Ok(session) = get_session_mut(&mut bank, handle) else {
+        return std::ptr::null_mut();
+    };
+    let Some(op) = session.operator else {
+        return std::ptr::null_mut();
+    };
+    let Some(tree) = dungeon_fps::field_tree::FieldTree::load(op.species as i32, level, saved, buy)
+    else {
+        return std::ptr::null_mut();
+    };
+    let panel = tree.panel();
+    let Ok(out) = env.new_int_array(panel.len() as jint) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_int_array_region(&out, 0, &panel).is_err() {
+        return std::ptr::null_mut();
+    }
+    session.runtime.field_tree = tree;
+    out.into_raw()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

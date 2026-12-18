@@ -103,6 +103,15 @@ public final class FpsMenuSettingsTest {
             check(portrait.frame().right <= 1 && portrait.frame().bottom <= 1, "portrait outside atlas");
             try (RustFpsBridge bridge = new RustFpsBridge(FpsLevelSnapshot.captureCurrentFloor())) {
                 bridge.bindOperator(role.operatorId, null);
+                var owner = com.shatteredpixel.shatteredpixeldungeon.Dungeon.hero;
+                owner.lvl=1;
+                check(bridge.fieldTree(owner,3)[0]==0,"locked node");
+                check(bridge.fieldTree(owner,0)[0]==1,"first point");
+                check(bridge.fieldTree(owner,0)[1]==0 && owner.fpsTraining==1,"budget");
+                owner.lvl=2;
+                var panel=bridge.fieldTree(owner,1);
+                check(panel[0]==5,"branch");
+                new OperatorTreeWindow(bridge,owner,panel).destroy();
                 int[] saved = bridge.campaignLoadout();
                 check(saved[1] == weapons[role.ordinal()], "wrong weapon for " + role);
                 saved[1] = 6;

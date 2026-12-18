@@ -246,6 +246,22 @@ impl DzekInspector {
     }
 }
 
+/// The older Dzek mesh has a different origin and scale. For field
+/// operators align the chest lens with the controller's neutral aim origin.
+/// Scale about the soles, leaving the floor height and game camera untouched.
+pub fn fit_field_body(frame: &mut [f32; FRAME_FLOATS], eye_height: f32) {
+    use crate::operator::{LENS_FRONT, LENS_HEIGHT};
+    if !eye_height.is_finite() || eye_height <= 0. {
+        return;
+    }
+    let scale = eye_height / (LENS_HEIGHT * BODY_SCALE);
+    for v in &mut frame[5..17] {
+        *v *= scale;
+    }
+    frame[17] += frame[9] * LENS_FRONT;
+    frame[18] += frame[10] * LENS_FRONT;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -266,6 +282,23 @@ mod tests {
         assert!(vertices.clone().any(|v| v[2] > 1.8));
         assert!(vertices.clone().any(|v| v[2] < 0.02));
         assert!(vertices.clone().any(|v| v[1] > 0.25)); // tail/rear geometry retained
+    }
+    #[test]
+    fn field_lens_meets_neutral_aim_without_moving_the_floor_or_preview_camera() {
+        use crate::operator::{LENS_FRONT, LENS_HEIGHT};
+        let terrain = HeightField::flat(5, 5, 0., 2.8).unwrap();
+        for yaw in [0., 0.8, 1.57, std::f32::consts::PI, -1.2] {
+            let pos = [2.4, 2.3, 0.32];
+            let mut f = DzekInspector::new(yaw).frame(pos, yaw, &terrain, &[false; 25]);
+            let before = f;
+            fit_field_body(&mut f, 0.55);
+            assert_eq!(f[..5], before[..5]);
+            assert_eq!(f[19], pos[2]);
+            for i in 0..3 {
+                let centre = f[17 + i] - LENS_FRONT * f[9 + i] + LENS_HEIGHT * f[13 + i];
+                assert!((centre - pos[i] - if i == 2 { 0.55 } else { 0. }).abs() < 0.00001);
+            }
+        }
     }
     #[test]
     fn orbit_is_finite_and_falls_back_in_a_closed_room() {

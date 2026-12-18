@@ -513,7 +513,7 @@ impl Mesh {
                 for i in 0..5 {
                     self.block(
                         0xba8853,
-                        [i as f32 * 4., -25., 125. - i as f32 * 3.],
+                        [6. + i as f32 * 3., -25., 125. - i as f32 * 3.],
                         [1.3, 2., 4.],
                     );
                 }
@@ -535,7 +535,7 @@ impl Mesh {
                 for size in [[5., 1., 1.6], [1.6, 1., 5.]] {
                     self.block(BONE, [-8., 25., 118.], size);
                 }
-                self.block(BLACK, [0., -20., 125.], [9., 2., 6.]);
+                self.block(BLACK, [0., -20., 114.], [9., 2., 6.]);
                 for p in [
                     [-8., 0.],
                     [-4., 0.],
@@ -548,17 +548,13 @@ impl Mesh {
                 {
                     self.slash(
                         eye | 0x1000000,
-                        [p[0][0], -23., 125. + p[0][1]],
-                        [p[1][0], -23., 125. + p[1][1]],
+                        [p[0][0], -23., 114. + p[0][1]],
+                        [p[1][0], -23., 114. + p[1][1]],
                         1.,
                     );
                 }
             }
-            Wolf => {
-                self.block(BLACK, [0., -21., 126.], [6., 2., 5.]);
-                self.gem(0x64111c, [0., -23., 127.], [3.5, 1., 3.5]);
-                self.gem(eye | 0x1000000, [0., -24., 127.], [1.5, 0.7, 1.5]);
-            }
+            Wolf => {}
             _ => {
                 self.block(STRAP, [18., 12., 140.], [4., 4., 9.]);
                 self.block(BLACK, [19., 12., 158.], [0.6, 0.6, 13.]);
@@ -566,6 +562,18 @@ impl Mesh {
             }
         }
 
+        // Centre the recording lens on the sternum. Keep the medic's
+        // heart trace and the breacher's shell carrier clear of the mount.
+        let z = LENS_HEIGHT * 100.;
+        self.block(STRAP, [0., -21., z], [6., 3., 5.]);
+        self.block(BLACK, [0., -24., z], [5., 1., 4.]);
+        self.gem(STEEL, [0., -25., z], [3., 0.8, 3.]);
+        self.gem(BLACK, [0., -26., z], [2.4, 0.6, 2.4]);
+        self.gem(
+            eye | 0x1000000,
+            [0., -LENS_FRONT * 100., z],
+            [1.25, 0.4, 1.25],
+        );
         for s in [-1., 1.] {
             let x = shoulder * s;
             let r = match kind {
@@ -648,7 +656,15 @@ impl Mesh {
                 ],
             );
             self.gem(plate, [foot, y - 12., 7.], [10., 10., 6.]);
-            self.gem(BLACK, [foot, y - 6., 3.], [11., 17., 3.]);
+            self.hull(
+                BLACK,
+                10,
+                &[
+                    [foot, y - 6., 0., 10., 16.],
+                    [foot, y - 6., 2., 11., 17.],
+                    [foot, y - 6., 4., 10., 16.],
+                ],
+            );
             for i in 0..3 {
                 self.block(plate, [foot, y - 10., 12. + i as f32 * 4.], [6., 2., 1.]);
             }
@@ -709,6 +725,9 @@ impl Mesh {
     }
 }
 
+pub(crate) const LENS_HEIGHT: f32 = 1.25;
+pub(crate) const LENS_FRONT: f32 = 0.27;
+
 pub fn body(kind: Species) -> Vec<f32> {
     let mut mesh = Mesh(Vec::with_capacity(4500 * 36));
     mesh.gear(kind);
@@ -726,6 +745,22 @@ mod tests {
         let mut shapes = std::collections::BTreeSet::new();
         for id in 1..=7 {
             let data = body(Species::from_id(id).unwrap());
+            for side in [-1., 1.] {
+                let sole = data
+                    .chunks_exact(12)
+                    .filter(|v| v[2] == 0. && v[0] * side > 0.)
+                    .count();
+                assert!(sole >= 30, "{id}: {sole}");
+                assert!(data
+                    .chunks_exact(12)
+                    .any(|v| v[0] * side > 0.25 && (v[2] - 0.65).abs() < 0.001 && v[1] < 0.));
+            }
+            assert!(data.chunks_exact(12).all(|v| v[2] >= 0.));
+            assert!(data
+                .chunks_exact(12)
+                .any(|v| (v[2] - LENS_HEIGHT).abs() < 0.006
+                    && (v[1] + LENS_FRONT).abs() < 0.005
+                    && v[7] == 1.));
             assert!(data.len() <= 8192 * 36 && data.len() % 36 == 0);
             assert!(data.iter().all(|f| f.is_finite()));
             assert!(data.chunks_exact(12).any(|v| v[7] == 1.));
