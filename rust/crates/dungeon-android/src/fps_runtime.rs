@@ -3394,12 +3394,13 @@ impl AndroidFpsSession {
                 if self.avatar == ViewmodelAvatar::BlackWolfDzek {
                     self.dzek_motion.shot(self.active_weapon);
                 }
-                let handling = self.operator.map_or(1., |op| {
-                    op.kick(
-                        self.active_weapon,
-                        self.runtime.player_controller().velocity().length(),
-                    )
-                });
+                let handling = self.runtime.field_tree.recoil()
+                    * self.operator.map_or(1., |op| {
+                        op.kick(
+                            self.active_weapon,
+                            self.runtime.player_controller().velocity().length(),
+                        )
+                    });
                 self.camera_yaw_sway = (self.camera_yaw_sway
                     + shot.camera_yaw_kick * 1.8 * handling)
                     .clamp(-0.085, 0.085);

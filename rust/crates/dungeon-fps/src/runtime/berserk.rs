@@ -271,7 +271,11 @@ impl FpsRuntime {
             _ => 1.,
         };
         let sweep_damage = if self.katana { 19 } else { 26 };
+        let sweep_damage = self
+            .field_tree
+            .slash(sweep_damage, self.training, true, false);
         let sweep_reach = if self.katana { 2.0 } else { 2.15 };
+        let sweep_reach = sweep_reach + self.field_tree.reach();
         blade.frame += f64::from(dt) * FPS * rate;
         let now = blade.frame;
         let crossed = |key: f64| old < key && now >= key;
@@ -408,6 +412,9 @@ impl FpsRuntime {
                         (false, Some(false)) => 48,
                         (false, None) => 55,
                     };
+                    let strength =
+                        self.field_tree
+                            .slash(strength, self.training, false, counter.is_some());
                     if self
                         .moon_hitbox()
                         .and_then(|body| hitbox_contact(body, aim, collision, BERSERK_HEAVY_REACH))

@@ -672,6 +672,7 @@ pub struct FpsRuntime {
     parry: parry::Parry,
     katana: bool,
     training: FieldTraining,
+    pub field_tree: crate::field_tree::FieldTree,
     berserk: Option<berserk::Berserk>,
     red_moon: Option<crate::red_moon_boss::RedMoonBoss>,
     tavern_impairment: u8,
@@ -747,6 +748,7 @@ impl FpsRuntime {
             parry: self.parry,
             katana: self.katana,
             training: self.training,
+            field_tree: self.field_tree,
             berserk: self.berserk,
             red_moon: self.red_moon,
             tavern_impairment: self.tavern_impairment,
@@ -827,6 +829,7 @@ impl FpsRuntime {
             parry: parry::Parry::default(),
             katana: false,
             training: FieldTraining::None,
+            field_tree: Default::default(),
             berserk: None,
             red_moon: None,
             tavern_impairment: 0,
@@ -3398,7 +3401,8 @@ impl FpsRuntime {
         self.player_status_effects.advance(input.delta_seconds);
         self.enemy_alert_network.advance(input.delta_seconds);
         self.adrenaline.advance(input.delta_seconds);
-        self.stress.advance(input.delta_seconds);
+        self.stress
+            .advance(input.delta_seconds * self.field_tree.calm());
         let suppression_frame = self
             .suppression
             .advance(input.delta_seconds)
@@ -3421,7 +3425,7 @@ impl FpsRuntime {
         self.stamina.advance_with_recovery(
             input.delta_seconds,
             movement_intent,
-            self.adrenaline.stamina_recovery_multiplier(),
+            self.adrenaline.stamina_recovery_multiplier() * self.field_tree.recovery(),
         );
         let movement_multiplier = movement_multiplier * self.stamina.movement_multiplier();
         controls.move_forward *= movement_multiplier;
@@ -3444,7 +3448,8 @@ impl FpsRuntime {
             .aim_stability
             .advance(input.delta_seconds, self.player.velocity().length());
         let stamina_spread = self.stamina.spread_multiplier();
-        let aim_spread_multiplier = (1.0 + (movement_spread - 1.0) * handling_penalty_scale)
+        let aim_spread_multiplier = (1.0
+            + (movement_spread - 1.0) * handling_penalty_scale * self.field_tree.motion())
             * (1.0 + (stamina_spread - 1.0) * handling_penalty_scale);
         let aim_ray = match input.aim_ray_override {
             Some(ray) => ray,
@@ -3492,7 +3497,8 @@ impl FpsRuntime {
                     * aim_spread_multiplier
                     * self.stress.spread_multiplier()
                     * suppression_frame.aim_spread_multiplier
-                    * tavern_spread,
+                    * tavern_spread
+                    * self.field_tree.spread(),
                 Some(PelletQuery {
                     cast: query,
                     contacts,
@@ -3579,6 +3585,7 @@ impl FpsRuntime {
             };
             let stagger = player_hit_stagger_seconds(base_damage, hit_damage);
             let vitals = self.player_health.vitals();
+            let head = hit_damage > base_damage;
             let hit_damage = self.training.damage(
                 hit_damage,
                 hit_damage > base_damage,
@@ -3586,6 +3593,9 @@ impl FpsRuntime {
                 settled,
                 vitals.hp() <= vitals.max_hp() / 2,
             );
+            let hit_damage =
+                self.field_tree
+                    .shot(hit_damage, self.training, head, self.weapon.magazine() == 0);
             let impact = ShotImpact {
                 damage: hit_damage,
                 ..impact
@@ -3907,7 +3917,7 @@ impl FpsRuntime {
             Some(NoiseStimulus {
                 source_id: player_id,
                 position: player_position,
-                intensity: stance_loudness * (0.45 + 0.55 * speed_gain),
+                intensity: stance_loudness * self.field_tree.quiet() * (0.45 + 0.55 * speed_gain),
             })
         } else {
             None

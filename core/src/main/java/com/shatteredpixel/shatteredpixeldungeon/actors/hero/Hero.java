@@ -366,6 +366,7 @@ public class Hero extends Char {
 
 	private boolean fpsThrowPackReceived;
     private int[] fpsCampaignLoadout;
+    public int fpsTraining;
 
     public int[] fpsCampaignLoadout() { return fpsCampaignLoadout; }
     public void storeFpsCampaignLoadout(int[] snapshot) { fpsCampaignLoadout = snapshot; }
@@ -430,6 +431,7 @@ public class Hero extends Char {
 		if (fpsRealtimeStatus != null) bundle.put("wolf_realtime_status_v1", fpsRealtimeStatus);
         if (fpsChallengeArena != null) bundle.put("wolf_challenge_arena_v1", fpsChallengeArena);
 		if (fpsThrowPackReceived) bundle.put("wolf_f1_grant_v1", true);
+        bundle.put("wolf_training_v1", fpsTraining);
         if (fpsCampaignLoadout != null) bundle.put("wolf_fps_loadout_v1", fpsCampaignLoadout);
 
 		belongings.storeInBundle( bundle );
@@ -446,6 +448,7 @@ public class Hero extends Char {
 		fpsThrowPackReceived = bundle.getBoolean("wolf_f1_grant_v1");
         fpsChallengeArena = bundle.contains("wolf_challenge_arena_v1")
                 ? bundle.getIntArray("wolf_challenge_arena_v1") : null;
+        fpsTraining = bundle.getInt("wolf_training_v1");
         fpsCampaignLoadout = bundle.contains("wolf_fps_loadout_v1")
                 ? bundle.getIntArray("wolf_fps_loadout_v1") : null;
 		fpsRealtimeStatus = bundle.contains("wolf_realtime_status_v1")

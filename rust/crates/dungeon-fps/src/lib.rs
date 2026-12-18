@@ -20,6 +20,7 @@ pub mod dev_console;
 pub mod drink_fx;
 pub mod enemy;
 pub mod enemy_alert;
+pub mod field_tree;
 pub mod hitscan;
 pub mod hotbar;
 pub mod hud_layout;

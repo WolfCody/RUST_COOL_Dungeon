@@ -1075,6 +1075,7 @@ public final class RustFpsScene extends PixelScene {
             if (!resumedAlchemy && loadoutOwner != null) {
                 bridge.bindOperator(loadoutOwner.heroClass.operatorId, loadoutOwner.fpsCampaignLoadout());
             }
+            bridge.fieldTree(loadoutOwner, -1);
         }
         if (live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor() && Dungeon.hero != null) {
             Hero owner = Dungeon.hero;
@@ -1270,6 +1271,18 @@ public final class RustFpsScene extends PixelScene {
      */
     private int quickSlotAt(int screenX, int screenY, float width, float height) {
         return redMoon ? -1 : FpsHudLayout.quickSlotAt(screenX, screenY, width, height, QuickSlot.SIZE, controls().quickStrip);
+    }
+
+    private void openTraining() {
+        if (campaignDialogue || Game.switchingScene() || loadoutOwner != Dungeon.hero) return;
+        int[] data = bridge.fieldTree(loadoutOwner, -1);
+        if (data == null) return;
+        setInventoryOpen(false);
+        clearInputState();
+        positionInteractionLabel(null);
+        campaignDialogue = campaignDialogueReady = true;
+        campaignDialogueQuietFrame = false;
+        showCampaignWindow(new OperatorTreeWindow(bridge, loadoutOwner, data));
     }
 
     private void setInventoryOpen(boolean open) {
@@ -5899,7 +5912,8 @@ public final class RustFpsScene extends PixelScene {
             }
             if (claw ? route == 2 : pads.exit.contains(screenX, screenY, width, height)) {
                 consumePointer(pointer);
-                leaveMode();
+                if (inventoryOpen && loadoutOwner != null) openTraining();
+                else leaveMode();
                 return true;
             }
             if (!redMoon && (claw ? route == 1 : pads.pack.contains(screenX, screenY, width, height))) {
@@ -6711,7 +6725,7 @@ public final class RustFpsScene extends PixelScene {
             if (pads.blade) font.getData().setScale(Math.min(scale * .8f, width / 855f));
             if (pads.readouts != null) font.getData().setScale(Math.min(scale * .80f, pads.pack.w(width) / 54f));
             if (!redMoon) drawLabel(batch, font, inventoryOpen ? "CLOSE" : "PACK", pads.pack, width, height);
-            drawLabel(batch, font, "MENU", pads.exit, width, height);
+            drawLabel(batch, font, inventoryOpen && loadoutOwner != null ? Messages.get(OperatorTreeWindow.class, "open") : "MENU", pads.exit, width, height);
             font.getData().setScale(scale);
             batch.end();
         }
