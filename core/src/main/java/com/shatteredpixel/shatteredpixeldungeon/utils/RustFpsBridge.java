@@ -381,7 +381,7 @@ public final class RustFpsBridge implements AutoCloseable {
             if (!moonLevel.defeated()) moonSave = new int[32];
         }
         if (moonLevel != null || (level == null && redMoon)) {
-            moonFrame = new float[MOON_STEP + 1];
+            moonFrame = new float[MOON_CUT + 1];
             try {
                 readMoon(0);
             } catch (RuntimeException error) {
@@ -421,7 +421,7 @@ public final class RustFpsBridge implements AutoCloseable {
             MOON_ACTION = 163, MOON_PROGRESS = 164, MOON_DEFEATED = 165, MOON_GLOW = 166,
             MOON_CINEMATIC = 167, MOON_DUST = 168, MOON_X = 169,
             MOON_Y = 170, MOON_Z = 171, MOON_YAW = 172, MOON_TIME = 173,
-            MOON_SEALED = 174, MOON_LETTERBOX = 175, MOON_GOLD = 176, MOON_STEP = 177;
+            MOON_SEALED = 174, MOON_LETTERBOX = 175, MOON_GOLD = 176, MOON_STEP = 177, MOON_CUT = 178;
     public static final int MOON_FX_FLOATS = 3072 * 7;
     private RedMoonLevel moonLevel;
     private int[] moonSave;

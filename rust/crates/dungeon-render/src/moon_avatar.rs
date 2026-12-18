@@ -226,6 +226,49 @@ fn armor(out: &mut Vec<f32>) {
         ],
     );
     for (i, s) in [1., -1.].into_iter().enumerate() {
+        // Articulated sabatons. Heel, raised toe, overlapping instep
+        // lames and flared greave all follow the corresponding shin.
+        let x = s * 0.114;
+        shell(
+            6 + i,
+            Z,
+            X,
+            &[
+                ([x, 0.033, 0.000], 0.092, 0.156),
+                ([x, 0.033, 0.017], 0.098, 0.163),
+                ([x, 0.034, 0.062], 0.098, 0.166),
+                ([x, 0.015, 0.112], 0.090, 0.129),
+                ([x, 0., 0.149], 0.083, 0.101),
+            ],
+        );
+        shell(
+            6 + i,
+            Z,
+            X,
+            &[
+                ([x, 0., 0.128], 0.084, 0.105),
+                ([x, 0., 0.151], 0.095, 0.109),
+                ([x, 0., 0.238], 0.090, 0.108),
+                ([x, 0., 0.353], 0.104, 0.113),
+                ([x, 0., 0.374], 0.107, 0.116),
+                ([x, 0., 0.398], 0.092, 0.106),
+            ],
+        );
+        for n in 0..3 {
+            let y = 0.121 - n as f32 * 0.039;
+            let z = 0.068 + n as f32 * 0.025;
+            shell(
+                6 + i,
+                Z,
+                X,
+                &[
+                    ([x, y, z], 0.092, 0.065),
+                    ([x, y, z + 0.009], 0.094, 0.067),
+                    ([x, y - 0.006, z + 0.028], 0.085, 0.055),
+                    ([x, y - 0.015, z + 0.034], 0.077, 0.043),
+                ],
+            );
+        }
         let upper = unit([s * 0.212, 0., -0.201]);
         let lower = unit([s * 0.215, 0.033, -0.169]);
         // Layered shoulder plates and forearm gauntlets stop short of the claws.
@@ -916,6 +959,20 @@ fn pose(action: i32, t: f32, clock: f32) -> Pose {
                     .mix(ready, smooth((t - 0.68) / 0.32)),
             }
         }
+        52 => {
+            let tremor = (t * 38.).sin();
+            let press = Pose {
+                hand: [0.23, 0.63 + 0.07 * t, 1.27 + 0.02 * tremor - 0.13 * t],
+                free: [0.06, 0.54, 1.21 - 0.10 * t],
+                angles: [-0.93, 0.38 + 0.06 * tremor, -0.6],
+                spine: [-0.27, 0.34 + 0.10 * t, 0.03 * tremor],
+                stride: 0.56,
+                drop: 0.15,
+                nod: -0.16 + 0.06 * tremor,
+                ..ready
+            };
+            ready.mix(press, smooth(t * 6.) * (1. - smooth((t - 0.86) / 0.14)))
+        }
         50 | 51 => {
             use dungeon_core::red_moon_floor::FANG_CONTACT;
             // Coil the torso, drag the tip low, then cut up past the left ear.
@@ -1151,7 +1208,7 @@ pub fn write_palette(
             .into_iter()
             .chain([yaw, phase, time])
             .all(f32::is_finite)
-        || !(0..=51).contains(&action)
+        || !(0..=52).contains(&action)
     {
         return false;
     }
@@ -1206,7 +1263,7 @@ pub fn write_palette(
             0.
         };
         let heel = leg.point(hinge);
-        let foot_depth = 0.066 * leg.0[2].abs() + (-0.15 * leg.1[2]).max(0.079 * leg.1[2]);
+        let foot_depth = 0.09 * leg.0[2].abs() + (-0.184 * leg.1[2]).max(0.115 * leg.1[2]);
         leg.2[2] = (heel[2] - foot_depth - lift) / hinge[2];
         joints[6 + i] = root.then_local(leg.pivot(hinge, heel));
     }
@@ -1306,7 +1363,7 @@ mod tests {
     fn blade_grip_tracks_palm_and_root_stays_on_floor() {
         let pos = [12., 15., 0.25];
         let mut p = [0.; PALETTE_FLOATS + 2];
-        for action in 0..=51 {
+        for action in 0..=52 {
             for step in 0..=64 {
                 let phase = step as f32 / 64.;
                 assert!(write_palette(pos, 1.65, action, phase, phase * 3., &mut p));
@@ -1372,7 +1429,7 @@ mod tests {
         let emitter = world(&p, 5, [-0.617, 0.033, 0.97]);
         let brow = world(&p, 1, [0., 0.08, 1.59]);
         assert!(emitter[2] > brow[2]);
-        assert!(!write_palette([0.; 3], 0., 52, 0., 1., &mut p));
+        assert!(!write_palette([0.; 3], 0., 53, 0., 1., &mut p));
     }
 
     #[test]

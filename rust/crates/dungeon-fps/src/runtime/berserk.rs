@@ -63,7 +63,7 @@ impl Berserk {
         self.swept_moon = false;
     }
 
-    pub(super) fn deflect_moon(&mut self, player: Vec2, yaw: f32, pos: Vec2) -> bool {
+    pub(super) fn deflect_moon(&mut self, player: Vec2, yaw: f32, pos: Vec2, magic: bool) -> bool {
         if self.status() != 2 {
             return false;
         }
@@ -71,6 +71,12 @@ impl Berserk {
         let (dx, dy) = (pos.x - player.x, pos.y - player.y);
         if (dx * cos - dy * sin).atan2(dx * sin + dy * cos).abs() > 1.18 {
             return false;
+        }
+        if magic {
+            self.counter = None;
+            self.frame = PARRY_WINDOW_END + 0.01;
+            self.event = Some(BladeEvent::Clang);
+            return true;
         }
         self.counter = Some((red_moon::ID, self.frame <= PARRY_WINDOW_START + 3.));
         self.start(Action::Deflect);
@@ -228,6 +234,15 @@ impl FpsRuntime {
         blade.event = None;
         if self.player.falling_into_chasm() {
             self.berserk = Some(Berserk::default());
+            return Ok(());
+        }
+        if let Some(boss) = self.red_moon.as_ref().filter(|boss| boss.locked()) {
+            // Reconstruct the held pose even after a checkpoint restore.
+            let t = f64::from(boss.progress());
+            blade.action = Deflect;
+            blade.counter = Some((red_moon::ID, false));
+            blade.frame = 3. + 6. * t + 0.85 * (t * 38.).sin();
+            self.berserk = Some(blade);
             return Ok(());
         }
         if blade.action == Idle {

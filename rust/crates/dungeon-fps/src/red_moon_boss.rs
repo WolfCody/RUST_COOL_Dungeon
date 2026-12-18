@@ -21,7 +21,9 @@ const V3_TAG: i32 = 0x524d_0003;
 const V4_TAG: i32 = 0x524d_0004;
 const V5_TAG: i32 = 0x524d_0005;
 const V6_TAG: i32 = 0x524d_0006;
-const SAVE_TAG: i32 = 0x524d_0007;
+const V7_TAG: i32 = 0x524d_0007;
+const SAVE_TAG: i32 = 0x524d_0008;
+pub const BLADE_LOCK: i32 = 52;
 const WIND_FANG: i32 = 50;
 const WIND_CLAWS: i32 = 43;
 const WIND_FALL: i32 = 45;
@@ -122,7 +124,7 @@ const MOVES: [Strike; 13] = [
     },
     Strike {
         wind: WIND_WAVE,
-        warning: 0.74,
+        warning: 1.16,
         duration: 0.52,
         contact: 0.52,
         reach: 4.5,
@@ -334,6 +336,71 @@ impl RedMoonBoss {
 
     pub fn magic_contact(&self) -> bool {
         matches!(self.action, 24 | 26 | CROWN_CONTACT_ACTION | 44)
+    }
+
+    pub fn locked(&self) -> bool {
+        self.action == BLADE_LOCK
+    }
+
+    /// Signed screen-space cut envelope. Only the physical contact frame
+    /// starts it; a deflected blade immediately changes to a different pose.
+    pub fn screen_cut(&self) -> f32 {
+        let Some(s) = strike(self.action) else {
+            return 0.;
+        };
+        if self.action == s.wind || self.magic_contact() {
+            return 0.;
+        }
+        let age = self.elapsed - s.contact * s.duration;
+        if age < 0. {
+            return 0.;
+        }
+        let direction = if matches!(s.wind, WIND_SPIN | WIND_CRESCENT | WIND_THRUST) {
+            -1.
+        } else {
+            1.
+        };
+        direction
+            * (1. - age / 0.18_f32.min(s.duration * (1. - s.contact)))
+                .max(0.)
+                .powi(2)
+    }
+
+    /// A ward never starts the weapon counter or increments the blade streak.
+    pub(crate) fn ward(&mut self, amount: u16) -> u16 {
+        match self.action {
+            26 | CROWN_CONTACT_ACTION => amount.div_ceil(2),
+            24 | 44 => {
+                // No recovery or stun. Alternate ranged lanes outside rush range.
+                self.combo = 0;
+                let next = if direction(self.pos, self.player).length() <= 7.5 {
+                    MOVES[7]
+                } else if self.action == 24
+                    && direction(self.pos, self.player).length() <= CLAW_REACH
+                {
+                    MOVES[10]
+                } else {
+                    MOVES[4]
+                };
+                self.last_move = next.wind;
+                self.start(next.wind, next.warning);
+                0
+            }
+            _ => amount,
+        }
+    }
+
+    pub(crate) fn cross_blades(&mut self) {
+        self.parried();
+        if self.action == STAGGER
+            && self.phase >= 2
+            && self.parries % 4 == 0
+            && direction(self.pos, self.player).length() <= 2.45
+        {
+            self.line = 0;
+            self.speech = 0.;
+            self.start(BLADE_LOCK, 1.48);
+        }
     }
 
     pub fn glow(&self) -> f32 {
@@ -567,7 +634,7 @@ impl RedMoonBoss {
     }
 
     pub fn parried(&mut self) {
-        if self.hp > 0 && strike(self.action).is_some() {
+        if self.hp > 0 && !self.magic_contact() && strike(self.action).is_some() {
             self.counters = (self.counters + 1.).min(3.);
             self.combo = 0;
             self.parries = self.parries.saturating_add(1);
@@ -877,6 +944,14 @@ impl RedMoonBoss {
             }
             return 0;
         }
+        if self.locked() {
+            self.player = player;
+            self.elapsed = (self.elapsed + dt).min(self.duration);
+            if self.elapsed >= self.duration || direction(self.pos, player).length() > 2.65 {
+                self.start(STAGGER, 1.55);
+            }
+            return 0;
+        }
         self.track(player, dt);
         if self.action == TALK {
             self.elapsed = (self.elapsed + dt) % self.duration;
@@ -1081,13 +1156,16 @@ impl RedMoonBoss {
         if words.len() != 32
             || !matches!(
                 words[0],
-                LEGACY_TAG | V2_TAG | V3_TAG | V4_TAG | V5_TAG | V6_TAG | SAVE_TAG
+                LEGACY_TAG | V2_TAG | V3_TAG | V4_TAG | V5_TAG | V6_TAG | V7_TAG | SAVE_TAG
             )
         {
             return None;
         }
         let f = |i: usize| f32::from_bits(words[i] as u32);
-        if words[0] < SAVE_TAG && (words[5] > 49 || words[21] > WIND_FALL) {
+        if words[0] < SAVE_TAG && words[5] > 51 {
+            return None;
+        }
+        if words[0] < V7_TAG && (words[5] > 49 || words[21] > WIND_FALL) {
             return None;
         }
         if words[0] == V5_TAG && (words[5] > 42 || words[21] > WIND_CRESCENT) {
@@ -1141,7 +1219,7 @@ impl RedMoonBoss {
             && (1.5..=30.5).contains(&b.pos.x)
             && (1.5..=28.5).contains(&b.pos.y)
             && b.yaw.is_finite()
-            && matches!(b.action, 1..=39 | 41..=51)
+            && matches!(b.action, 1..=39 | 41..=52)
             && (b.hp == 0)
                 == matches!(
                     b.action,
@@ -1546,7 +1624,7 @@ mod tests {
             if old != b.action && matches!(b.action, DODGE_LEFT | DODGE_RIGHT) {
                 sidesteps += 1;
             }
-            if b.tick(DT, SPAWN) > 0 {
+            if b.tick(DT, SPAWN) > 0 && !b.magic_contact() {
                 b.parried();
                 if direction(SPAWN, b.pos).length() <= 2.45 {
                     counter_at = Some(frame + 58);
@@ -1733,6 +1811,29 @@ mod tests {
         b.parried();
         assert_eq!(b.action, STAGGER);
         assert!(b.hit_melee(54, true) > 0);
+    }
+
+    #[test]
+    fn fourth_close_parry_locks_then_releases_on_the_same_tick_after_restore() {
+        let mut b = RedMoonBoss::new();
+        b.phase = 2;
+        b.hp = 45000;
+        b.line = 0;
+        b.parries = 3;
+        b.player = Vec2::new(b.pos.x, b.pos.y - 1.4);
+        b.start(WIND_SLASH + 1, 0.5);
+        b.elapsed = 0.20;
+        assert!(b.screen_cut() > 0.);
+        b.cross_blades();
+        assert!(b.locked());
+        assert_eq!(b.screen_cut(), 0.);
+        let mut copy = RedMoonBoss::restore(&b.save()).unwrap();
+        for _ in 0..100 {
+            assert_eq!(b.tick(DT, b.player), 0);
+            copy.tick(DT, b.player);
+            assert_eq!(b, copy);
+        }
+        assert_eq!(b.action, STAGGER);
     }
 
     #[test]

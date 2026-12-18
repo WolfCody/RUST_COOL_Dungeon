@@ -251,7 +251,7 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
     if frame.len() < 174
         || frame[165] != 0.
         || out.len() < MAX_FLOATS
-        || !matches!(frame[163] as i32, 18..=39 | 41..=51)
+        || !matches!(frame[163] as i32, 18..=39 | 41..=52)
         || !frame[..174]
             .iter()
             .chain(&camera)
@@ -670,6 +670,25 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
             }
             fx.orb(hand, time, fadeout);
         }
+        52 => {
+            let clash = mix(tip, anchor(frame, 9, [0., 0., 0.]), 0.64);
+            let power = smooth(progress * 8.) * (1. - smooth((progress - 0.80) * 5.));
+            fx.spark(clash, 0.10, fade(HOT, power));
+            for i in 0..28 {
+                let t = (time * 3. + hash(i)).fract();
+                let p = offset(
+                    offset(clash, side, (hash(i + 40) - 0.5) * t * 1.35),
+                    UP,
+                    t * (0.72 * hash(i + 80) - t),
+                );
+                fx.strip(
+                    p,
+                    offset(p, UP, 0.07),
+                    mul(right, 0.009),
+                    fade(HOT, power * (1. - t)),
+                );
+            }
+        }
         50 | 51 => {
             use dungeon_core::red_moon_floor::{fang_half_width, FANG_CONTACT, FANG_REACH};
             let origin = floor.center;
@@ -820,7 +839,7 @@ mod tests {
     fn packet_is_bounded_and_reproducible_across_restore() {
         let mut a = vec![-9.; MAX_FLOATS + 1];
         let mut b = vec![0.; MAX_FLOATS];
-        for action in (18..=39).chain(41..=51) {
+        for action in (18..=39).chain(41..=52) {
             for i in 0..=20 {
                 let f = frame(action, i as f32 / 20.);
                 let n = write(&f, [16., 12., 1.5], [16., 10., 0.], &mut a);
