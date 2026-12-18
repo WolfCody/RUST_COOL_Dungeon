@@ -71,6 +71,20 @@ pub(super) fn render(out: &mut [f32]) -> Result<usize, ViewmodelError> {
     Ok(TRIANGLES)
 }
 
+// The steel is on joint 0, while the source wrist (1) has motion of its own.
+// Use it as a transition, never as the rigid grip; the longest sleeves also
+// blend out to the camera-side shoulder (9). Both blends meet at wrist 1.
+pub(super) fn bind_katana_grip(v: &mut [f32], sleeve: f32) {
+    let (from, to, t) = if sleeve < 0.5 {
+        (0., 1., sleeve.max(0.) * 2.)
+    } else {
+        (1., 9., (sleeve.min(1.) - 0.5) * 2.)
+    };
+    v[3] = from;
+    v[4] = to;
+    v[5] = t * t * (3. - 2. * t);
+}
+
 // The two blades share the JackBlade bind pose, hilt, scratch atlas and
 // cloth weights. Shape the steel once per mesh upload, in sword coordinates.
 pub(super) fn forge_katana(out: &mut [f32], count: usize) {
@@ -81,9 +95,16 @@ pub(super) fn forge_katana(out: &mut [f32], count: usize) {
         .chunks_exact_mut(GPU_VIEWMODEL_VERTEX_STRIDE)
         .take(count * 3)
     {
-        // Joint nine is free on JackBlade. Anchor the upper sleeve to
-        // the operator, leaving both wrists on their original animation.
-        if v[3] == 1. || v[3] == 2. {
+        // The operator's replacement mesh has already been skinned using
+        // its source arm coordinates. Never forge it as blade geometry.
+        if v[6] <= -1. {
+            continue;
+        }
+        if v[3] == 1. {
+            bind_katana_grip(v, (0.395 + v[2]) / 0.45);
+            continue;
+        }
+        if v[3] == 2. {
             v[4] = 9.;
             let arm = ((0.34 + v[2]) / 0.34).clamp(0., 1.);
             v[5] = arm * arm * (3. - 2. * arm);
@@ -185,6 +206,47 @@ mod tests {
             assert_ne!(first[..19], tail[..19]);
             assert_eq!(first[3 + JOINTS * 16..], tail[3 + JOINTS * 16..]);
             assert!(tail.iter().all(|v| v.is_finite()));
+        }
+    }
+
+    #[test]
+    fn authored_katana_palm_stays_on_the_hilt_during_every_clip() {
+        let size = TRIANGLES * 3 * GPU_VIEWMODEL_VERTEX_STRIDE;
+        let mut out = vec![0.; size + GPU_VIEWMODEL_METADATA_FLOATS];
+        render(&mut out).unwrap();
+        let grip: Vec<_> = out[..size]
+            .chunks_exact(GPU_VIEWMODEL_VERTEX_STRIDE)
+            .enumerate()
+            .filter_map(|(i, v)| (v[3] == 1. && v[2] <= -0.395).then_some(i))
+            .collect();
+        assert!(!grip.is_empty());
+        forge_katana(&mut out, TRIANGLES);
+        let (mesh, palette) = out.split_at_mut(size);
+        let transform = |v: &[f32], joint: usize, p: &[f32]| -> [f32; 3] {
+            let m = &p[3 + joint * 16..];
+            std::array::from_fn(|axis| {
+                m[axis] * v[0] + m[axis + 4] * v[1] + m[axis + 8] * v[2] + m[axis + 12]
+            })
+        };
+        for (key, rising) in [
+            (0., false),
+            (116., false),
+            (124., false),
+            (171., false),
+            (171., true),
+            (205., false),
+            (224., false),
+            (252., false),
+        ] {
+            update_katana_palette(key, rising, palette).unwrap();
+            for &i in &grip {
+                let v = &mesh[i * GPU_VIEWMODEL_VERTEX_STRIDE..];
+                assert_eq!(v[5], 0.);
+                assert_eq!(
+                    transform(v, v[3] as usize, palette),
+                    transform(v, 0, palette)
+                );
+            }
         }
     }
 
