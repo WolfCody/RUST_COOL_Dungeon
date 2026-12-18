@@ -33,7 +33,7 @@ final class RedMoonHud extends Group {
     private final RenderedTextBlock first = label(7, 0x95F8ED);
     private final RenderedTextBlock second = label(7, 0xFFB5AC);
     private final String[] phases = new String[4], shortPhases = new String[4];
-    private final String[] lines = new String[30], cues = new String[40], replies = new String[6];
+    private final String[] lines = new String[30], cues = new String[47], replies = new String[6];
     private final String returnHint = msg("lab"), descendHint = msg("descend"), withAmulet = msg("return_amulet"), noScroll = msg("no_scroll");
     private int width, height, lastHp = -1, lastLine = -1, lastPhase = -1, lastCue = -1;
     private FpsHudLayout.Controls lastControls;
@@ -51,7 +51,7 @@ final class RedMoonHud extends Group {
         for (int i = 1; i < lines.length; i++) lines[i] = msg("line" + i);
         for (int i = 0; i < replies.length; i++) replies[i] = msg("reply" + i);
         for (int id : new int[]{5, 8, 10, 12, 14, 15, 18, 19, 20, 21, 22, 23, 24,
-                25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39}) cues[id] = msg("cue" + id);
+                25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 43, 44, 45, 46}) cues[id] = msg("cue" + id);
     }
 
     private static String msg(String key) {
@@ -157,7 +157,7 @@ final class RedMoonHud extends Group {
             blood.visible = !ritual && current > 0;
             place(blood, x, y + h * .81f, w * current / MAX_HP, h * .19f);
         }
-        int signal = !offer && (ending || action < 36) && action >= 0 && action < cues.length && cues[action] != null ? action : 0;
+        int signal = !offer && (ending || action < 36 || action >= 43) && action >= 0 && action < cues.length && cues[action] != null ? action : 0;
         if (resized || signal != lastCue) {
             lastCue = signal;
             cue.visible = cuePlate.visible = signal > 0;
