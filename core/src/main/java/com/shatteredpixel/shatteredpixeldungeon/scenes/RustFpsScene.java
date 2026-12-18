@@ -6248,7 +6248,7 @@ public final class RustFpsScene extends PixelScene {
             float[] moon = bridge.moonBossFrame();
             moonHud.present(moon[RustFpsBridge.MOON_HP], (int)moon[RustFpsBridge.MOON_PHASE],
                     (int)moon[RustFpsBridge.MOON_ACTION], moon[RustFpsBridge.MOON_PROGRESS],
-                    (int)moon[RustFpsBridge.MOON_LINE], redMoon, controls(), bridge.hasMoonCleanse());
+                    (int)moon[RustFpsBridge.MOON_LINE], redMoon, controls(), bridge.hasMoonCleanse(), bridge.hasMoonCrown());
         }
 
         @Override

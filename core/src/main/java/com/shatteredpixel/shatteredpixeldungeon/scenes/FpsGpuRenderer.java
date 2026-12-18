@@ -1759,7 +1759,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float[] pose = bridge.moonBossPalette();
         if (pose == null) return;
         drawDzekRig(gl, pose, pose[RustFpsBridge.MOON_GLOW], false,
-                pose[RustFpsBridge.MOON_ACTION] == 38 ? pose[RustFpsBridge.MOON_PROGRESS]
+                (pose[RustFpsBridge.MOON_ACTION] == 38 || pose[RustFpsBridge.MOON_ACTION] == 49) ? pose[RustFpsBridge.MOON_PROGRESS]
                         : pose[RustFpsBridge.MOON_ACTION] == 39 ? -pose[RustFpsBridge.MOON_PROGRESS] : 0f);
     }
 

@@ -5,7 +5,7 @@ use dungeon_render::{moon_avatar, world_mesh::red_moon as court};
 
 const SAVE: usize = 32;
 const HUD: usize = moon_avatar::PALETTE_FLOATS;
-const FRAME: usize = HUD + 16;
+const FRAME: usize = HUD + 17;
 
 // Cinematic presentation follows only the saved boss clock, not wall time.
 // Ease in/out on the first/last beats of the ritual so resuming a save
@@ -19,6 +19,9 @@ fn cinematic_weight(action: i32, progress: f32) -> f32 {
         20 => smooth(progress * 2.),
         21 => 1.,
         22 => smooth((1. - progress) * 2.),
+        47 => smooth(progress * 2.),
+        48 => 1.,
+        49 => smooth((1. - progress) * 2.5),
         36 => smooth(progress * 2.),
         37 => 1.,
         38 | 39 => smooth((1. - progress) * 3.),
@@ -41,7 +44,7 @@ pub(super) fn blade_cue(action: i32) -> u32 {
         21 | 24 => BladeSound::Draw,
         22 | 28 => BladeSound::Clang,
         30 | 35 | 44 => BladeSound::Fast,
-        34 | 45 => BladeSound::Draw,
+        34 | 45 | 48 => BladeSound::Draw,
         _ => return 0,
     };
     sound as u32
@@ -91,12 +94,18 @@ impl AndroidFpsSession {
             + match boss.action {
                 20 => -0.16 + 0.10 * boss.progress(),
                 21 => -0.06 + 0.20 * boss.progress(),
+                47 => -0.42 + 0.24 * boss.progress(),
+                48 => -0.18 + 0.36 * boss.progress(),
+                49 => 0.18 + 0.22 * boss.progress(),
                 36..=39 => 0.24,
                 _ => 0.14 + 0.08 * boss.progress(),
             };
         let radius = match boss.action {
             20 => 5.15 - 0.45 * boss.progress(),
             21 => 4.7,
+            47 => 4.4 - 1.7 * boss.progress(),
+            48 => 2.7 - 0.65 * boss.progress(),
+            49 => 2.05 + 2.8 * boss.progress(),
             36..=39 => 3.5,
             _ => 4.7 + 0.5 * boss.progress(),
         };
@@ -161,6 +170,7 @@ impl AndroidFpsSession {
             boss.time(),
             u8::from(boss.sealed()) as f32,
             cinematic_weight(boss.action, boss.progress()),
+            boss.gold_reward() as f32,
         ]);
         Some(boss.save())
     }
@@ -211,7 +221,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         let Ok(session) = get_session_mut(&mut guard, handle) else {
             return 0;
         };
-        if matches!(choice, 1 | 2) {
+        if matches!(choice, 1..=3) {
             session.runtime.choose_red_moon(choice);
         }
         let Some(words) = session.moon_frame(&mut frame) else {

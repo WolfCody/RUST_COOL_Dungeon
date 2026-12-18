@@ -52,6 +52,9 @@ pub const KNEEL: i32 = 36;
 pub const OFFER: i32 = 37;
 pub const RELEASE: i32 = 38;
 pub const HANDOVER: i32 = 39;
+pub const TRIBUTE: i32 = 47;
+pub const PARDON: i32 = 48;
+pub const REWARD: i32 = 49;
 const CAST_SECONDS: f32 = 1.50;
 const DUST_SECONDS: f32 = 1.45;
 const CURSE_HALF_WIDTH: f32 = 0.65;
@@ -282,7 +285,7 @@ impl RedMoonBoss {
     }
     pub fn defeated(&self) -> bool {
         self.hp == 0
-            && matches!(self.action, DEATH | RELEASE | HANDOVER)
+            && matches!(self.action, DEATH | RELEASE | HANDOVER | REWARD)
             && self.elapsed >= self.duration
     }
     /// Only a fully completed cleansing, not merely a zero-HP checkpoint.
@@ -300,14 +303,17 @@ impl RedMoonBoss {
 
     pub fn cinematic(&self) -> bool {
         matches!(self.action, RAISE | CAST | DUST)
-            || (matches!(self.action, KNEEL | OFFER | RELEASE | HANDOVER) && !self.defeated())
+            || (matches!(
+                self.action,
+                KNEEL | OFFER | RELEASE | HANDOVER | TRIBUTE | PARDON | REWARD
+            ) && !self.defeated())
     }
 
     /// Disintegration progress is derived from the persisted pose, not real time.
     pub fn ritual_dust(&self) -> f32 {
         let total = CAST_SECONDS + DUST_SECONDS;
         match self.action {
-            TALK | RAISE => 0.,
+            TALK | RAISE | TRIBUTE | PARDON | REWARD => 0.,
             CAST => self.elapsed / total,
             DUST => (CAST_SECONDS + self.elapsed) / total,
             _ => 1.,
@@ -424,7 +430,38 @@ impl RedMoonBoss {
     }
 
     /// Choice 1 asks for the wolf's story on the second page. Choice 2 challenges him.
+    pub fn gold_reward(&self) -> u16 {
+        if self.action == REWARD && self.defeated() {
+            1500
+        } else {
+            0
+        }
+    }
+
     pub fn choose(&mut self, choice: i32) {
+        // The bridge verifies the actual backpack again on confirmation.
+        // Opening the prompt does not commit the campaign to this route.
+        if self.action == TALK {
+            match (self.line, choice) {
+                (1, 3) => {
+                    self.line = 30;
+                    return;
+                }
+                (30, 1) => {
+                    self.line = 1;
+                    return;
+                }
+                (30, 3) => {
+                    self.hp = 0;
+                    self.speech = 0.;
+                    self.line = 31;
+                    self.start(TRIBUTE, 2.8);
+                    return;
+                }
+                (30, _) => return,
+                _ => {}
+            }
+        }
         if !matches!(choice, 1 | 2) {
             return;
         }
@@ -793,6 +830,10 @@ impl RedMoonBoss {
         }
         if self.hp == 0 {
             self.elapsed = (self.elapsed + dt).min(self.duration);
+            if self.elapsed >= self.duration && matches!(self.action, TRIBUTE | PARDON) {
+                self.line += 1;
+                self.start(self.action + 1, 3.);
+            }
             if self.action == KNEEL && self.elapsed >= self.duration {
                 self.start(OFFER, 1.5);
                 self.line = 23;
@@ -1064,12 +1105,20 @@ impl RedMoonBoss {
             && (1.5..=30.5).contains(&b.pos.x)
             && (1.5..=28.5).contains(&b.pos.y)
             && b.yaw.is_finite()
-            && matches!(b.action, 1..=39 | 41..=46)
-            && (b.hp == 0) == matches!(b.action, DEATH | KNEEL | OFFER | RELEASE | HANDOVER)
+            && matches!(b.action, 1..=39 | 41..=49)
+            && (b.hp == 0)
+                == matches!(
+                    b.action,
+                    DEATH | KNEEL | OFFER | RELEASE | HANDOVER | TRIBUTE | PARDON | REWARD
+                )
             && (b.action != OFFER || b.line == 23)
             && (b.action != RELEASE || matches!(b.line, 0 | 25))
             && (b.action != HANDOVER || matches!(b.line, 0 | 24))
-            && (b.action == TALK) == (1..=4).contains(&b.line)
+            && (b.action == TALK) == matches!(b.line, 1..=4 | 30)
+            && (b.line < 31 || b.action == b.line + 16)
+            && (b.action < TRIBUTE
+                || b.line == b.action - 16
+                || (b.action == REWARD && b.line == 0 && b.defeated()))
             && (0.1..=3.).contains(&b.duration)
             && (0.0..=b.duration).contains(&b.elapsed)
             && b.time.is_finite()
@@ -1079,7 +1128,7 @@ impl RedMoonBoss {
             && b.velocity.x.abs() <= 6.01
             && b.velocity.y.abs() <= 6.01
             && (1..=3).contains(&b.phase)
-            && (0..=29).contains(&b.line)
+            && (0..=33).contains(&b.line)
             && (0..=2).contains(&b.route)
             && [
                 b.delay,
@@ -1686,6 +1735,35 @@ mod tests {
             assert_eq!(clone.tick(DT, Vec2::new(target.x, target.y - 3.)), 0);
         }
         assert_eq!(landed, 54);
+    }
+
+    #[test]
+    fn crown_confirmation_and_all_three_shots_resume_without_disarming() {
+        let mut boss = RedMoonBoss::new();
+        boss.choose(3);
+        assert_eq!(boss.line, 30);
+        assert_eq!(RedMoonBoss::restore(&boss.save()), Some(boss));
+        boss.choose(1);
+        assert_eq!(boss.line, 1);
+        boss.choose(3);
+        boss.choose(3);
+        for action in [TRIBUTE, PARDON, REWARD] {
+            assert_eq!(boss.action, action);
+            for _ in 0..190 {
+                let copy = RedMoonBoss::restore(&boss.save()).unwrap();
+                assert_eq!(copy, boss);
+                assert_eq!(boss.ritual_dust(), 0.);
+                assert_eq!(boss.gold_reward(), 0);
+                assert!(boss.cinematic() && boss.sealed());
+                assert_eq!(boss.tick(DT, boss.player), 0);
+                if boss.action != action || boss.defeated() {
+                    break;
+                }
+            }
+        }
+        assert_eq!(boss.gold_reward(), 1500);
+        assert!(!boss.freed() && !boss.sealed());
+        assert_eq!(RedMoonBoss::restore(&boss.save()), Some(boss));
     }
 
     #[test]

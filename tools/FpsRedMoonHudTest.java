@@ -80,6 +80,17 @@ public final class FpsRedMoonHudTest {
             check(hud.choiceAt(w*.62f, 180*.82f, w, 180)==(available ? 2:0), "scroll gate");
             localized((RenderedTextBlock)field(RedMoonHud.class, "second").get(hud), language);
         }
+        for (boolean crown : new boolean[]{false,true}) {
+            hud.present(100000,1,1,0,1,lab,controls,false,crown);
+            check(hud.choiceAt(w*.5f,180*.45f,w,180)==(crown?3:0),"crown gate");
+            if (crown) localized((RenderedTextBlock)field(RedMoonHud.class,"tribute").get(hud),language);
+        }
+        for (int id = 43; id<=49; id++) {
+            hud.present(id>=47?0:20000,3,id,.4f,id>=47?id-16:0,lab,controls,false,false);
+            localized(cue,language);
+            if (id>=47) localized(line,language);
+            check(health.visible==(id<47),"mercy letterbox");
+        }
         hud.destroy();
     }
 

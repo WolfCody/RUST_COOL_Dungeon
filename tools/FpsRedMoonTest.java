@@ -51,6 +51,15 @@ public final class FpsRedMoonTest {
         }
         int[] saved = court.bossState().clone();
         int hp = Dungeon.hero.HP;
+        int gold = Dungeon.gold;
+        try (RustFpsBridge lab = new RustFpsBridge(null,true)) {
+            check(lab.hasMoonCrown(), "LAB crown preview unavailable");
+            lab.chooseMoonReply(3);
+            lab.chooseMoonReply(3);
+            for (int i=0;i<550;i++) tick(lab);
+            check(!lab.moonSealed() && gold == Dungeon.gold && !Statistics.amuletObtained
+                    && !court.defeated(), "LAB changed campaign rewards");
+        }
         SPDSettings.wolfLive(false);
         try (RustFpsBridge lab = new RustFpsBridge(null,true)) {
             check(lab.worldMeshVertexCount()==vertices,"LAB must use same court mesh");
@@ -249,6 +258,40 @@ public final class FpsRedMoonTest {
         for (com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob mob : Dungeon.level.mobs) {
             check(!(mob instanceof TownResident) || ((TownResident)mob).role != TownResident.Role.DZEK_FREE,
                     "knight leaked into new campaign");
+        }
+        initFloor(26,4960123L);
+        floor = FpsLevelSnapshot.captureCurrentFloor();
+        court = (RedMoonLevel)Dungeon.level;
+        int beforeGold = Dungeon.gold;
+        F1 preserved = new F1();
+        Dungeon.hero.belongings.backpack.items.add(preserved);
+        try (RustFpsBridge ending = new RustFpsBridge(floor)) {
+            ending.chooseMoonReply(3);
+            check(!ending.hasMoonCrown() && ending.moonBossFrame()[MOON_LINE]==1, "free crown");
+            com.shatteredpixel.shatteredpixeldungeon.items.KingsCrown crown =
+                    new com.shatteredpixel.shatteredpixeldungeon.items.KingsCrown();
+            Dungeon.hero.belongings.backpack.items.add(crown);
+            Dungeon.quickslot.setSlot(0,crown);
+            ending.chooseMoonReply(3);
+            ending.chooseMoonReply(1);
+            check(ending.hasMoonCrown() && ending.moonBossFrame()[MOON_LINE]==1,"cancel lost crown");
+            ending.chooseMoonReply(3);
+            ending.chooseMoonReply(3);
+            ending.chooseMoonReply(3);
+            check(ending.moonCinematic() && !Dungeon.hero.belongings.backpack.contains(crown)
+                    && Dungeon.quickslot.getItem(0)==null,"crown debit");
+            for(int i=0;i<200;i++) tick(ending);
+            check(!court.defeated() && Dungeon.gold==beforeGold && !RedMoonLevel.ritualActive(),"early reward");
+        }
+        try (RustFpsBridge ending = new RustFpsBridge(floor)) {
+            check(ending.moonBossFrame()[MOON_ACTION]==48,"lost pardon");
+            for(int i=0;i<430;i++) tick(ending);
+            check(court.defeated() && !court.locked && Statistics.amuletObtained && Dungeon.gold==beforeGold+1500
+                    && Dungeon.hero.belongings.backpack.contains(preserved),"mercy settlement");
+        }
+        try (RustFpsBridge cleared = new RustFpsBridge(floor)) {
+            tick(cleared);
+            check(Dungeon.gold==beforeGold+1500 && !cleared.moonSealed(),"repeated mercy");
         }
         initFloor(27,4960123L);
         check(Dungeon.level instanceof LastLevel,"Amulet floor missing");

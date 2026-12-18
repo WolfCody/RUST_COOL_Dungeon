@@ -884,6 +884,38 @@ fn pose(action: i32, t: f32, clock: f32) -> Pose {
             },
             smooth(t * 1.15),
         ),
+        47..=49 => {
+            let receive = Pose {
+                hand: [0.43, 0., 1.01],
+                angles: [1.19, 0.04, 0.72],
+                free: [-0.38, 0.61, 1.22],
+                spine: [-0.23, 0.17, 0.],
+                nod: -0.28,
+                ..ready
+            };
+            let salute = Pose {
+                free: [-0.16, 0.29, 1.29],
+                hand: [0.34, 0.22, 1.28],
+                angles: [0.78, 1.34, 0.44],
+                spine: [0.04, 0.21, 0.],
+                nod: -0.38,
+                ..ready
+            };
+            let offer = Pose {
+                hand: [0.58, 0.11, 1.04],
+                angles: [1.08, -0.13, 0.74],
+                free: [-0.24, 0.64, 1.23],
+                nod: 0.11,
+                ..ready
+            };
+            match action {
+                47 => ready.mix(receive, smooth(t * 1.4)),
+                48 => receive.mix(salute, smooth(t * 1.4)),
+                _ => salute
+                    .mix(offer, smooth(t * 2.5))
+                    .mix(ready, smooth((t - 0.68) / 0.32)),
+            }
+        }
         43..=46 => {
             use dungeon_core::red_moon_floor::{CLAW_CONTACT, FALL_CONTACT};
             let claws = action <= 44;
@@ -1089,7 +1121,7 @@ pub fn write_palette(
             .into_iter()
             .chain([yaw, phase, time])
             .all(f32::is_finite)
-        || !(0..=46).contains(&action)
+        || !(0..=49).contains(&action)
     {
         return false;
     }
@@ -1244,7 +1276,7 @@ mod tests {
     fn blade_grip_tracks_palm_and_root_stays_on_floor() {
         let pos = [12., 15., 0.25];
         let mut p = [0.; PALETTE_FLOATS + 2];
-        for action in 0..=46 {
+        for action in 0..=49 {
             for step in 0..=64 {
                 let phase = step as f32 / 64.;
                 assert!(write_palette(pos, 1.65, action, phase, phase * 3., &mut p));
@@ -1292,6 +1324,9 @@ mod tests {
             (44, 0),
             (45, 46),
             (46, 0),
+            (47, 48),
+            (48, 49),
+            (49, 0),
         ] {
             assert!(write_palette([0.; 3], 0., a, 1., 1., &mut p));
             let end = p;
@@ -1305,7 +1340,7 @@ mod tests {
         let emitter = world(&p, 5, [-0.617, 0.033, 0.97]);
         let brow = world(&p, 1, [0., 0.08, 1.59]);
         assert!(emitter[2] > brow[2]);
-        assert!(!write_palette([0.; 3], 0., 47, 0., 1., &mut p));
+        assert!(!write_palette([0.; 3], 0., 50, 0., 1., &mut p));
     }
 
     #[test]

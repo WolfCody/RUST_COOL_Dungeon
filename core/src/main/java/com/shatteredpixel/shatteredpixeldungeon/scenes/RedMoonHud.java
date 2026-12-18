@@ -15,6 +15,11 @@ final class RedMoonHud extends Group {
     private static final int[] STAGE_TINT = {0, 0xE3B271, 0xF66950, 0xE5325F};
     // Same top-origin rectangles for drawing and touch. Leave the stick, wheel and attack pads clear.
     private FpsHudLayout.Rect leftBox, rightBox;
+    private final FpsHudLayout.Rect crownBox = new FpsHudLayout.Rect(.368f,.394f,.264f,.110f);
+    private final ColorBlock crown = block(0x492D14,.97f);
+    private final RenderedTextBlock tribute = label(7,0xFFD179);
+    private final String crownLabel = msg("crown");
+    private boolean lastCrown;
     private final ColorBlock plate = block(0x100B11, .91f);
     private final ColorBlock track = block(0x5B252D, 1f);
     private final ColorBlock blood = block(0xFF5453, 1f);
@@ -33,7 +38,7 @@ final class RedMoonHud extends Group {
     private final RenderedTextBlock first = label(7, 0x95F8ED);
     private final RenderedTextBlock second = label(7, 0xFFB5AC);
     private final String[] phases = new String[4], shortPhases = new String[4];
-    private final String[] lines = new String[30], cues = new String[47], replies = new String[6];
+    private final String[] lines = new String[34], cues = new String[50], replies = new String[8];
     private final String returnHint = msg("lab"), descendHint = msg("descend"), withAmulet = msg("return_amulet"), noScroll = msg("no_scroll");
     private int width, height, lastHp = -1, lastLine = -1, lastPhase = -1, lastCue = -1;
     private FpsHudLayout.Controls lastControls;
@@ -51,7 +56,7 @@ final class RedMoonHud extends Group {
         for (int i = 1; i < lines.length; i++) lines[i] = msg("line" + i);
         for (int i = 0; i < replies.length; i++) replies[i] = msg("reply" + i);
         for (int id : new int[]{5, 8, 10, 12, 14, 15, 18, 19, 20, 21, 22, 23, 24,
-                25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 43, 44, 45, 46}) cues[id] = msg("cue" + id);
+                25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 43, 44, 45, 46, 47, 48, 49}) cues[id] = msg("cue" + id);
     }
 
     private static String msg(String key) {
@@ -98,21 +103,29 @@ final class RedMoonHud extends Group {
 
     int choiceAt(float x, float y, float screenWidth, float screenHeight) {
         if (!visible || !left.visible || leftBox == null) return 0;
+        if (crown.visible && crownBox.contains(x,y,screenWidth,screenHeight)) return 3;
         if (leftBox.contains(x, y, screenWidth, screenHeight)) return 1;
-        if (rightBox.contains(x, y, screenWidth, screenHeight)) return lastOffer && !lastCleanse ? 0 : 2;
+        if (rightBox.contains(x, y, screenWidth, screenHeight)) return lastLine == 30 ? (lastCrown ? 3 : 0) : lastOffer && !lastCleanse ? 0 : 2;
         return 0;
     }
 
     void present(float hp, int phase, int action, float progress, int dialogue, boolean lab,
                  FpsHudLayout.Controls controls, boolean canCleanse) {
+        present(hp, phase, action, progress, dialogue, lab, controls, canCleanse, false);
+    }
+
+    void present(float hp, int phase, int action, float progress, int dialogue, boolean lab,
+                 FpsHudLayout.Controls controls, boolean canCleanse, boolean hasCrown) {
         if (Camera.main == null) return;
         visible = true;
         FpsHudLayout.Readouts lanes = controls.readouts;
-        boolean ending = action >= 36 && action <= 39 && !(action >= 38 && progress >= 1f);
+        boolean ending = (action >= 36 && action <= 39 && !(action >= 38 && progress >= 1f))
+                || (action >= 47 && action <= 49 && !(action == 49 && progress >= 1f));
         boolean offer = action == 37 && progress >= 1f;
         boolean ritual = (action >= 20 && action <= 22) || ending;
         boolean resized = width != Camera.main.width || height != Camera.main.height
-                || lastControls != controls || ritual != lastRitual || offer != lastOffer || canCleanse != lastCleanse;
+                || lastControls != controls || ritual != lastRitual || offer != lastOffer || canCleanse != lastCleanse || hasCrown != lastCrown;
+        lastCrown = hasCrown;
         lastRitual = ritual;
         lastOffer = offer;
         lastCleanse = canCleanse;
@@ -157,7 +170,7 @@ final class RedMoonHud extends Group {
             blood.visible = !ritual && current > 0;
             place(blood, x, y + h * .81f, w * current / MAX_HP, h * .19f);
         }
-        int signal = !offer && (ending || action < 36 || action >= 43) && action >= 0 && action < cues.length && cues[action] != null ? action : 0;
+        int signal = !offer && (ending || action < 36 || (action >= 43 && action <= 46)) && action >= 0 && action < cues.length && cues[action] != null ? action : 0;
         if (resized || signal != lastCue) {
             lastCue = signal;
             cue.visible = cuePlate.visible = signal > 0;
@@ -176,7 +189,9 @@ final class RedMoonHud extends Group {
         int id = dialogue >= 1 && dialogue < lines.length ? dialogue : current == 0 ? -2 : 0;
         if (resized || id != lastLine) {
             lastLine = id;
-            boolean choices = offer || (!ritual && id >= 1 && id <= 3);
+            boolean choices = offer || (!ritual && ((id >= 1 && id <= 3) || id == 30));
+            crown.visible = tribute.visible = id == 1 && hasCrown;
+            if (crown.visible) reply(crown, tribute, crownBox, crownLabel);
             left.visible = right.visible = first.visible = second.visible = choices;
             speech.visible = stripe.visible = line.visible = id != 0;
             if (line.visible) {
@@ -188,8 +203,8 @@ final class RedMoonHud extends Group {
                         .276f, top, .448f, panelHeight);
             }
             if (choices) {
-                int pair = offer ? 4 : id == 1 ? 0 : 2;
-                right.hardlight(offer && !canCleanse ? 0x29232B : 0x451F25);
+                int pair = id == 30 ? 6 : offer ? 4 : id == 1 ? 0 : 2;
+                right.hardlight(id == 30 ? (hasCrown ? 0x573813 : 0x29232B) : offer && !canCleanse ? 0x29232B : 0x451F25);
                 reply(left, first, leftBox, replies[pair]);
                 reply(right, second, rightBox, offer && !canCleanse ? noScroll : replies[pair+1]);
             }
