@@ -188,6 +188,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private static final String SCENE_LIGHT = String.join("\n",
             "uniform sampler2D u_townLight;",
             "uniform vec2 u_townScale;",
+            "uniform float u_dzekDawn;",
             "uniform vec2 u_dungeonScale;",
             "uniform float u_townTime;",
             "uniform float u_flashlightRange;",
@@ -383,7 +384,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "    vec3 dusk = mix(vec3(0.39,0.22,0.24), vec3(0.045,0.08,0.17), smoothstep(0.0,0.7,dir.z));",
             "    vec3 star = floor(dir * 136.0);",
             "    float glint = fract(sin(dot(star, vec3(19.61,72.43,8.71))) * 13187.0);",
-            "    fragColor = vec4(dusk + vec3(step(0.998,glint) * dir.z * 0.67), 1.0);",
+            "    if (u_dzekDawn > 0.5) {",
+            "      vec3 sun = normalize(vec3(-0.92,0.25,0.16));",
+            "      float facing = max(dot(dir,sun),0.0);",
+            "      float horizon = smoothstep(0.0,0.65,dir.z);",
+            "      vec3 dawn = mix(vec3(0.59,0.31,0.21),vec3(0.15,0.29,0.46),horizon);",
+            "      dawn += vec3(0.48,0.24,0.075) * pow(facing,8.0) * (1.0-horizon);",
+            "      vec3 solar = vec3(1.0,0.94,0.71);",
+            "      fragColor = vec4(mix(dawn,solar,smoothstep(0.9990,0.9996,facing)),1.0);",
+            "    } else fragColor = vec4(dusk + vec3(step(0.998,glint) * dir.z * 0.67), 1.0);",
             "    return;",
             "  } else if (surface && abs(v_color.a - 0.71) < 0.002) {",
             "    albedo = texture(u_gallery, v_uv).rgb;",
@@ -411,7 +420,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  if (dungeon) lit += albedo * dungeonLight(v_worldPos + normal * 0.15);",
             "  if (town) {",
             "    vec3 dusk = vec3(0.50, 0.57, 0.75) * (0.85 + 0.45 * diffuse);",
-            "    lit = albedo * (dusk + townLight(v_worldPos + normal * 0.12));",
+            "    vec3 dawn = vec3(0.70,0.65,0.59) + vec3(0.55,0.31,0.12) * diffuse;",
+            "    lit = albedo * (mix(dusk,dawn,u_dzekDawn) + townLight(v_worldPos + normal * 0.12));",
             "    if (surface && abs(v_color.a - 0.76) < 0.002) lit = albedo * 1.55;",
             "  }",
             "  vec3 toFlash = u_flashPos - v_worldPos;",
@@ -492,7 +502,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float cone = smoothstep(0.82, 0.95, cosine) * beamFade(d * cosine);",
             "  float light = 0.18 + cone * 1.55 / (1.0 + 0.10 * d + 0.12 * d * d) * u_flashlightIntensity;",
             "  vec3 lit = texel.rgb * (vec3(0.18) + u_flashlightColor * (light - 0.18));",
-            "  if (u_townScale.x > 0.0) lit += texel.rgb * (vec3(0.35, 0.38, 0.48) + townLight(v_worldPos));",
+            "  if (u_townScale.x > 0.0) lit += texel.rgb * (mix(vec3(0.35,0.38,0.48),vec3(0.62,0.56,0.47),u_dzekDawn) + townLight(v_worldPos));",
             "  if (u_dungeonScale.x > 0.0) lit += texel.rgb * dungeonLight(v_worldPos);",
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
@@ -1819,6 +1829,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     private void setSceneLight(ShaderProgram shader) {
         shader.setUniformf("u_flashlightRange", flashlightRange);
+        shader.setUniformf("u_dzekDawn", freeDzekPose != null && townLightmap != null ? 1f : 0f);
         shader.setUniformf("u_dungeonScale", 0f, 0f);
         if (dungeonLightmap != null) {
             shader.setUniformi("u_townLight", 4);
@@ -1842,7 +1853,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
         worldShader.setUniformMatrix("u_model", model);
         worldShader.setUniformf("u_cameraPos",
                 camera.position.x, camera.position.y, camera.position.z);
-        worldShader.setUniformf("u_sunDirection", -0.34f, 0.46f, 0.82f);
+        if (freeDzekPose != null && townLightmap != null)
+            worldShader.setUniformf("u_sunDirection", -0.92f, 0.25f, 0.16f);
+        else worldShader.setUniformf("u_sunDirection", -0.34f, 0.46f, 0.82f);
         worldShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
         worldShader.setUniformf("u_fogDensity", camera == worldCamera
                 ? Math.max(fogDensity, blindnessFog) : fogDensity);
