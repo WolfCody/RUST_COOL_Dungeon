@@ -170,6 +170,7 @@ public final class RustFpsScene extends PixelScene {
     private static boolean pendingRedMoon;
     private boolean redMoon;
     private RedMoonHud moonHud;
+    private final FpsScore score = new FpsScore();
     private boolean openingAlchemy;
     private AlchemyPause returningFromAlchemy;
 
@@ -1205,6 +1206,7 @@ public final class RustFpsScene extends PixelScene {
     @Override
     public void onPause() {
         copyCampaignLoadout();
+        score.pause();
         if (townJukebox != null) townJukebox.pause();
         clearInputState();
         if (drivingSurfaceCar) stopSurfaceDrive(false);
@@ -5013,6 +5015,7 @@ public final class RustFpsScene extends PixelScene {
                 throwStack = null;
                 refreshTacticalItems();
             }
+            score.present(bridge.score());
             if (katanaEquipped() && ((int)bridge.state()[RustFpsBridge.EVENT_FLAGS]
                     & RustFpsBridge.EVENT_WEAPON_SWITCH) != 0) {
                 showFpsHudFeedback(townText("katana_alloy"));
@@ -8028,6 +8031,7 @@ public final class RustFpsScene extends PixelScene {
             bridge = null;
         }
         RustGameModeBridge.leaveFpsMode();
+        score.close();
         if (townJukebox != null) townJukebox.detach();
         if (musicStateCaptured) {
             Music.INSTANCE.enable(townJukebox == null ? previousMusicEnabled : SPDSettings.music());

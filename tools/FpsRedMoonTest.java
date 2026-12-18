@@ -40,6 +40,7 @@ public final class FpsRedMoonTest {
         try (RustFpsBridge b = new RustFpsBridge(floor)) {
             vertices = b.worldMeshVertexCount();
             float[] pose = b.moonBossPalette();
+            check(b.score()==1, "intro ambience");
             check(pose != null && pose[MOON_HP]==100000 && pose[MOON_LINE]==1, "court intro");
             float[] model = b.moonBossVertices();
             check(model != null && model.length>360 && model.length%36==0, "boss triangles");
@@ -84,6 +85,7 @@ public final class FpsRedMoonTest {
                 float[] frame = lab.moonBossFrame(), state = lab.state();
                 x = state[PLAYER_X]; y = state[PLAYER_Y];
                 int action = (int)frame[MOON_ACTION];
+                check(lab.score()==(state[PLAYER_ALIVE]>0 ? 2 : 0), "duel score");
                 check(state[ACTIVE_WEAPON]==BERSERK && lab.moonSealed(), "gun selection escaped seal");
                 check(lab.reserveThrow(4)==0, "grenade reserve escaped seal");
                 if (action>=20 && action<=22) {
@@ -149,6 +151,7 @@ public final class FpsRedMoonTest {
             court.syncBossState(words,false);
             try (RustFpsBridge resumed = new RustFpsBridge(floor)) {
                 float[] frame = resumed.moonBossPalette();
+                check(resumed.score()==(action<34?2:3),"phase score on restore");
                 check(frame != null && frame[MOON_ACTION]==action && !resumed.moonCinematic(),
                         "late-phase pose failed to restore: "+action);
                 float[] fx = new float[MOON_FX_FLOATS];
@@ -284,7 +287,7 @@ public final class FpsRedMoonTest {
             check(!court.defeated() && Dungeon.gold==beforeGold && !RedMoonLevel.ritualActive(),"early reward");
         }
         try (RustFpsBridge ending = new RustFpsBridge(floor)) {
-            check(ending.moonBossFrame()[MOON_ACTION]==48,"lost pardon");
+            check(ending.score()==1 && ending.moonBossFrame()[MOON_ACTION]==48,"lost pardon");
             for(int i=0;i<430;i++) tick(ending);
             check(court.defeated() && !court.locked && Statistics.amuletObtained && Dungeon.gold==beforeGold+1500
                     && Dungeon.hero.belongings.backpack.contains(preserved),"mercy settlement");

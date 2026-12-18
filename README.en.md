@@ -12,6 +12,12 @@ Rust Dungeon is an independent **DzekiWolf** fan project based on Shattered Pixe
 
 **[Download the Android alpha](https://github.com/WolfCody/RUST_COOL_Dungeon/releases)** · [Android builds](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/workflows/android.yml?query=branch%3Amain0) · [Report a bug](https://github.com/WolfCody/RUST_COOL_Dungeon/issues/new) · [DzekiWolf on YouTube](https://youtube.com/@dzekiwolf)
 
+## Eclipse Fang
+
+Switch once past Berserk in 3D to draw the tungsten katana, forged with 50% meteoric iron. Hold Slash for crossing cuts, aim a Thrust at one target, or time a perfect parry for a stronger riposte. Try the duel in **LAB → Red Moon**. Keep the Dwarf King's crown for an extra choice.
+
+**Final phase music** — “Saiga Requiem” by [BaddySpring on Yandex Music](https://share.google/7pVshyd8mbwNUsBZP). The original loops “Under the Stone” and “Blood Meridian” accompany exploration and the opening phases of the duel.
+
 ## Gameplay screenshots
 
 Screenshots from Android development builds. The interface may change.

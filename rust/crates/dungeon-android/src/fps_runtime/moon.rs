@@ -51,6 +51,21 @@ pub(super) fn blade_cue(action: i32) -> u32 {
 }
 
 impl AndroidFpsSession {
+    /// Select a streamed asset using the committed simulation state. No
+    /// second combat clock, including after restoring a phase-III save.
+    fn score(&self) -> jint {
+        if !self.runtime.player_health().vitals().is_alive() {
+            return 0;
+        }
+        match self.runtime.red_moon_boss() {
+            Some(boss) if boss.action == 1 || boss.hp == 0 => 1,
+            Some(boss) if boss.phase() == 3 => 3,
+            Some(_) => 2,
+            None if self.depth > 0 || self.moon_court => 1,
+            _ => 0, // Keep Wolf Haven's spatial jukebox and equipment labs independent.
+        }
+    }
+
     fn enter_moon(&mut self, cleared: bool, words: &[i32]) -> bool {
         // A pre-expansion Amulet save can also have depth 26.
         if self.depth != 26
@@ -249,6 +264,17 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return std::ptr::null_mut();
     }
     output.into_raw()
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeScore(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jint {
+    let mut guard = sessions();
+    get_session_mut(&mut guard, handle).map_or(0, |session| session.score())
 }
 
 /// Effects are bounded, deterministic triangles; Java only uploads the live prefix.
