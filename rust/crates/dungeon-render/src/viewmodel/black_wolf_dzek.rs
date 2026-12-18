@@ -264,7 +264,8 @@ pub(super) fn replace_skinned_arms(
             };
             let offset = count * stride + i * GPU_VIEWMODEL_VERTEX_STRIDE;
             // Inverse of the skinned rigs' glTF-to-viewmodel rest basis.
-            output[offset..offset + GPU_VIEWMODEL_VERTEX_STRIDE].copy_from_slice(&[
+            let vertex = &mut output[offset..offset + GPU_VIEWMODEL_VERTEX_STRIDE];
+            vertex.copy_from_slice(&[
                 position[0],
                 position[1],
                 position[2],
@@ -278,6 +279,18 @@ pub(super) fn replace_skinned_arms(
                 1.0,
                 1.0,
             ]);
+            if kind == ViewmodelKind::Katana {
+                if hand == 0 {
+                    // The model's local x axis identifies the forearm in
+                    // both guard and cuts; the fitted position no longer
+                    // has a linear wrist-to-shoulder axis.
+                    super::berserk::bind_katana_grip(vertex, (-point[0] - 0.10) / 0.58);
+                } else {
+                    vertex[4] = 9.0;
+                    let arm = ((0.34 + position[2]) / 0.34).clamp(0.0, 1.0);
+                    vertex[5] = arm * arm * (3.0 - 2.0 * arm);
+                }
+            }
         }
         count += 1;
     }
@@ -307,7 +320,9 @@ impl DzekMotion {
             ViewmodelKind::DesertEagle => (3.6, 4.4),
             ViewmodelKind::Saiga12 => (4.0, 4.6),
             ViewmodelKind::Mk14 => (3.4, 4.0),
-            ViewmodelKind::Ak102 => (2.9, 3.7),
+            // The operator's rifle still pushes back into the shoulder. Keep
+            // the additive viewmodel lift small: camera recoil is separate.
+            ViewmodelKind::Ak102 => (2.9, 1.25),
             ViewmodelKind::JackTheRipper => (1.1, 1.4),
             ViewmodelKind::Berserk | ViewmodelKind::Katana => return,
         };
@@ -396,6 +411,41 @@ mod tests {
         assert!(alignment > 0.98);
         let wrist = berserk_grip_point([-0.85, -0.90, 0.40]);
         assert!(wrist[2] > -0.556);
+    }
+
+    #[test]
+    fn katana_operator_fingers_lock_to_hilt_without_forging_the_paw() {
+        let size = fps_viewmodel_triangle_count().unwrap() * GPU_VIEWMODEL_VERTEX_STRIDE * 3
+            + GPU_VIEWMODEL_METADATA_FLOATS;
+        let mut out = vec![0.0; size];
+        let pose = ViewmodelPose {
+            avatar: ViewmodelAvatar::BlackWolfDzek,
+            ..ViewmodelPose::default()
+        };
+        let count = render_selected_viewmodel_gpu(ViewmodelKind::Katana, pose, &mut out).unwrap();
+        let start = (count - TRIANGLES) * 3 * GPU_VIEWMODEL_VERTEX_STRIDE;
+        let grip = &out[start..start + ARM_TRIANGLES * 3 * GPU_VIEWMODEL_VERTEX_STRIDE];
+        let mut rigid = 0;
+        let mut sleeve = 0;
+        for (vertex, point) in grip.chunks_exact(GPU_VIEWMODEL_VERTEX_STRIDE).zip(
+            arms()
+                .unwrap()
+                .iter()
+                .take(ARM_TRIANGLES)
+                .flat_map(|t| t.points),
+        ) {
+            assert_eq!(&vertex[..3], &berserk_grip_point(point));
+            assert!(vertex[6] <= -1.0);
+            if point[0] >= -0.10 {
+                assert_eq!(&vertex[3..6], &[0., 1., 0.]);
+                rigid += 1;
+            }
+            if point[0] <= -0.68 {
+                assert_eq!(&vertex[3..6], &[1., 9., 1.]);
+                sleeve += 1;
+            }
+        }
+        assert!(rigid > 100 && sleeve > 10);
     }
 
     #[test]
@@ -500,6 +550,44 @@ mod tests {
         let b = hand(&out);
         assert_eq!(&a[..ARM_TRIANGLES * 3], &b[..ARM_TRIANGLES * 3]);
         assert_ne!(&a[ARM_TRIANGLES * 3..], &b[ARM_TRIANGLES * 3..]);
+    }
+
+    #[test]
+    fn operator_ak102_keeps_a_short_model_kick_without_stacking_upward() {
+        use super::super::{bodycam_viewmodel_transform_for, CameraPose, Vec3};
+
+        const DT: f32 = 1.0 / 120.0;
+        // Hold the rendered camera fixed to measure only the additive
+        // weapon-and-paws motion on the actual FPS transform.
+        let camera = CameraPose::new(Vec3::new(4.0, 5.0, 0.55), 0.0, 0.0, 1.52).unwrap();
+        let kind = ViewmodelKind::Ak102;
+        let pose = ViewmodelPose {
+            avatar: ViewmodelAvatar::BlackWolfDzek,
+            ..Default::default()
+        };
+        let transform = |motion: DzekMotion| {
+            bodycam_viewmodel_transform_for(camera, 0.0, 0.0, kind, pose, motion.offsets()).unwrap()
+        };
+        let mut motion = DzekMotion::default();
+        let rest = transform(motion);
+        let mut max_pitch = 0.0_f32;
+        let mut max_rearward = 0.0_f32;
+        let mut max_lift = 0.0_f32;
+        for frame in 0..510 {
+            if frame < 360 && frame % 12 == 0 {
+                motion.shot(kind);
+            }
+            motion.advance(0.0, 0.0, DT, 0.0, false).unwrap();
+            let offset = motion.offsets();
+            max_pitch = max_pitch.max(offset.pitch);
+            max_rearward = max_rearward.max(offset.rearward);
+            max_lift = max_lift.max(transform(motion).muzzle_position.z - rest.muzzle_position.z);
+        }
+        assert!((0.04..=0.10).contains(&max_pitch), "{max_pitch}");
+        assert!((0.08..=0.20).contains(&max_rearward), "{max_rearward}");
+        assert!((0.04..=0.24).contains(&max_lift), "{max_lift}");
+        assert!(motion.offsets().pitch.abs() < 0.0001);
+        assert!(motion.offsets().rearward < 0.0001);
     }
 
     #[test]

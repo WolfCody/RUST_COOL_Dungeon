@@ -86,6 +86,7 @@ configurations { natives }
 
 dependencies {
     implementation project(':core')
+    implementation 'androidx.core:core:1.13.1'
 
     implementation "com.badlogicgames.gdx:gdx-backend-android:$gdxVersion"
     natives "com.badlogicgames.gdx:gdx-platform:$gdxVersion:natives-armeabi-v7a"

@@ -70,6 +70,20 @@ public class AndroidPlatformSupport extends PlatformSupport {
 		AndroidJukeboxTrack.startWorker();
 	}
 	
+    @Override
+    public boolean supportsLabPhoto() {
+        return Gdx.app instanceof AndroidApplication;
+    }
+
+    @Override
+    public void presentLabPhoto(Pixmap image) {
+        if (Gdx.app instanceof AndroidApplication) {
+            AndroidLabPhotos.present((AndroidApplication) Gdx.app, image);
+        } else {
+            super.presentLabPhoto(image);
+        }
+    }
+
 	public void updateDisplaySize(){
 		AndroidLauncher.instance.setRequestedOrientation(
 				ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);

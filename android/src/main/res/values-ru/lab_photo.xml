@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lab_photo_title">Чистый скриншот</string>
+    <string name="lab_photo_details">PNG · %1$d × %2$d</string>
+    <string name="lab_photo_share">Поделиться</string>
+    <string name="lab_photo_save">Сохранить</string>
+    <string name="lab_photo_saved">Скриншот сохранён</string>
+    <string name="lab_photo_saved_downloads">Скриншот сохранён в «Загрузки»</string>
+    <string name="lab_photo_failed">Не удалось снять или экспортировать скриншот</string>
+</resources>
