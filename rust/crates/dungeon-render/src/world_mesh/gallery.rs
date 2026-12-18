@@ -36,7 +36,10 @@ pub(super) fn hang(
     ] {
         let cell = y as usize * WIDTH + x as usize;
         let wall = (y + dy) as usize * WIDTH + (x + dx) as usize;
-        if solid.get(cell) != Some(&false) || walls.get(wall) != Some(&true) {
+        if solid.get(cell) != Some(&false)
+            || walls.get(cell) != Some(&false)
+            || walls.get(wall) != Some(&true)
+        {
             continue;
         }
         let (dx, dy) = (dx as f32, dy as f32);

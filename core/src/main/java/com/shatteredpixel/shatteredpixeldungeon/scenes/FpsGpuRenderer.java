@@ -1389,6 +1389,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             int base = RustFpsBridge.ITEM_DATA_START + index * RustFpsBridge.ITEM_DATA_STRIDE;
             int renderBase = RustFpsBridge.ITEM_RENDER_DATA_START
                     + index * RustFpsBridge.ITEM_RENDER_DATA_STRIDE;
+            if (state[renderBase + 1] < 0f) continue; // Rust marks offstage cells.
             int image = spriteIds != null && index < spriteIds.length
                     ? spriteIds[index] : ItemSpriteSheet.SOMETHING;
             com.watabou.utils.RectF itemFrame = ItemSpriteSheet.film.get(image);
@@ -2523,6 +2524,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             int visualKind = Math.max(0, (int)state[base + 4]);
             int renderBase = RustFpsBridge.ENEMY_RENDER_DATA_START
                     + index * RustFpsBridge.ENEMY_RENDER_DATA_STRIDE;
+            if (state[renderBase + 3] < 0f) continue; // Do not draw a proxy either.
 
             if (visualKind == FpsEnemySpriteCatalog.RAT) {
                 if (state[renderBase + 3] < 0.5f) {
@@ -3335,6 +3337,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             int stack = Math.max(1, (int)state[base + 3]);
             int renderBase = RustFpsBridge.ITEM_RENDER_DATA_START
                     + index * RustFpsBridge.ITEM_RENDER_DATA_STRIDE;
+            if (state[renderBase + 1] < 0f) continue;
             float floorZ = Float.isFinite(state[renderBase]) ? state[renderBase] : 0.0f;
             int visual = Math.max(0, Math.min(13, (int)state[renderBase + 1]));
             // The Java renderer emits prop vertices relative to local Z=0.

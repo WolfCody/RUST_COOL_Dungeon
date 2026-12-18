@@ -807,6 +807,7 @@ public final class RustFpsScene extends PixelScene {
                 || ((SurfaceTownLevel)Dungeon.level).residentAt(talkingResident.pos) != talkingResident
                 || Dungeon.hero == null || !Dungeon.hero.isAlive() || bridge == null) return;
         if (TownResident.purchaseTavernDrink(strength)) {
+            refreshTacticalItems();
             radioShopStatus = tavernStock();
         } else {
             int price = TownResident.tavernPrice(strength);
@@ -815,11 +816,14 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private void useTavernBottle(TavernBottle bottle) {
-        if (Dungeon.hero == null || bridge == null) return;
+        if (!live || redMoon || Dungeon.hero == null || bridge == null || rejectSleepingAction()) return;
         if (bottle.quantity() == 0 || !isCampaignItemOwned(bottle)) {
             showFpsHudFeedback(townText("no_bottles"));
         } else if (Dungeon.hero.startTavernDrink(bottle)) {
-            bridge.setTavernImpairment(bottle.strength);
+            bridge.setTavernImpairment(Dungeon.hero.tavernStrength());
+            Item.updateQuickslot();
+            refreshTacticalItems();
+            if (inventoryOpen) setInventoryOpen(false);
             showFpsHudFeedback(townText(bottle.strength == 1 ? "ale_used" : "wolf_used"));
         } else {
             showFpsHudFeedback(townText("active", Dungeon.hero.tavernSeconds()));
@@ -1018,6 +1022,7 @@ public final class RustFpsScene extends PixelScene {
             take2DPrism();
             restoreCampaignFractures();
         }
+        findArcadeCabinet();
         if (activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()) {
             loadoutOwner = Dungeon.hero;
             mirroredCripple = bridge.state()[RustFpsBridge.STATUS_CRIPPLE_SECONDS];
@@ -1288,7 +1293,7 @@ public final class RustFpsScene extends PixelScene {
                 && (!(item instanceof F1) || bridge == null || !bridge.moonSealed())
                 && (!FpsExoticPotionCatalog.isExotic(item) || FpsExoticPotionCatalog.code(item) > 0)
                 && (!(item instanceof ExoticScroll) || directExoticScrollCode(item) != 0)
-                && (tacticalFamily(item) >= 0 || item instanceof F1);
+                && (tacticalFamily(item) >= 0 || item instanceof TavernBottle || item instanceof F1);
     }
 
     private Item tacticalItemAt(int slot) {
@@ -1308,6 +1313,17 @@ public final class RustFpsScene extends PixelScene {
         if (isTacticalQuickItem(throwStack)
                 && FpsWheelInventory.indexOf(tacticalScratch, throwStack) < 0
                 && isCampaignItemOwned(throwStack)) tacticalScratch[FIELD_THROW_SLOT] = throwStack;
+        // Give the two original owned drinks idle sectors ahead of auto-filled items.
+        // Never replace explicit quickslots or the reserved grenade sector.
+        for (Item item : tacticalItems) {
+            if (item instanceof TavernBottle && isTacticalQuickItem(item) && isCampaignItemOwned(item)) {
+                FpsWheelInventory.retain(tacticalScratch, FpsWheelInventory.indexOf(tacticalItems, item), item);
+            }
+        }
+        for (Item item : Dungeon.hero.belongings.backpack) {
+            if (item instanceof TavernBottle && isTacticalQuickItem(item)
+                    && !FpsWheelInventory.offer(tacticalScratch, item)) break;
+        }
         // Keep unassigned items stable when a pickup changes the backpack order.
         for (int i = 0; i < tacticalItems.length; i++) {
             Item item = tacticalItems[i];
@@ -1548,6 +1564,10 @@ public final class RustFpsScene extends PixelScene {
 
     /** UI only forwards the owned item and saved appearance; Rust resolves the contact. */
     private boolean useTacticalItem(Item item) {
+        if (item instanceof TavernBottle && tacticalScrollSource == null) {
+            useTavernBottle((TavernBottle)item);
+            return true;
+        }
         if (item instanceof Waterskin && tacticalScrollSource == null)
             return startWaterskin((Waterskin)item);
         if (tacticalFamily(item) < 0 && tacticalScrollSource == null) return false;
@@ -2911,8 +2931,6 @@ public final class RustFpsScene extends PixelScene {
                 openRadioShop();
             }
             showFpsHudFeedback("FIELD RADIO");
-        } else if (item instanceof TavernBottle) {
-            useTavernBottle((TavernBottle)item);
         } else if (item instanceof RadioMedkit) {
             useRadioMedkitInternal((RadioMedkit)item);
             showFpsHudFeedback(radioShopStatus);
@@ -3629,6 +3647,38 @@ public final class RustFpsScene extends PixelScene {
     private static final int INTERACTION_CAR = 9;
     private static final int INTERACTION_DUNGEON_UI = 10;
     private static final int INTERACTION_DARTS = 11;
+    private static final int INTERACTION_ARCADE = 31;
+    private int arcadeCabinetCell;
+    private boolean arcadeSpinning;
+    private int lastArcadeFrame;
+
+    private void findArcadeCabinet() {
+        arcadeCabinetCell = live && bridge != null && Dungeon.level instanceof SurfaceTownLevel
+                ? bridge.townArcade(3, 0) : 0;
+    }
+
+    private void updateArcadeReels() {
+        if (!arcadeSpinning) return;
+        int frame = bridge.townArcade(0, 0);
+        if (frame == 0) {
+            arcadeSpinning = false;
+            return;
+        }
+        if (lastArcadeFrame == frame) return;
+        lastArcadeFrame = frame;
+        String left = townText("arcade_symbol_" + (frame & 3));
+        String middle = townText("arcade_symbol_" + (frame >>> 2 & 3));
+        String right = townText("arcade_symbol_" + (frame >>> 4 & 3));
+        int settled = frame >>> 6 & 3;
+        if (settled == 3) {
+            arcadeSpinning = false;
+            showFpsHudFeedback(townText("arcade_result", left, middle, right,
+                    frame >>> 24 & 15, frame >>> 8 & 65535));
+        } else {
+            showFpsHudFeedback(townText("arcade_reels", left, middle, right));
+        }
+    }
+
     private static final int INTERACTION_SHELF = 14;
     private static final int INTERACTION_ALCHEMY = 15;
     private static final int INTERACTION_LIFT = 13;
@@ -3735,6 +3785,10 @@ public final class RustFpsScene extends PixelScene {
 
         if (townJukebox != null && townJukebox.reachable(cell, Dungeon.hero.pos)) {
             return new FpsInteractionTarget(cell, INTERACTION_JUKEBOX, townJukebox.text("panel"), null);
+        }
+        if (arcadeCabinetCell > 0 && cell == arcadeCabinetCell
+                && level instanceof SurfaceTownLevel && bridge != null && bridge.townArcade(1, cell) == 1) {
+            return new FpsInteractionTarget(cell, INTERACTION_ARCADE, townText("arcade_play"), null);
         }
         if (level instanceof SurfaceTownLevel && level.map[cell] == Terrain.WALL
                 && TavernDarts.nativeAtBoard(level.width(), level.height(), Dungeon.hero.pos, cell)) {
@@ -3897,6 +3951,14 @@ public final class RustFpsScene extends PixelScene {
         if (target.kind == INTERACTION_JUKEBOX) {
             if (townJukebox == null || !townJukebox.reachable(target.cell, Dungeon.hero.pos)) return false;
             openJukeboxPanel(target.cell);
+            return true;
+        }
+        if (target.kind == INTERACTION_ARCADE) {
+            if (!(Dungeon.level instanceof SurfaceTownLevel) || bridge == null
+                    || bridge.townArcade(2, target.cell) != 1) return false;
+            lastArcadeFrame = 0;
+            arcadeSpinning = true;
+            updateArcadeReels();
             return true;
         }
         if (target.kind == INTERACTION_DARTS) {
@@ -4432,9 +4494,6 @@ public final class RustFpsScene extends PixelScene {
         } else if (item instanceof OperatorRadio) {
             openRadioShop();
             backpackStatus = "FIELD RADIO OPENED";
-        } else if (item instanceof TavernBottle) {
-            useTavernBottle((TavernBottle)item);
-            setInventoryOpen(false);
         } else if (item instanceof RadioMedkit) {
             useRadioMedkitInternal((RadioMedkit)item);
             selectedBackpackReference = null;
@@ -4949,6 +5008,7 @@ public final class RustFpsScene extends PixelScene {
             }
             int fixedSteps = (int)bridge.state()[RustFpsBridge.FIXED_STEPS];
             collectDartResult();
+            updateArcadeReels();
             advanceForesight(fixedSteps);
             advanceFeatherFall(fixedSteps);
             finishTacticalScroll();
@@ -5541,7 +5601,14 @@ public final class RustFpsScene extends PixelScene {
         }
 
         @Override
+        public boolean keyDown(int keycode) {
+            if (bossIntro != null) bossIntro.dismissOnPress();
+            return false;
+        }
+
+        @Override
         public boolean touchDown(int screenX, int screenY, int pointer, int button) {
+            if (bossIntro != null) bossIntro.dismissOnPress();
             if (inCabin && runtimeFailure == null) return true;
             if (campaignDialogue || ascensionPromptOpen()) return false;
             if (pointer < 0 || pointer >= MAX_POINTERS) return true;
@@ -6820,7 +6887,7 @@ public final class RustFpsScene extends PixelScene {
             }
             if (!redMoon && Dungeon.hero != null && Dungeon.hero.tavernStrength() > 0) {
                 if (activeDebuffs.length() > 0) activeDebuffs.append(" / ");
-                activeDebuffs.append(Dungeon.hero.tavernStrength() == 1 ? "ALE " : "WOLF ")
+                activeDebuffs.append("BUZZ x").append(Dungeon.hero.tavernStrength()).append(" ")
                         .append(Dungeon.hero.tavernSeconds()).append("s");
             }
             if (activeDebuffs.length() > 0) {

@@ -281,6 +281,13 @@ public final class RustFpsBridge implements AutoCloseable {
     public boolean dartRoomActive() { return dartRoomActive; }
 
     private static native int nativeWorldDarts(long handle, int command, int cell);
+    public int townArcade(int action, int cell) {
+        requireOpen();
+        return nativeTownArcade(handle, action, cell);
+    }
+
+    private static native int nativeTownArcade(long handle, int action, int cell);
+
     public int worldDarts(int command, int cell) {
         int status = handle == 0 ? 0 : nativeWorldDarts(handle, command, cell);
         // Non-poll commands don't consume a pending impact/achievement, even
@@ -1714,11 +1721,15 @@ public final class RustFpsBridge implements AutoCloseable {
             int family, int appearance, int quantity, int targetFamily, int targetAppearance,
             int targetQuantity);
     public int bossIntro(int kind, boolean engaged, long nowNs, float[] packet) {
-        return handle == 0 ? -1 : nativeBossIntro(handle, kind, engaged, nowNs, packet);
+        return handle == 0 ? -1 : nativeBossIntro(handle, kind, engaged, nowNs, false, packet);
+    }
+
+    public void dismissBossIntro(int kind, float[] packet) {
+        if (handle != 0) nativeBossIntro(handle, kind, false, 0L, true, packet);
     }
 
     private static native int nativeBossIntro(long handle, int kind, boolean engaged,
-            long nowNs, float[] packet);
+            long nowNs, boolean dismiss, float[] packet);
 
     private static native int nativeTacticalScroll(long handle, long token, int action);
     private static native int nativeTacticalGesture(float seconds, float dx, float dy, int mask, int selected);

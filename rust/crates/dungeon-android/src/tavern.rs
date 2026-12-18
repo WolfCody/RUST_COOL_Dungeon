@@ -3,6 +3,7 @@
 //! The campaign owns stacks and coins; the scene holds a round only while open.
 
 use dungeon_core::surface_town::{surface_car_row, WIDTH};
+use dungeon_fps::runtime::FpsRuntime;
 use jni::{
     objects::{JClass, JFloatArray},
     sys::{jboolean, jfloat, jint},
@@ -27,6 +28,40 @@ fn purchase_balance(strength: i32, gold: i32, stored: i32) -> i32 {
         return -1;
     }
     gold - price
+}
+
+const MAX_STACK_TICKS: i32 = 70 * 120;
+
+fn stack_drink(incoming: i32, strength: i32, ticks: i32) -> i32 {
+    let Some((_, dose)) = bottle(incoming) else {
+        return 0;
+    };
+    let cap = i32::from(FpsRuntime::MAX_TAVERN_IMPAIRMENT);
+    if ticks == 0 {
+        return (incoming << 16) | dose;
+    }
+    if !(1..=cap).contains(&strength) || !(1..=MAX_STACK_TICKS).contains(&ticks) {
+        return 0;
+    }
+    let level = (strength + incoming).min(cap);
+    let duration = (ticks + dose / 2).min(MAX_STACK_TICKS);
+    if level == strength && duration == ticks {
+        0
+    } else {
+        (level << 16) | duration
+    }
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_items_TavernBottle_nativeStackDrink(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    incoming: jint,
+    strength: jint,
+    ticks: jint,
+) -> jint {
+    stack_drink(incoming, strength, ticks)
 }
 
 fn drink_duration(strength: i32, remaining: i32) -> i32 {
@@ -71,8 +106,12 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_items_Taver
 }
 
 fn remaining_ticks(strength: i32, ticks: i32, steps: i32) -> i32 {
-    let maximum = drink_duration(strength, 0);
-    (ticks.clamp(0, maximum) - steps.clamp(0, 8)).max(0)
+    let maximum = if (1..=i32::from(FpsRuntime::MAX_TAVERN_IMPAIRMENT)).contains(&strength) {
+        MAX_STACK_TICKS
+    } else {
+        0
+    };
+    (ticks.clamp(0, maximum) - steps.clamp(0, MAX_STACK_TICKS)).max(0)
 }
 
 #[allow(unsafe_code)]
@@ -294,10 +333,27 @@ mod tests {
         assert_eq!(purchase_balance(0, gold, 0), -1);
         assert_eq!(drink_duration(2, 0), 3000);
         assert_eq!(drink_duration(3, 0), 0);
-        assert_eq!(remaining_ticks(2, 99999, 0), 3000);
-        assert_eq!(remaining_ticks(1, 28, 100), 20);
+        assert_eq!(remaining_ticks(2, 99999, 0), MAX_STACK_TICKS);
+        assert_eq!(remaining_ticks(1, 28, 100), 0);
         assert_eq!(remaining_ticks(1, 4, 8), 0);
         assert_eq!(remaining_ticks(0, 42, 0), 0);
+    }
+
+    #[test]
+    fn drinks_stack_strength_and_duration_without_spending_a_dose_at_both_caps() {
+        let ale = stack_drink(1, 0, 0);
+        assert_eq!((ale >> 16, ale & 0xffff), (1, 4200));
+        let mixed = stack_drink(2, ale >> 16, (ale & 0xffff) - 120);
+        assert_eq!((mixed >> 16, mixed & 0xffff), (3, 5580));
+        let same = stack_drink(2, 2, 3000);
+        assert_eq!((same >> 16, same & 0xffff), (4, 4500));
+        assert_eq!(
+            stack_drink(1, 4, MAX_STACK_TICKS - 1),
+            (4 << 16) | MAX_STACK_TICKS
+        );
+        assert_eq!(stack_drink(2, 4, MAX_STACK_TICKS), 0);
+        assert_eq!(stack_drink(7, 0, 0), 0);
+        assert_eq!(remaining_ticks(4, 8400, 120), 8280);
     }
 
     #[test]

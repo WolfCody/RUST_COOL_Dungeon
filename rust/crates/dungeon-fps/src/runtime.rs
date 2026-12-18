@@ -1121,15 +1121,19 @@ impl FpsRuntime {
         [self.lullaby.drowsy_seconds(), self.lullaby.sleep_seconds()]
     }
 
-    /// Experimental tavern status, bounded to the two supported drink strengths.
+    pub const MAX_TAVERN_IMPAIRMENT: u8 = 4;
+
+    /// Bounded combined strength from the campaign-owned tavern drink stack.
     pub fn set_tavern_impairment(&mut self, strength: u8) {
-        self.tavern_impairment = strength.min(2);
+        self.tavern_impairment = strength.min(Self::MAX_TAVERN_IMPAIRMENT);
     }
 
     pub fn tavern_spread_multiplier(&self) -> f32 {
         match self.tavern_impairment {
             1 => 1.10,
             2 => 1.25,
+            3 => 1.40,
+            4 => 1.55,
             _ => 1.0,
         }
     }
@@ -7703,8 +7707,10 @@ mod tests {
         assert_eq!(game.tavern_spread_multiplier(), 1.0);
         game.set_tavern_impairment(1);
         assert_eq!(game.tavern_spread_multiplier(), 1.10);
+        game.set_tavern_impairment(3);
+        assert_eq!(game.tavern_spread_multiplier(), 1.40);
         game.set_tavern_impairment(255);
-        assert_eq!(game.tavern_spread_multiplier(), 1.25);
+        assert_eq!(game.tavern_spread_multiplier(), 1.55);
         game.set_tavern_impairment(0);
         assert_eq!(game.tavern_spread_multiplier(), 1.0);
     }

@@ -44,6 +44,7 @@ import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Comparator;
 
 /**
@@ -228,6 +229,10 @@ public final class FpsLevelSnapshot {
         }
     }
 
+    // The same native footprint that defines elevations also scopes the
+    // floor's Java-owned peaceful sprites; never drop the actors themselves.
+    private BitSet hiddenInnSprites;
+
     private void applyInnElevations(SurfaceTownLevel town) {
         float[] inn = town.innElevations();
         if (inn == null || inn.length <= 4 || !Float.isFinite(inn[0])
@@ -236,9 +241,14 @@ public final class FpsLevelSnapshot {
         int start = (int)inn[0];
         if (start < 0 || start >= floorHeights.length) return;
         // Only the cells in Rust's upper-storey footprint are elevated.
+        BitSet upperInn = new BitSet(floorHeights.length);
         for (int i = 4; i < inn.length; i++) {
-            setCellElevation((int)inn[i], inn[1], inn[2]);
+            int cell = (int)inn[i];
+            setCellElevation(cell, inn[1], inn[2]);
+            upperInn.set(cell);
         }
+        int spawnCell = (int)playerX + (int)playerY * width;
+        hiddenInnSprites = upperInn.get(spawnCell) ? null : upperInn;
         int bottom = town.innGroundStair();
         int top = town.innUpperStair();
         if (bottom >= 0 && !solid[bottom]) setStairProfile(bottom, 2, 4, inn[3]);
@@ -718,6 +728,7 @@ public final class FpsLevelSnapshot {
         if (!isCurrentFloor()) return;
         boolean town = sourceLevel instanceof SurfaceTownLevel;
         for (Mob mob : sourceLevel.mobs) {
+            if (mob.pos >= 0 && hiddenInnSprites != null && hiddenInnSprites.get(mob.pos)) continue;
             if (mob instanceof TownResident) {
                 if (town && mob.isAlive()) residents.add((TownResident)mob);
             } else if (mob instanceof NPC && mob.alignment == Char.Alignment.NEUTRAL

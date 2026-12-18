@@ -29,6 +29,8 @@ pub const DZEK_CELLS: [usize; 6] = [
 
 // The FPS map has one interchangeable cell layer at each XY coordinate.
 // Keep the upper storey in a sealed map slice and link the two actual stairs.
+const INN_FIRST_COLUMN: usize = 13;
+const INN_LAST_COLUMN: usize = 23;
 pub const INN_FIRST_ROW: usize = 52;
 pub const INN_LAST_ROW: usize = 61;
 pub const INN_GROUND_STAIR: usize = 20 + 15 * WIDTH;
@@ -79,7 +81,15 @@ pub const GROCERY_SHELVES: [usize; 8] = [
 /// The upper floor and its enclosing walls occupy a sealed slice east
 /// of the through road. All the new streets stay at ground level.
 pub fn upper_inn_cells() -> impl Iterator<Item = usize> {
-    (INN_FIRST_ROW..=INN_LAST_ROW).flat_map(|y| (13..=23).map(move |x| x + y * WIDTH))
+    (INN_FIRST_ROW..=INN_LAST_ROW)
+        .flat_map(|y| (INN_FIRST_COLUMN..=INN_LAST_COLUMN).map(move |x| x + y * WIDTH))
+}
+
+/// Upper rooms are on a separate physical slice, not a roof visible on the street.
+pub const fn is_upper_inn_cell(cell: usize) -> bool {
+    let x = cell % WIDTH;
+    let y = cell / WIDTH;
+    x >= INN_FIRST_COLUMN && x <= INN_LAST_COLUMN && y >= INN_FIRST_ROW && y <= INN_LAST_ROW
 }
 
 /// Keep native mesh detection, collision and the campaign snapshot in agreement.

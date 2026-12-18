@@ -388,12 +388,12 @@ public class Hero extends Char {
 	public int tavernStrength() { return tavernTicks > 0 ? tavernStrength : 0; }
 	public int tavernSeconds() { return (tavernTicks + 119) / 120; }
 	public boolean startTavernDrink(TavernBottle bottle) {
-		if (this != Dungeon.hero || !isAlive() || bottle == null
+		if (this != Dungeon.hero || !isAlive() || bottle == null || bottle.quantity() <= 0
 				|| !belongings.backpack.contains(bottle) || !belongings.contains(bottle)) return false;
-		int duration = TavernBottle.nativeDrinkTicks(bottle.strength, tavernTicks);
-		if (duration == 0 || bottle.detach(belongings.backpack) == null) return false;
-		tavernStrength = bottle.strength;
-		tavernTicks = duration;
+		int state = TavernBottle.nativeStackDrink(bottle.strength, tavernStrength(), tavernTicks);
+		if (state == 0 || bottle.detach(belongings.backpack) == null) return false;
+		tavernStrength = state >>> 16;
+		tavernTicks = state & 0xffff;
 		return true;
 	}
 	public void advanceTavernTicks(int ticks) {
@@ -450,7 +450,7 @@ public class Hero extends Char {
                 ? bundle.getIntArray("wolf_fps_loadout_v1") : null;
 		fpsRealtimeStatus = bundle.contains("wolf_realtime_status_v1")
 				? bundle.getLongArray("wolf_realtime_status_v1") : null;
-		tavernStrength = Math.max(0, Math.min(2, bundle.getInt("fps_tavern_strength")));
+		tavernStrength = Math.max(0, Math.min(4, bundle.getInt("fps_tavern_strength")));
 		tavernTicks = TavernBottle.nativeRemaining(tavernStrength, bundle.getInt("fps_tavern_ticks"), 0);
 
 		super.restoreFromBundle( bundle );
@@ -1005,6 +1005,9 @@ public class Hero extends Char {
 
 	@Override
 	public void spendConstant(float time) {
+		if (tavernTicks > 0 && GameScene.isGameSceneActive() && time > 0) {
+			advanceTavernTicks(Math.round(time * 120));
+		}
 		super.spendConstant(time);
 	}
 
