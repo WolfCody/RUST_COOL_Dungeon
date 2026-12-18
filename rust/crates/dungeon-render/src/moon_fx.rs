@@ -2,6 +2,7 @@
 //! Camera-facing Red Moon sigils, telegraphs and disintegration. The same
 //! fixed-step pose yields identical particles after pause, resize or restore.
 //! Triangle layout is shared with the GLES additive beam pass (XYZ + RGBA).
+use dungeon_core::red_moon_floor::{CROWN_CONTACT, CROWN_INNER_RADIUS, CROWN_OUTER_RADIUS};
 use std::f32::consts::{PI, TAU};
 
 pub const MAX_FLOATS: usize = 3072 * 7;
@@ -236,7 +237,7 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
     if frame.len() < 174
         || frame[165] != 0.
         || out.len() < MAX_FLOATS
-        || !(20..=31).contains(&(frame[163] as i32))
+        || !(20..=35).contains(&(frame[163] as i32))
         || !frame[..174]
             .iter()
             .chain(&camera)
@@ -352,6 +353,71 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
                 );
             }
         }
+        32 | 33 => {
+            // Two clear boundaries and a faint filled danger annulus. Never
+            // draw an opaque cover in the safe center, even at maximum glow.
+            let fire = if action == 33 {
+                smooth((progress - 0.28) / (CROWN_CONTACT - 0.28))
+                    * (1. - smooth((progress - CROWN_CONTACT) / (1. - CROWN_CONTACT)))
+            } else {
+                0.
+            };
+            let power = if action == 32 {
+                0.36 + 0.64 * smooth(progress * 2.)
+            } else {
+                1. - smooth((progress - 0.78) / 0.22)
+            };
+            fx.ring(floor, CROWN_INNER_RADIUS, 0.09, 64, fade(HOT, power));
+            fx.ring(floor, CROWN_OUTER_RADIUS - 0.08, 0.08, 64, fade(HOT, power));
+            for i in 0..64 {
+                let a = TAU * i as f32 / 64.;
+                let b = a + TAU / 64.;
+                let inner = floor.radial(a, CROWN_INNER_RADIUS);
+                let outer = floor.radial(a, CROWN_OUTER_RADIUS);
+                let tint = fade(BLOOD, power * (0.12 + fire * 0.40));
+                fx.quad(
+                    [
+                        inner,
+                        floor.radial(b, CROWN_INNER_RADIUS),
+                        floor.radial(b, CROWN_OUTER_RADIUS),
+                        outer,
+                    ],
+                    tint,
+                    tint,
+                );
+                if i % 2 == 0 {
+                    let r = CROWN_INNER_RADIUS
+                        + (CROWN_OUTER_RADIUS - CROWN_INNER_RADIUS) * (0.08 + hash(i + 211) * 0.84);
+                    let bottom = floor.radial(a, r);
+                    let top = offset(bottom, UP, 0.12 + fire * (1.1 + hash(i) * 1.6));
+                    let w = mul(side, 0.04);
+                    fx.quad(
+                        [sub(bottom, w), add(bottom, w), add(top, w), sub(top, w)],
+                        fade(HOT, power * (0.32 + fire * 0.68)),
+                        fade(RED, 0.),
+                    );
+                }
+            }
+            fx.orb(hand, time, power);
+        }
+        34 | 35 => {
+            // An elegant crescent along the live sword, with a short streak
+            // instead of a misleading second damage volume.
+            let power = if action == 34 {
+                smooth(progress * 3.)
+            } else {
+                1. - smooth((progress - 0.74) / 0.26)
+            };
+            let grip = anchor(frame, 9, [0.; 3]);
+            fx.strip(grip, tip, mul(right, 0.066), fade(HOT, power));
+            for i in 0..48 {
+                let q = i as f32 / 48.;
+                let p = mix(grip, tip, q);
+                let h = hash(i + 91);
+                let glow = offset(offset(p, side, (h - 0.5) * 0.7), UP, h * 0.27);
+                fx.spark(glow, 0.022 + 0.02 * h, fade(RED, power * (0.4 + q * 0.6)));
+            }
+        }
         27..=30 => {
             let counter = action < 29;
             let wind = action % 2 == 1;
@@ -406,7 +472,7 @@ mod tests {
     fn packet_is_bounded_and_reproducible_across_restore() {
         let mut a = vec![-9.; MAX_FLOATS + 1];
         let mut b = vec![0.; MAX_FLOATS];
-        for action in 20..=31 {
+        for action in 20..=35 {
             for i in 0..=20 {
                 let f = frame(action, i as f32 / 20.);
                 let n = write(&f, [16., 12., 1.5], [16., 10., 0.], &mut a);

@@ -9,6 +9,13 @@ pub const CELLS: usize = WIDTH * HEIGHT;
 pub const ENTRY_CELL: usize = SPAWN.0 + WIDTH * SPAWN.1;
 pub const EXIT_CELL: usize = EXIT.0 + WIDTH * EXIT.1;
 
+/// Shared contact geometry for the phase-II amulet spell. Render the same
+/// annulus that the authoritative encounter tests (meters from Dzek).
+pub const CROWN_INNER_RADIUS: f32 = 2.1;
+pub const CROWN_OUTER_RADIUS: f32 = 5.6;
+pub const CROWN_CONTACT: f32 = 0.55;
+pub const CRESCENT_CONTACT: f32 = 0.62;
+
 pub fn solid(cell: usize) -> bool {
     let (x, y) = (cell % WIDTH, cell / WIDTH);
     x == 0 || x == WIDTH - 1 || y == 0 || y >= HEIGHT - 1

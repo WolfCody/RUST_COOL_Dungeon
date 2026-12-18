@@ -125,12 +125,17 @@ impl FpsRuntime {
         // A parried spell never queues a second hit or a debuff. Use the same
         // resistance, armor, cleansing and campaign slots as ordinary casters.
         let (style, status_effect) = if boss.magic_contact() {
-            let effect = if boss.action == 24 {
-                EnemyStatusEffect::Weakness
-            } else {
-                EnemyStatusEffect::Vulnerable
+            let effect = match boss.action {
+                24 => EnemyStatusEffect::Weakness,
+                crate::red_moon_boss::CROWN_CONTACT_ACTION => EnemyStatusEffect::Cripple,
+                _ => EnemyStatusEffect::Vulnerable,
             };
-            (EnemyAttackStyle::MagicBolt, Some(effect))
+            // The crown's Cripple is inflicted by magic, unlike normal
+            // physical Cripple. Preserve the existing physical status rules.
+            (
+                EnemyAttackStyle::MagicBolt,
+                (self.anti_magic_remaining <= 0.).then_some(effect),
+            )
         } else {
             (EnemyAttackStyle::Melee, None)
         };
@@ -294,6 +299,56 @@ mod tests {
         }
         assert!(!unguarded.player_health.vitals().is_alive());
         assert!(magic);
+    }
+
+    #[test]
+    fn crown_cripple_respects_safe_zones_and_anti_magic_after_restore() {
+        let map = [false; 32 * 30];
+        let grid = GridCollision::new(32, 30, &map).unwrap();
+        for (y, protected, hit) in [
+            (14.5, false, true),
+            (16.5, false, false),
+            (10.5, false, false),
+            (14.5, true, false),
+        ] {
+            let mut game = duel(y);
+            let mut checkpoint = game.red_moon_boss().unwrap().save();
+            checkpoint[1] = 50_000;
+            checkpoint[5] = crate::red_moon_boss::CROWN_CONTACT_ACTION;
+            checkpoint[6] = 0;
+            checkpoint[7] = 0.58_f32.to_bits() as i32;
+            checkpoint[9] = 15.5_f32.to_bits() as i32;
+            checkpoint[10] = y.to_bits() as i32;
+            checkpoint[13] = 2;
+            checkpoint[14] = 0;
+            assert!(game.restore_red_moon(&checkpoint));
+            if protected {
+                game.start_anti_magic();
+            }
+            let mut landed = 0;
+            for _ in 0..50 {
+                let frame = game.step(input(false), grid).unwrap();
+                landed += frame
+                    .damage
+                    .iter()
+                    .filter(|d| d.damage_after_shields > 0)
+                    .count();
+            }
+            assert_eq!(landed, usize::from(hit), "y={y}, protected={protected}");
+            assert_eq!(
+                game.player_status_effect_remaining(EnemyStatusEffect::Cripple) > 0.,
+                hit,
+                "y={y}, protected={protected}"
+            );
+            assert_eq!(
+                game.player_status_effect_remaining(EnemyStatusEffect::Weakness),
+                0.
+            );
+            assert_eq!(
+                game.player_status_effect_remaining(EnemyStatusEffect::Vulnerable),
+                0.
+            );
+        }
     }
 
     #[test]

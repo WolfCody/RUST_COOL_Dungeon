@@ -443,6 +443,93 @@ fn blood_strike(action: i32, t: f32, ready: Pose) -> Pose {
     }
 }
 
+// Late duel: draw the Amulet's crown with an open palm, or take one
+// lateral step with the sword deliberately held back before the cut.
+fn late_strike(action: i32, t: f32, ready: Pose) -> Pose {
+    use dungeon_core::red_moon_floor::{CRESCENT_CONTACT, CROWN_CONTACT};
+    let (wind, hit, follow, contact) = if action <= 33 {
+        (
+            Pose {
+                hand: [0.55, 0.05, 1.44],
+                angles: [1.02, 1.01, 0.40],
+                free: [-0.63, 0.22, 1.53],
+                spine: [0.16, -0.10, 0.07],
+                nod: -0.17,
+                stride: 0.10,
+                ..ready
+            },
+            Pose {
+                hand: [0.55, 0.33, 1.03],
+                angles: [1.22, -0.15, 0.65],
+                free: [-0.42, 0.54, 1.11],
+                spine: [-0.26, 0.32, -0.07],
+                drop: 0.18,
+                stride: -0.23,
+                nod: 0.31,
+                ..ready
+            },
+            Pose {
+                free: [-0.63, 0.09, 1.00],
+                hand: [0.51, 0.08, 1.08],
+                angles: [0.98, 0.02, 0.68],
+                spine: [0.22, 0.15, -0.08],
+                drop: 0.06,
+                ..ready
+            },
+            CROWN_CONTACT,
+        )
+    } else {
+        (
+            Pose {
+                hand: [0.47, -0.16, 1.12],
+                angles: [2.05, 0.48, 0.83],
+                free: [-0.49, 0.32, 1.40],
+                spine: [-0.36, 0.18, 0.18],
+                stride: -0.50,
+                drop: 0.14,
+                roll: -0.14,
+                nod: 0.13,
+                ..ready
+            },
+            Pose {
+                hand: [0.20, 0.56, 1.40],
+                angles: [0.17, 0.18, 1.09],
+                free: [-0.54, -0.08, 1.11],
+                spine: [0.37, 0.25, -0.1],
+                stride: 0.52,
+                drop: 0.1,
+                nod: 0.21,
+                ..ready
+            },
+            Pose {
+                hand: [-0.08, 0.47, 1.26],
+                angles: [-0.75, 0.24, 0.92],
+                free: [-0.43, -0.035, 1.03],
+                spine: [0.55, 0.17, -0.10],
+                stride: 0.36,
+                ..ready
+            },
+            CRESCENT_CONTACT,
+        )
+    };
+    if matches!(action, 32 | 34) {
+        // The step is early but the sword stays cocked for the late tell.
+        let p = if action == 34 {
+            smooth(t / 0.56)
+        } else {
+            smooth(t)
+        };
+        ready.mix(wind, p)
+    } else if t < contact {
+        let hold = if action == 35 { 0.16 } else { 0. };
+        wind.mix(hit, smooth((t - hold) / (contact - hold)))
+    } else {
+        let q = (t - contact) / (1. - contact);
+        hit.mix(follow, smooth(q / 0.56))
+            .mix(ready, smooth((q - 0.46) / 0.54))
+    }
+}
+
 // Contact frames mirror red_moon_boss::MOVES. Windups and strikes share
 // the exact key at their boundary, independent of the simulation rate.
 fn pose(action: i32, t: f32, clock: f32) -> Pose {
@@ -665,6 +752,7 @@ fn pose(action: i32, t: f32, clock: f32) -> Pose {
         ),
         20..=22 => rite(action, t, ready),
         23..=30 => blood_strike(action, t, ready),
+        32..=35 => late_strike(action, t, ready),
         31 => {
             // At a phase change salute with the flat of the blade, then
             // unfurl the sword outwards while the left paw stays at the heart.
@@ -734,7 +822,7 @@ pub fn write_palette(
             .into_iter()
             .chain([yaw, phase, time])
             .all(f32::is_finite)
-        || !(0..=31).contains(&action)
+        || !(0..=35).contains(&action)
     {
         return false;
     }
@@ -852,7 +940,7 @@ mod tests {
     fn blade_grip_tracks_palm_and_root_stays_on_floor() {
         let pos = [12., 15., 0.25];
         let mut p = [0.; PALETTE_FLOATS + 2];
-        for action in 0..=31 {
+        for action in 0..=35 {
             for step in 0..=64 {
                 let phase = step as f32 / 64.;
                 assert!(write_palette(pos, 1.65, action, phase, phase * 3., &mut p));
@@ -884,6 +972,10 @@ mod tests {
             (27, 28),
             (29, 30),
             (31, 0),
+            (32, 33),
+            (34, 35),
+            (33, 0),
+            (35, 0),
         ] {
             assert!(write_palette([0.; 3], 0., a, 1., 1., &mut p));
             let end = p;
@@ -897,14 +989,14 @@ mod tests {
         let emitter = world(&p, 5, [-0.617, 0.033, 0.97]);
         let brow = world(&p, 1, [0., 0.08, 1.59]);
         assert!(emitter[2] > brow[2]);
-        assert!(!write_palette([0.; 3], 0., 32, 0., 1., &mut p));
+        assert!(!write_palette([0.; 3], 0., 36, 0., 1., &mut p));
     }
 
     #[test]
     fn each_new_silhouette_is_distinct_and_the_edge_clears_the_caster() {
         let mut poses = Vec::new();
         let mut p = [0.; PALETTE_FLOATS];
-        for action in 20..=31 {
+        for action in 20..=35 {
             for step in 0..=64 {
                 assert!(write_palette(
                     [0.; 3],
@@ -953,6 +1045,7 @@ mod tests {
             (19, 0.50),
             (28, 0.38),
             (30, 0.74),
+            (35, dungeon_core::red_moon_floor::CRESCENT_CONTACT),
         ] {
             assert!(write_palette([0.; 3], 0., action - 1, 1., 0., &mut p));
             let end = p;

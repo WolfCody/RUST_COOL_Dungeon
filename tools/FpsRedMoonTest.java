@@ -116,6 +116,32 @@ public final class FpsRedMoonTest {
         try (RustFpsBridge resumed = new RustFpsBridge(floor)) {
             check(resumed.moonCinematic() && resumed.moonSealed(), "ritual checkpoint lost");
         }
+        // Restore each new pose through the production native handle, not a mock.
+        int[] checkpoint = court.bossState();
+        float[] durations = {.92f, .58f, .62f, .54f};
+        for (int action=32; action<=35; action++) {
+            int[] words = checkpoint.clone();
+            words[1] = action < 34 ? 50_000 : 20_000;
+            words[5] = action;
+            words[6] = Float.floatToIntBits(durations[action-32]*.45f);
+            words[7] = Float.floatToIntBits(durations[action-32]);
+            words[13] = action < 34 ? 2 : 3;
+            words[14] = action < 34 ? 21 : 22;
+            words[21] = action < 34 ? 32 : 34;
+            words[25] = Float.floatToIntBits(1f);
+            court.syncBossState(words,false);
+            try (RustFpsBridge resumed = new RustFpsBridge(floor)) {
+                float[] frame = resumed.moonBossPalette();
+                check(frame != null && frame[MOON_ACTION]==action && !resumed.moonCinematic(),
+                        "late-phase pose failed to restore: "+action);
+                float[] fx = new float[MOON_FX_FLOATS];
+                int n = resumed.moonFx(15.5f,14.5f,1.5f,fx);
+                check(n>0 && n<=fx.length && n%21==0,"late-phase effects missing: "+action);
+                for(int i=0;i<n;i++) check(Float.isFinite(fx[i]), "nonfinite late-phase particle");
+                for(float f:frame) check(Float.isFinite(f),"nonfinite late-phase palette");
+            }
+            check(court.bossState()[5]==action,"late-phase checkpoint lost");
+        }
         court.syncBossState(saved,true);
         try (RustFpsBridge cleared = new RustFpsBridge(floor)) {
             tick(cleared);

@@ -34,7 +34,7 @@ public final class FpsRedMoonHudTest {
         RenderedText health = (RenderedText)field(RedMoonHud.class, "health").get(hud);
         ColorBlock blood = (ColorBlock)field(RedMoonHud.class, "blood").get(hud);
         ColorBlock track = (ColorBlock)field(RedMoonHud.class, "track").get(hud);
-        for (int id = 1; id <= 20; id++) {
+        for (int id = 1; id <= 22; id++) {
             int action = id >= 10 && id <= 12 ? id + 10 : 1;
             hud.present(100_000, 1, action, .8f, id, lab, controls);
             localized(line, language);
@@ -58,7 +58,7 @@ public final class FpsRedMoonHudTest {
             }
             check(hud.choiceAt(w * .5f, 90, w, 180) == 0, "reticle accepted a reply");
         }
-        for (int id = 20; id <= 31; id++) {
+        for (int id = 20; id <= 35; id++) {
             hud.present(50_000, 2, id, .25f, 0, lab, controls);
             localized(cue, language);
             check(!line.visible, "stale subtitle");

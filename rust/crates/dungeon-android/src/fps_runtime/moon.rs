@@ -33,11 +33,12 @@ pub(super) fn blade_cue(action: i32) -> u32 {
         13 => BladeSound::Fast,
         14 => BladeSound::Draw,
         15 => BladeSound::Clang,
-        17 | 26 => BladeSound::Slam,
-        20 | 23 => BladeSound::Raise,
+        17 | 26 | 33 => BladeSound::Slam,
+        20 | 23 | 32 => BladeSound::Raise,
         21 | 24 => BladeSound::Draw,
         22 | 28 => BladeSound::Clang,
-        30 => BladeSound::Fast,
+        30 | 35 => BladeSound::Fast,
+        34 => BladeSound::Draw,
         _ => return 0,
     };
     sound as u32

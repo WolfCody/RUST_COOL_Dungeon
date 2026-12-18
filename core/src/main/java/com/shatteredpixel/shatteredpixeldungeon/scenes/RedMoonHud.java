@@ -33,7 +33,7 @@ final class RedMoonHud extends Group {
     private final RenderedTextBlock first = label(7, 0x95F8ED);
     private final RenderedTextBlock second = label(7, 0xFFB5AC);
     private final String[] phases = new String[4], shortPhases = new String[4];
-    private final String[] lines = new String[21], cues = new String[32], replies = new String[4];
+    private final String[] lines = new String[23], cues = new String[36], replies = new String[4];
     private final String returnHint = msg("lab"), descendHint = msg("descend");
     private int width, height, lastHp = -1, lastLine = -1, lastPhase = -1, lastCue = -1;
     private FpsHudLayout.Controls lastControls;
@@ -51,7 +51,7 @@ final class RedMoonHud extends Group {
         for (int i = 1; i < lines.length; i++) lines[i] = msg("line" + i);
         for (int i = 0; i < replies.length; i++) replies[i] = msg("reply" + i);
         for (int id : new int[]{5, 8, 10, 12, 14, 15, 18, 20, 21, 22, 23, 24,
-                25, 26, 27, 28, 29, 30, 31}) cues[id] = msg("cue" + id);
+                25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35}) cues[id] = msg("cue" + id);
     }
 
     private static String msg(String key) {
@@ -161,7 +161,7 @@ final class RedMoonHud extends Group {
             if (signal > 0) {
                 // Mint denotes openings, red warns of a counter to a committed swing.
                 int color = signal == 15 || signal == 31 ? 0x86EFE2
-                        : signal == 27 || signal == 28 ? 0xFF726B : 0xFFD179;
+                        : signal == 27 || signal == 28 || signal == 33 || signal == 35 ? 0xFF726B : 0xFFD179;
                 cue.hardlight(color);
                 cueBar.hardlight(color);
                 caption(cue, cues[signal], .338f, ritual ? .730f : .318f, .324f, .050f);
