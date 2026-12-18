@@ -1651,6 +1651,15 @@ impl AndroidFpsSession {
             *slot = restored;
         }
         self.weapon_slots = slots;
+        if self.runtime.red_moon_sealed() {
+            // A restore must not temporarily select a gun while the seal owns
+            // the player's hands (including during a guard or healing clip).
+            self.active_weapon = ViewmodelKind::Berserk;
+            self.runtime.equip_berserk(true);
+            self.runtime.replace_weapon(slots[0]);
+            self.runtime.set_weapon_damage(18);
+            return true;
+        }
         // select_weapon saves outgoing runtime ammo. Give it the restored
         // base slot first, otherwise it would overwrite that slot with defaults.
         self.active_weapon = ViewmodelKind::Ak102;
@@ -1664,7 +1673,7 @@ impl AndroidFpsSession {
     }
 
     fn switch_weapon(&mut self) {
-        if self.runtime.hands_busy() {
+        if self.runtime.red_moon_sealed() || self.runtime.hands_busy() {
             return;
         }
         let previous_events = self.frame_event_flags;
@@ -1675,6 +1684,11 @@ impl AndroidFpsSession {
     }
 
     fn select_weapon(&mut self, kind: ViewmodelKind) {
+        let kind = if self.runtime.red_moon_sealed() {
+            ViewmodelKind::Berserk
+        } else {
+            kind
+        };
         if kind == self.active_weapon || self.runtime.hands_busy() {
             return;
         }
@@ -2771,7 +2785,12 @@ impl AndroidFpsSession {
             .player_controller()
             .aim_ray()
             .map_err(|error| error.to_string())?;
-        let (mut pose, roll_radians, offset_x, _) = self.bodycam_camera_pose(ray)?;
+        let (mut pose, mut roll_radians, mut offset_x, _) = self.bodycam_camera_pose(ray)?;
+        if let Some((shot, weight)) = self.moon_camera(pose) {
+            pose = shot;
+            roll_radians *= 1. - weight;
+            offset_x *= 1. - weight;
+        }
         if let Some(ride) = &self.ride {
             let [dx, dy, dz] = ride.offset();
             pose.position.x += dx;
@@ -2833,7 +2852,7 @@ impl AndroidFpsSession {
 
         // The controller already gates movement, combat and reload. Mask
         // host-side actions before they can bypass that fixed-step sleep gate.
-        let asleep = self.runtime.incapacitated();
+        let asleep = self.runtime.incapacitated() || self.runtime.red_moon_cinematic();
         let vertical_input = if asleep {
             vertical_input & 2
         } else {
@@ -5637,7 +5656,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     // The detached developer camera never drives a combat/physics tick,
     // even if the caller accidentally sends a normal input packet.
     if session.dzek_inspector.is_none() {
-        let asleep = session.runtime.incapacitated();
+        let asleep = session.runtime.incapacitated() || session.runtime.red_moon_cinematic();
         session.manual_lean_target = if asleep {
             0.0
         } else {

@@ -813,7 +813,8 @@ impl FpsRuntime {
     /// Start a cosmetic scroll sequence. Inventory ownership is a separate
     /// transaction; this method alone does not consume an item or apply magic.
     pub fn start_rune_fx(&mut self, seed: u64, tint: RuneTint) -> bool {
-        if !self.player_health.vitals().is_alive() || self.hands_busy() {
+        if !self.player_health.vitals().is_alive() || self.hands_busy() || self.red_moon_cinematic()
+        {
             return false;
         }
         self.rune_fx = Some(RuneFx::new(seed, tint));
@@ -1529,6 +1530,9 @@ impl FpsRuntime {
         no_healing: bool,
         hero_level: u16,
     ) -> Result<Receipt, UseError> {
+        if self.red_moon_cinematic() {
+            return Err(UseError::CastBusy);
+        }
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
@@ -1543,7 +1547,8 @@ impl FpsRuntime {
     /// The campaign owns the flask and the volume. Rust only signals the
     /// one-shot point at which that exact flask may spend water.
     pub fn start_waterskin(&mut self) -> bool {
-        if !self.player_health.vitals().is_alive()
+        if self.red_moon_cinematic()
+            || !self.player_health.vitals().is_alive()
             || self.hands_busy()
             || self.lullaby.drowsy_seconds() > 0.0
             || self.has_consumable_receipt()
@@ -1574,6 +1579,9 @@ impl FpsRuntime {
 
     /// Reserve the potion without spending or revealing it until contact.
     pub fn start_drink(&mut self, no_healing: bool, hero_level: u16) -> Result<u64, UseError> {
+        if self.red_moon_cinematic() {
+            return Err(UseError::CastBusy);
+        }
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
@@ -1721,6 +1729,9 @@ impl FpsRuntime {
             } else {
                 UseError::TargetRequired
             });
+        }
+        if self.red_moon_cinematic() {
+            return Err(UseError::CastBusy);
         }
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
@@ -2025,6 +2036,9 @@ impl FpsRuntime {
         campaign_target: bool,
         seed: u64,
     ) -> Result<u64, UseError> {
+        if self.red_moon_cinematic() {
+            return Err(UseError::CastBusy);
+        }
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
@@ -3224,7 +3238,13 @@ impl FpsRuntime {
         // An incoming status (e.g. a lingering paralysis cloud) can block
         // actions after reservation. Do not spend or reveal an item on the
         // contact tick, even if the disabling timer expires during that tick.
-        if asleep
+        let cinematic = self.red_moon_cinematic();
+        if cinematic {
+            // A conversation-opening swing must not repeat its sound or finish
+            // a buffered combo on the first vulnerable tick after the ritual.
+            self.berserk = Some(berserk::Berserk::default());
+        }
+        if (asleep || cinematic)
             && (self.pending_scroll.is_some()
                 || self.pending_exotic_scroll.is_some()
                 || self.pending_drink.is_some()
@@ -3232,7 +3252,7 @@ impl FpsRuntime {
         {
             self.cancel_uncommitted_cast();
         }
-        let hands_busy = self.hands_busy() || asleep;
+        let hands_busy = self.hands_busy() || asleep || cinematic;
         if !self.player_health.vitals().is_alive() {
             self.lullaby.wake();
             self.scanner_remaining = 0.0;
@@ -3306,7 +3326,7 @@ impl FpsRuntime {
             .advance(input.delta_seconds)
             .map_err(FpsRuntimeError::Suppression)?;
         let movement_multiplier = self.player_status_effects.movement_multiplier();
-        let mut controls = if asleep {
+        let mut controls = if asleep || cinematic {
             self.player.stop_ground_motion();
             ControlInput::default()
         } else {
@@ -3362,8 +3382,7 @@ impl FpsRuntime {
                 self.enemies
                     .iter()
                     .filter(|enemy| enemy.is_living_hostile())
-                    .map(FpsEnemyUnit::hitbox)
-                    .chain(self.moon_hitbox()),
+                    .map(FpsEnemyUnit::hitbox),
             );
         }
 
@@ -3455,22 +3474,12 @@ impl FpsRuntime {
             // Reward precise aim without changing the hitbox or allowing
             // shots through cover: only the upper head zone receives the bonus.
             let base_damage = impact.damage;
-            // Use the immutable shot-time volume, even for a lethal volley.
-            let moon = if target_id == red_moon::ID && self.red_moon.is_some() {
-                hitboxes
-                    .iter()
-                    .find(|body| body.target_id == target_id)
-                    .copied()
-            } else {
-                None
-            };
             let enemy = self
                 .enemies
                 .iter_mut()
-                .find(|enemy| enemy.id() == target_id);
-            let hitbox = moon
-                .or_else(|| enemy.as_deref().map(FpsEnemyUnit::hitbox))
+                .find(|enemy| enemy.id() == target_id)
                 .ok_or(FpsRuntimeError::MissingHitTarget { target_id })?;
+            let hitbox = enemy.hitbox();
             let hit_damage = if contacts.is_empty() {
                 precision_headshot_damage(impact, hitbox)
             } else {
@@ -3498,10 +3507,6 @@ impl FpsRuntime {
                 target_id,
                 damage: hit_damage,
                 kind: FpsDamageKind::PlayerFirearm,
-            };
-            let Some(enemy) = enemy else {
-                self.strike_moon(hit_damage, event.kind, damage);
-                continue;
             };
             let resolution = enemy
                 .health
@@ -4145,16 +4150,26 @@ impl FpsRuntime {
                 && attack.style == EnemyAttackStyle::MagicBolt
                 && self.arcane_armor.level > 0
             {
-                self.enemies
-                    .iter_mut()
-                    .find(|enemy| enemy.brain.id() == attack.enemy_id)
-                    .map_or(0, |enemy| {
-                        i32::from(
-                            enemy
-                                .brain
-                                .normal_int_range(0, u16::from(self.arcane_armor.level)),
-                        )
-                    })
+                if let Some(boss) = self
+                    .red_moon_boss()
+                    .filter(|_| attack.enemy_id == red_moon::ID)
+                {
+                    // Use the saved encounter clock. The wolf has no generic
+                    // AI slot and must not draw from the campaign's RNG.
+                    self.arcane_armor
+                        .backlash_reduction(u64::from(boss.time().to_bits()) ^ red_moon::ID)
+                } else {
+                    self.enemies
+                        .iter_mut()
+                        .find(|enemy| enemy.brain.id() == attack.enemy_id)
+                        .map_or(0, |enemy| {
+                            i32::from(
+                                enemy
+                                    .brain
+                                    .normal_int_range(0, u16::from(self.arcane_armor.level)),
+                            )
+                        })
+                }
             } else {
                 0
             };

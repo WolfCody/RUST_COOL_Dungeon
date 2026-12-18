@@ -1,0 +1,436 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Camera-facing Red Moon sigils, telegraphs and disintegration. The same
+//! fixed-step pose yields identical particles after pause, resize or restore.
+//! Triangle layout is shared with the GLES additive beam pass (XYZ + RGBA).
+use std::f32::consts::{PI, TAU};
+
+pub const MAX_FLOATS: usize = 3072 * 7;
+type V = [f32; 3];
+type Color = [f32; 4];
+const UP: V = [0., 0., 1.];
+const X: V = [1., 0., 0.];
+const Y: V = [0., 1., 0.];
+const RED: Color = [1., 0.018, 0.028, 1.];
+const HOT: Color = [1., 0.44, 0.22, 1.];
+const BLOOD: Color = [0.86, 0.008, 0.094, 1.];
+
+fn add(a: V, b: V) -> V {
+    std::array::from_fn(|i| a[i] + b[i])
+}
+fn sub(a: V, b: V) -> V {
+    std::array::from_fn(|i| a[i] - b[i])
+}
+fn mul(a: V, s: f32) -> V {
+    a.map(|x| x * s)
+}
+fn offset(a: V, b: V, s: f32) -> V {
+    add(a, mul(b, s))
+}
+fn mix(a: V, b: V, t: f32) -> V {
+    offset(a, sub(b, a), t)
+}
+fn unit(v: V) -> V {
+    mul(
+        v,
+        1. / (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(0.0001),
+    )
+}
+fn fade(mut color: Color, alpha: f32) -> Color {
+    color[3] *= alpha.clamp(0., 1.);
+    color
+}
+fn smooth(t: f32) -> f32 {
+    let t = t.clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+fn hash(i: usize) -> f32 {
+    let mut x = (i as u32).wrapping_add(523).wrapping_mul(0x9e3779b9);
+    x = (x ^ (x >> 16)).wrapping_mul(0x85ebca6b);
+    (x >> 8) as f32 / 16777216.
+}
+fn anchor(f: &[f32], joint: usize, p: V) -> V {
+    let m = &f[joint * 16..];
+    std::array::from_fn(|i| m[12 + i] + m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2])
+}
+
+#[derive(Clone, Copy)]
+struct Plane {
+    center: V,
+    x: V,
+    y: V,
+}
+impl Plane {
+    fn at(self, x: f32, y: f32) -> V {
+        offset(offset(self.center, self.x, x), self.y, y)
+    }
+    fn radial(self, a: f32, r: f32) -> V {
+        let (s, c) = a.sin_cos();
+        self.at(c * r, s * r)
+    }
+}
+struct Batch<'a> {
+    out: &'a mut [f32],
+    used: usize,
+    right: V,
+}
+impl Batch<'_> {
+    fn quad(&mut self, p: [V; 4], a: Color, b: Color) {
+        let Some(dest) = self.out.get_mut(self.used..self.used + 42) else {
+            return;
+        };
+        for (v, i) in dest.chunks_exact_mut(7).zip([0, 1, 2, 0, 2, 3]) {
+            v[..3].copy_from_slice(&p[i]);
+            v[3..].copy_from_slice(if i < 2 { &a } else { &b });
+        }
+        self.used += 42;
+    }
+    fn strip(&mut self, a: V, b: V, width: V, color: Color) {
+        self.quad(
+            [sub(a, width), sub(b, width), add(b, width), add(a, width)],
+            color,
+            color,
+        );
+    }
+    fn spark(&mut self, p: V, r: f32, c: Color) {
+        let u = mul(self.right, r);
+        let v = mul(UP, r * 1.45);
+        self.quad(
+            [sub(p, u), add(p, v), add(p, u), sub(p, v)],
+            c,
+            fade(c, 0.4),
+        );
+    }
+    fn ring(&mut self, plane: Plane, r: f32, w: f32, n: usize, c: Color) {
+        let mut a = plane.at(r, 0.);
+        let mut b = plane.at(r + w, 0.);
+        for i in 1..=n {
+            let (sin, cos) = (TAU * i as f32 / n as f32).sin_cos();
+            let next = plane.at(cos * r, sin * r);
+            let outer = plane.at(cos * (r + w), sin * (r + w));
+            self.quad([a, next, outer, b], c, fade(c, 0.04));
+            a = next;
+            b = outer;
+        }
+    }
+    fn sigil(&mut self, p: Plane, r: f32, t: f32, power: f32) {
+        self.ring(p, r, 0.07 * r, 32, fade(RED, power));
+        self.ring(p, r * 0.78, 0.025 * r, 24, fade(HOT, power * 0.75));
+        for i in 0..9 {
+            let a = t + TAU * i as f32 / 9.;
+            let tip = p.radial(a, r * 1.12);
+            let base = p.radial(a, r * 0.84);
+            let w = sub(p.radial(a + 0.035, r), p.radial(a, r));
+            self.strip(base, tip, w, fade(RED, power));
+            self.strip(
+                p.radial(a, r * 0.78),
+                p.radial(a + TAU / 3., r * 0.78),
+                mul(w, 0.46),
+                fade(BLOOD, power),
+            );
+        }
+    }
+    fn orb(&mut self, hand: V, t: f32, power: f32) {
+        let plane = Plane {
+            center: hand,
+            x: self.right,
+            y: UP,
+        };
+        self.sigil(plane, 0.26 + power * 0.1, t * 1.9, power);
+        for (r, tint) in [(0.48, fade(RED, 0.34)), (0.24, RED), (0.095, HOT)] {
+            self.ring(plane, 0., r * (0.4 + power * 0.6), 16, fade(tint, power));
+        }
+        for i in 0..38 {
+            let q = (hash(i) + t * (0.65 + 0.40 * hash(i + 151))).fract();
+            let a = hash(i + 11) * TAU + q * 4.;
+            let src = plane.radial(a, 0.07 + (1. - q) * 0.66);
+            let dst = plane.radial(a + 0.25, 0.07 + (1. - q) * 0.61);
+            self.strip(src, dst, mul(self.right, 0.012), fade(RED, power * q));
+            self.spark(dst, 0.014 + hash(i) * 0.012, fade(HOT, power * q));
+        }
+    }
+    fn ritual(&mut self, hand: V, camera: V, root: V, t: f32, dust: f32, raise: f32) {
+        // Pixel masks double as fragmentation cells. Every fragment continues
+        // from its own intact silhouette and spirals to the animated left palm.
+        const RIFLE: &[&str] = &[
+            "      ##       #  ",
+            " ##  ######    #  ",
+            "############### ##",
+            "###  ######       ",
+            "#   ##  ###       ",
+            "    #    ###      ",
+            "          ##      ",
+        ];
+        const BOMB: &[&str] = &[
+            "   #### ", "  ###  #", " #####  ", "####### ", "####### ", "####### ", " #####  ",
+            "  ###   ",
+        ];
+        const DART: &[&str] = &[
+            "           ###",
+            " #  ######### ",
+            "############  ",
+            " #  ######    ",
+            "    #         ",
+        ];
+        let view = unit(sub(offset(root, UP, 1.1), camera));
+        let up = [
+            -view[2] * self.right[1],
+            view[2] * self.right[0],
+            view[1] * self.right[0] - view[0] * self.right[1],
+        ];
+        let mut seed = 0;
+        for (mask, side, alt, scale, angle) in [
+            (RIFLE, -0.86, 0.08, 0.064, 0.22),
+            (BOMB, 0.84, -0.22, 0.064, -0.38),
+            (DART, 0.62, 0.59, 0.049, -0.23),
+        ] {
+            let start = offset(camera, view, 1.65);
+            let mid = mix(camera, offset(root, UP, 1.15), 0.67);
+            let center = offset(
+                offset(mix(start, mid, raise), self.right, side),
+                up,
+                alt - 0.85 * (1. - raise),
+            );
+            let (s, c) = (angle + 0.13 * (t * 3. + side).sin()).sin_cos();
+            let plane = Plane {
+                center,
+                x: offset(mul(self.right, c), up, s),
+                y: offset(mul(up, c), self.right, -s),
+            };
+            for (iy, row) in mask.iter().enumerate() {
+                for (ix, ch) in row.bytes().enumerate() {
+                    if ch != b'#' {
+                        continue;
+                    }
+                    seed += 1;
+                    let h = hash(seed);
+                    let q = smooth((dust - 0.34 * h - 0.16 * ix as f32 / row.len() as f32) * 2.);
+                    let p = plane.at(
+                        (ix as f32 - row.len() as f32 * 0.5) * scale,
+                        (mask.len() as f32 * 0.5 - iy as f32) * scale,
+                    );
+                    let a = h * TAU + q * 6.;
+                    let swirl = 0.48 * (PI * q).sin();
+                    let point = offset(
+                        offset(mix(p, hand, q), self.right, swirl * a.cos()),
+                        up,
+                        swirl * a.sin(),
+                    );
+                    let r = scale * (0.49 - 0.32 * q);
+                    let color = [
+                        0.98,
+                        0.27 * (1. - q) + h * 0.08,
+                        0.16 * (1. - q),
+                        raise * (0.62 + 0.36 * h) * (1. - smooth(3. * q - 2.)),
+                    ];
+                    let dx = mul(plane.x, r);
+                    self.strip(sub(point, dx), add(point, dx), mul(plane.y, r), color);
+                }
+            }
+        }
+    }
+}
+
+/// Writes only the populated prefix. `frame` is the packed avatar palette
+/// and presentation packet from the native Red Moon session.
+pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
+    if frame.len() < 174
+        || frame[165] != 0.
+        || out.len() < MAX_FLOATS
+        || !(20..=31).contains(&(frame[163] as i32))
+        || !frame[..174]
+            .iter()
+            .chain(&camera)
+            .chain(&target)
+            .all(|x| x.is_finite())
+    {
+        return 0;
+    }
+    let action = frame[163] as i32;
+    let progress = frame[164].clamp(0., 1.);
+    let dust = frame[168].clamp(0., 1.);
+    let root = [frame[169], frame[170], frame[171]];
+    let (s, c) = frame[172].sin_cos();
+    let front = [c, s, 0.];
+    let side = [-s, c, 0.];
+    let time = frame[173].rem_euclid(1000.);
+    let hand = anchor(frame, 5, [-0.617, 0.033, 0.97]);
+    let tip = anchor(frame, 9, [0., 1.59, 0.]);
+    let floor = Plane {
+        center: offset(root, UP, 0.027),
+        x: X,
+        y: Y,
+    };
+    let eye = sub(root, camera);
+    let right = if eye[0].abs() + eye[1].abs() < 0.01 {
+        side
+    } else {
+        unit([eye[1], -eye[0], 0.])
+    };
+    let mut fx = Batch {
+        out: &mut out[..MAX_FLOATS],
+        used: 0,
+        right,
+    };
+    match action {
+        20..=22 => {
+            let rise = if action == 20 { smooth(progress) } else { 1. };
+            let power = rise * (1. - smooth((dust - 0.78) * 4.55));
+            fx.sigil(floor, 1.44, -time * 0.8, power * 0.9);
+            fx.ritual(hand, camera, root, time, dust, rise);
+            fx.orb(hand, time, power);
+            for i in 0..76 {
+                let h = hash(i + 89);
+                let q = (time * 0.8 + h).fract();
+                let from = floor.radial(h * TAU + q * 1.8, 1.16 + hash(i) * 0.49);
+                let dest = offset(mix(from, hand, q), UP, 0.28 * (q * PI).sin());
+                fx.spark(dest, 0.008 + 0.018 * h, fade(RED, power * (q * PI).sin()));
+            }
+        }
+        23 | 24 => {
+            let fire = if action == 24 {
+                smooth((progress - 0.33) / 0.15)
+            } else {
+                0.
+            };
+            let power = if action == 23 {
+                smooth(progress * 4.)
+            } else {
+                1. - smooth((progress - 0.55) * 2.3)
+            };
+            fx.orb(hand, time, power);
+            // Lines bracket the exact half-width of the piercing curse.
+            for width in [-0.65, 0.65] {
+                let start = offset(floor.center, side, width);
+                fx.strip(
+                    start,
+                    offset(start, front, 32.),
+                    mul(side, 0.032),
+                    fade(RED, power * 0.88),
+                );
+            }
+            let height = (target[2] - root[2]).clamp(0., 0.45) + 0.64;
+            let mut prev = hand;
+            for i in 1..=32 {
+                let mut next = offset(offset(root, front, i as f32), UP, height);
+                let jitter = (time * 47. + i as f32 * 15.3).sin() * 0.16;
+                next = offset(next, side, jitter);
+                fx.strip(prev, next, mul(UP, 0.17), fade(RED, fire * power * 0.54));
+                fx.strip(prev, next, mul(UP, 0.042), fade(HOT, fire * power));
+                fx.strip(prev, next, mul(side, 0.065), fade(RED, fire * power));
+                prev = next;
+            }
+        }
+        25 | 26 | 31 => {
+            let q = if action == 25 { 0. } else { progress };
+            let r = if action == 31 {
+                q * 2.7
+            } else {
+                4.5 * (q / 0.52).min(1.)
+            };
+            let power = if action == 25 {
+                smooth(progress * 4.)
+            } else {
+                1. - smooth((q - 0.56) / 0.44)
+            };
+            if action != 31 {
+                fx.ring(floor, 4.45, 0.12, 64, fade(RED, power));
+                fx.orb(hand, time, power);
+            }
+            fx.ring(floor, r, 0.24, 48, fade(BLOOD, power));
+            fx.ring(floor, r, 0.052, 48, fade(HOT, power));
+            fx.sigil(floor, 1. + 0.18 * (time * 8.).sin(), time, power);
+            for i in 0..72 {
+                let a = TAU * i as f32 / 72.;
+                let mid = floor.radial(a, r + 0.08);
+                let v = mul(sub(floor.radial(a + 0.042, 1.), floor.radial(a, 1.)), 0.65);
+                let h = if action == 31 { 2.6 } else { 0.93 };
+                let top = offset(mid, UP, h * (hash(i + 13) + 0.28) * (PI * q).sin());
+                fx.quad(
+                    [sub(mid, v), add(mid, v), add(top, v), sub(top, v)],
+                    fade(RED, power),
+                    fade(RED, 0.),
+                );
+            }
+        }
+        27..=30 => {
+            let counter = action < 29;
+            let wind = action % 2 == 1;
+            let power = if wind {
+                smooth(progress * 4.)
+            } else {
+                1. - smooth((progress - 0.76) * 4.2)
+            };
+            let shade = if counter { HOT } else { BLOOD };
+            let grip = anchor(frame, 9, [0.; 3]);
+            fx.strip(tip, grip, mul(right, 0.047), fade(shade, power));
+            if counter {
+                fx.sigil(
+                    Plane {
+                        center: offset(offset(root, UP, 0.96), front, 0.46),
+                        x: side,
+                        y: UP,
+                    },
+                    0.52,
+                    -time * 2.7,
+                    power,
+                );
+            }
+            for i in 0..60 {
+                let age = (hash(i) + time * 1.8).fract();
+                let p = offset(
+                    mix(grip, tip, hash(i + 77)),
+                    front,
+                    if counter { -age * 0.26 } else { -age * 1.66 },
+                );
+                let p = offset(p, UP, age * (hash(i + 145) - 0.5));
+                fx.spark(p, 0.033 * (1. - age), fade(shade, power * (1. - age)));
+            }
+        }
+        _ => {}
+    }
+    fx.used
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn frame(action: i32, progress: f32) -> [f32; 175] {
+        let mut f = [0.; 175];
+        f[163] = action as f32;
+        f[164] = progress;
+        f[168] = progress;
+        f[169..174].copy_from_slice(&[16., 18., 0., -PI / 2., progress * 5.]);
+        f
+    }
+
+    #[test]
+    fn packet_is_bounded_and_reproducible_across_restore() {
+        let mut a = vec![-9.; MAX_FLOATS + 1];
+        let mut b = vec![0.; MAX_FLOATS];
+        for action in 20..=31 {
+            for i in 0..=20 {
+                let f = frame(action, i as f32 / 20.);
+                let n = write(&f, [16., 12., 1.5], [16., 10., 0.], &mut a);
+                assert!(n > 0 && n < MAX_FLOATS, "action {action} budget");
+                assert_eq!(n % 42, 0);
+                assert_eq!(n, write(&f, [16., 12., 1.5], [16., 10., 0.], &mut b));
+                assert_eq!(a[..n], b[..n]);
+                assert!(a[..n].iter().all(|x| x.is_finite()));
+                assert_eq!(a[MAX_FLOATS], -9.);
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_missing_and_invalid_frames() {
+        let mut out = vec![0.; MAX_FLOATS];
+        let mut f = frame(20, 0.5);
+        assert_eq!(write(&f[..170], X, Y, &mut out), 0);
+        assert_eq!(write(&f, X, Y, &mut out[..42]), 0);
+        assert_eq!(write(&frame(19, 0.5), X, Y, &mut out), 0);
+        f[165] = 1.;
+        assert_eq!(write(&f, X, Y, &mut out), 0);
+        f[165] = 0.;
+        f[170] = f32::NAN;
+        assert_eq!(write(&f, X, Y, &mut out), 0);
+    }
+}

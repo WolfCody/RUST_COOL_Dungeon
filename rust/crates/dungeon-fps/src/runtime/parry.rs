@@ -95,7 +95,10 @@ impl FpsRuntime {
 
     /// Queue one touch edge. Multiple presses before a fixed tick coalesce.
     pub fn press_parry(&mut self) {
-        if self.player_health.vitals().is_alive() && !self.hands_busy() {
+        if self.player_health.vitals().is_alive()
+            && !self.hands_busy()
+            && !self.red_moon_cinematic()
+        {
             self.parry.pending = true;
         }
     }
@@ -116,31 +119,11 @@ impl FpsRuntime {
         if self.parry.remaining > 0.0 {
             return 5;
         }
-        match self
-            .moon_guard()
-            .map(|p| (0, p))
-            .or_else(|| self.parry_candidate(None))
-        {
+        match self.parry_candidate(None) {
             Some((_, true)) => 2,
             Some((_, false)) => 1,
             None => 0,
         }
-    }
-
-    fn moon_in_reach(&self) -> bool {
-        let Some(boss) = self.red_moon_boss().filter(|b| b.hp > 0) else {
-            return false;
-        };
-        let (sin, cos) = self.player.yaw_radians().sin_cos();
-        let player = self.player.position();
-        let (dx, dy) = (boss.pos.x - player.x, boss.pos.y - player.y);
-        dx.hypot(dy) <= BERSERK_HEAVY_REACH
-            && (dx * cos - dy * sin).atan2(dx * sin + dy * cos).abs() <= 1.18
-    }
-
-    fn moon_guard(&self) -> Option<bool> {
-        let lead = self.red_moon_boss()?.attack_lead()?;
-        (lead > 0. && lead <= WINDOW && self.moon_in_reach()).then_some(lead <= PERFECT)
     }
 
     // Windups already require visibility. Recheck current perception when
@@ -207,24 +190,6 @@ impl FpsRuntime {
                 return Ok(());
             }
             if let Some((id, perfect)) = self.parry.counter {
-                if id == red_moon::ID && self.red_moon.is_some() {
-                    if !self.moon_in_reach() {
-                        self.parry.miss();
-                    } else if pressed {
-                        self.parry.close_window();
-                        let bonus =
-                            BONUS_PER_LINK * u16::from(self.parry.streak.min(STREAK_CAP - 1));
-                        let base = if perfect { 16 } else { 12 };
-                        let landed = self.strike_moon(
-                            self.player_status_effects.outgoing_damage(base + bonus),
-                            FpsDamageKind::PlayerCounter,
-                            damage,
-                        );
-                        self.parry.confirm_counter(perfect, landed);
-                        self.parry.motion[1] = MOTION_TIME;
-                    }
-                    return Ok(());
-                }
                 let Some((index, enemy)) = self
                     .enemies
                     .iter_mut()
@@ -279,15 +244,7 @@ impl FpsRuntime {
                 }
             }
         } else if pressed {
-            if let Some(perfect) = self.moon_guard() {
-                if let Some(boss) = self.red_moon.as_mut() {
-                    boss.parried();
-                }
-                self.parry.counter = Some((red_moon::ID, perfect));
-                self.parry.remaining = COUNTER;
-                self.parry.event = Some(ParryEvent::Guard);
-                self.parry.motion[0] = MOTION_TIME;
-            } else if let Some((index, perfect)) = self.parry_candidate(Some(senses)) {
+            if let Some((index, perfect)) = self.parry_candidate(Some(senses)) {
                 let enemy = &mut self.enemies[index];
                 enemy.brain.apply_hit_stagger(COUNTER + dt);
                 self.parry.counter = Some((enemy.id(), perfect));

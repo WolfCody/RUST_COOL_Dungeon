@@ -6,16 +6,16 @@ Open **LAB → Red Moon** from the title screen to practice the same duel with t
 
 ## Encounter
 
-- 10,000 HP, three escalating phases (6,600 and 3,000 HP thresholds).
-- Regeneration after 3.5 seconds without damage: 20, 28 and 36 HP/s.
-- Uses the real aiming ray and body hit cylinder to evade, with a 0.35 s lateral burst and cooldowns of 1.9, 1.65 and 1.4 s. Committed attacks and stagger remain punishable.
-- Tracks movement and repeated parries; selects sweeps, overhead strikes, thrusts and spinning attacks. Attack warnings and recovery create counterplay.
-- Existing firearm and Berserk hit resolution feed the same Rust damage state. Ordinary weapon damage is multiplied by eight for this encounter; guarding and dodging reduce damage. A skilled player can win with the sword alone.
-- Original black_Wolf_Dzek body and Berserk sword textures; ten-matrix GPU palette, twenty procedural pose IDs, arm IK, lunar light and attack glow. The seven black monoliths, sky shell and ash court remain.
-- Two dialogue choices, three end lines, localized Russian and English HUD. Choices and combat state are retained in a versioned 32-word Rust checkpoint on the campaign floor.
+- **100,000 HP**, three escalating phases (66,000 and 30,000 HP thresholds). Regeneration starts after 2.75 seconds without damage: 34, 46 and 58 HP/s.
+- A mandatory 4.6-second disarm ritual after the opening dialogue: camera dolly, letterbox, rising red sigils, firearms/grenades/throwing weapons drawn into the wolf's spell and reduced to ash. The player cannot attack or move during the ritual.
+- The duel lends the player a Berserk blade. Rust seals all firearm slots, reloads and thrown payloads from the opening dialogue until victory. Actual campaign firearms, grenades, bombs and missile weapons in carried gear and quickslots are removed at the cast. The separate fixed FPS arsenal is sealed rather than deleted from the game's hardcoded roster; its stowed ammo snapshot survives for the return journey. Melee items, quest items and drinkable potions are preserved. Healing outside the cinematic remains possible.
+- Faster aim-triggered evasion (0.27 s lateral burst, cooldowns 1.55/1.325/1.1 s), movement prediction, rapid chain attacks, and an immediate guard against slow or stationary swings when the wolf has a ready defense. A committed attack or successful player parry still leaves an opening.
+- Red curse (narrow directional line, Weakness), expanding red wave (area, Vulnerable), reactive counter and fast dash slash join the original four attacks. These attacks reuse existing Rust status/armor/parry resolution. The warning and the contact geometry are deterministic.
+- Original black_Wolf_Dzek body and Berserk sword textures; ten-matrix GPU palette, twelve new procedural animation IDs (20–31) and bounded red-magic geometry in the existing additive GLES pass. The open 32×30 arena is unchanged.
+- Twenty localized dialogue lines with choices, ritual captions, phase transitions, tactical remarks and endings, in Russian and English. Version-2 32-word Rust checkpoints rescale unfinished v1 duels and require their ritual without respawning cleared fights.
 
 ## Verification
 
-Run the workspace Cargo checks and `tools/test_fps_consumables.sh`. The latter includes `FpsRedMoonTest` and `FpsRedMoonFloorTest` for live JNI, LAB isolation, stairs, save restoration and legacy Amulet saves. Rust tests exercise a complete perfect-guard duel, hitscan and lethal shotgun volleys, aim evasion, regeneration, attack timing, checkpoint replay and skinning.
+Run the workspace Cargo checks and `tools/test_fps_consumables.sh`. The latter includes `FpsRedMoonTest` and `FpsRedMoonFloorTest` for live JNI, cinematic packet, LAB isolation, enforced sword-only combat, actual inventory disarm, stairs, save restoration and legacy Amulet saves. FpsRedMoonHudTest checks localizations and layouts. Rust tests exercise a complete perfect-guard duel, defeat of an idle player, immune opening, aim evasion, instant counters, magic contacts and debuffs, regeneration, checkpoint replay, bounded FX and skinning.
 
 On Android, enter LAB, inspect the dialogue and the sword grip, aim at the wolf while moving, defeat him using timed guards, exit and verify the campaign save. In a new campaign, progress from 25 to 26, save during combat, resume, win and descend to 27.

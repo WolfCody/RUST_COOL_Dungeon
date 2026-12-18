@@ -1,6 +1,8 @@
 package com.shatteredpixel.shatteredpixeldungeon.items.weapon;
 
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
+import com.shatteredpixel.shatteredpixeldungeon.items.RedMoonInventory;
 import com.shatteredpixel.shatteredpixeldungeon.items.rings.RingOfSharpshooting;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
@@ -20,6 +22,12 @@ public class AK102 extends SpiritBow {
         bones = false;
         defaultAction = AC_SHOOT;
         usesTargeting = true;
+    }
+
+    @Override
+    public void execute(Hero hero, String action) {
+        if (hero == Dungeon.hero && RedMoonInventory.blocked(this)) return;
+        super.execute(hero, action);
     }
 
     @Override

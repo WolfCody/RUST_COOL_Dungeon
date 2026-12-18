@@ -729,6 +729,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private Mesh weaponMesh;
     private Mesh dzekBodyMesh;
     private Mesh moonBossMesh;
+    private final float[] moonFxVertices;
     private final Matrix4 dzekBodyMatrix = new Matrix4();
     private FrameBuffer sceneBuffer;
     private RustFpsBridge uploadedWorldBridge;
@@ -755,6 +756,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     public FpsGpuRenderer(FpsLevelSnapshot snapshot, boolean redMoon, boolean blackWolfDzek) {
         this.redMoon = redMoon;
+        // Same vertex format and capacity contract as dungeon_render::moon_fx.
+        moonFxVertices = redMoon ? new float[3072 * BEAM_VERTEX_STRIDE] : null;
         levelSnapshot = snapshot;
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating world shader");
         ShaderProgram.pedantic = false;
@@ -1036,6 +1039,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 // Translucent volumetric slices are depth-tested against the opaque
                 // world, so masonry blocks the beam instead of letting it shine through.
                 drawChallengeBoundary(gl, bridge.challengeMesh());
+                if (redMoon) drawMoonFx(gl, bridge);
                 if (flashlightIntensity > 0.01f) {
                     drawFlashlightBeam(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
                 }
@@ -1053,7 +1057,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     // Never draw the first-person weapon over this third-person view.
                     if (inspection != null) {
                         drawDzekBody(bridge, gl, inspection);
-                    } else {
+                    } else if (!redMoon || !bridge.moonCinematic()) {
                         // Separate foreground depth pass for the on-foot viewmodel.
                         gl.glClear(GL30.GL_DEPTH_BUFFER_BIT);
                         int slot = (int)state[RustFpsBridge.ACTIVE_WEAPON];
@@ -1905,7 +1909,20 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 uploadVertices(challengeMesh, vertices, vertices.length);
             }
         }
-        if (challengeMesh == null) return;
+        if (challengeMesh != null) drawAdditive(gl, challengeMesh, vertices.length);
+    }
+
+    private void drawMoonFx(GL30 gl, RustFpsBridge bridge) {
+        Vector3 eye = worldCamera.position;
+        int count = bridge.moonFx(eye.x, eye.y, eye.z, moonFxVertices);
+        if (count <= 0 || count > moonFxVertices.length || count % (BEAM_VERTEX_STRIDE * 3) != 0) return;
+        // This streaming VBO is reused by the subsequent flashlight and tracer
+        // passes. No extra shader, texture or per-frame allocations.
+        uploadVertices(flashlightBeamMesh, moonFxVertices, count);
+        drawAdditive(gl, flashlightBeamMesh, count);
+    }
+
+    private void drawAdditive(GL30 gl, Mesh mesh, int floatCount) {
         boolean culling = gl.glIsEnabled(GL30.GL_CULL_FACE);
         gl.glEnable(GL30.GL_BLEND);
         gl.glBlendFunc(GL30.GL_SRC_ALPHA, GL30.GL_ONE);
@@ -1915,7 +1932,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         try {
             beamShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
             beamShader.setUniformf("u_intensity", 1f);
-            challengeMesh.render(beamShader, GL20.GL_TRIANGLES, 0, vertices.length / BEAM_VERTEX_STRIDE);
+            mesh.render(beamShader, GL20.GL_TRIANGLES, 0, floatCount / BEAM_VERTEX_STRIDE);
         } finally {
             gl.glDepthMask(true);
             gl.glDisable(GL30.GL_BLEND);

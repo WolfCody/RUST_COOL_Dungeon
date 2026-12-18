@@ -204,6 +204,7 @@ public class Item implements Bundlable {
 	}
 	
 	public boolean collect( Bag container ) {
+		if (RedMoonInventory.blocksCollection(this, container)) return false;
 
 		if (quantity <= 0){
 			return true;
@@ -639,6 +640,7 @@ public class Item implements Bundlable {
 	}
 	
 	public void cast( final Hero user, final int dst ) {
+		if (user == Dungeon.hero && RedMoonInventory.blocked(this)) return;
 		
 		final int cell = throwPos( user, dst );
 		user.sprite.zap( cell );

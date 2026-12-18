@@ -8,6 +8,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.LockedFloor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
+import com.shatteredpixel.shatteredpixeldungeon.items.RedMoonInventory;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 import com.watabou.noosa.audio.Music;
@@ -17,11 +18,13 @@ import com.watabou.utils.Bundle;
 public final class RedMoonLevel extends Level {
     private static final String STATE = "red_moon_state_v1";
     private static final String VICTORY = "red_moon_victory";
+    private static final String RITUAL = "red_moon_disarmed";
     private static final int WORDS = 32;
     private static final int[] EMPTY = new int[0];
 
     private int[] state = EMPTY;
     private boolean cleared;
+    private boolean ritualApplied;
 
     private static native int[] nativeTerrain();
 
@@ -43,7 +46,25 @@ public final class RedMoonLevel extends Level {
     }
 
     public void onArrival(Hero hero) {
-        if (locked) Buff.affect(hero, LockedFloor.class);
+        if (locked) {
+            Buff.affect(hero, LockedFloor.class);
+            if (ritualApplied) RedMoonInventory.dissolve(hero);
+        }
+    }
+
+    /** Scene frames only deliver the Rust event. Never touch the campaign from an isolated LAB. */
+    public void syncRitual(Hero owner, boolean active) {
+        if (!active || ritualApplied || cleared || owner == null
+                || Dungeon.hero != owner || Dungeon.level != this) return;
+        ritualApplied = true;
+        RedMoonInventory.dissolve(owner);
+    }
+
+    public static boolean ritualActive() {
+        if (!(Dungeon.level instanceof RedMoonLevel) || Dungeon.hero == null
+                || Dungeon.depth != Dungeon.RED_MOON_DEPTH || Dungeon.branch != 0) return false;
+        RedMoonLevel court = (RedMoonLevel)Dungeon.level;
+        return court.ritualApplied && !court.cleared;
     }
 
     public boolean defeated() { return cleared; }
@@ -78,6 +99,7 @@ public final class RedMoonLevel extends Level {
     @Override public void storeInBundle(Bundle bundle) {
         super.storeInBundle(bundle);
         bundle.put(VICTORY, cleared);
+        bundle.put(RITUAL, ritualApplied);
         if (state.length == WORDS) bundle.put(STATE, state);
     }
 
@@ -88,6 +110,7 @@ public final class RedMoonLevel extends Level {
         int[] words = bundle.contains(STATE) ? bundle.getIntArray(STATE) : null;
         state = words != null && words.length == WORDS ? words : EMPTY;
         cleared = bundle.getBoolean(VICTORY);
+        ritualApplied = bundle.getBoolean(RITUAL);
         locked = !cleared;
     }
 

@@ -6,10 +6,13 @@ import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
 import com.watabou.noosa.Camera;
 import com.watabou.noosa.ColorBlock;
 import com.watabou.noosa.Group;
+import com.watabou.noosa.RenderedText;
 import com.watabou.utils.DeviceCompat;
 
 /** Noosa projection of the Rust encounter. The simulation owns all line and attack clocks. */
 final class RedMoonHud extends Group {
+    private static final int MAX_HP = 100_000;
+    private static final int[] STAGE_TINT = {0, 0xE3B271, 0xF66950, 0xE5325F};
     // Same top-origin rectangles for drawing and touch. Leave the stick, wheel and attack pads clear.
     private FpsHudLayout.Rect leftBox, rightBox;
     private final ColorBlock plate = block(0x100B11, .91f);
@@ -22,23 +25,33 @@ final class RedMoonHud extends Group {
     private final ColorBlock left = block(0x16363B, .97f);
     private final ColorBlock right = block(0x451F25, .97f);
     private final RenderedTextBlock title = label(7, 0xFFE4C6);
-    private final RenderedTextBlock health = label(6, 0xFFBAA0);
+    // A single numeric glyph run avoids rebuilding a word layout on every regeneration tick.
+    private final RenderedText health = new RenderedText(7 * Math.max(1,
+            Math.round(PixelScene.defaultZoom * DeviceCompat.getRealPixelScaleX())));
     private final RenderedTextBlock cue = label(7, 0xFFD179);
     private final RenderedTextBlock line = label(7, 0xFFF2DC);
     private final RenderedTextBlock first = label(7, 0x95F8ED);
     private final RenderedTextBlock second = label(7, 0xFFB5AC);
-    private final String[] phases = new String[4], lines = new String[10], cues = new String[20], replies = new String[4];
+    private final String[] phases = new String[4], shortPhases = new String[4];
+    private final String[] lines = new String[21], cues = new String[32], replies = new String[4];
     private final String returnHint = msg("lab"), descendHint = msg("descend");
     private int width, height, lastHp = -1, lastLine = -1, lastPhase = -1, lastCue = -1;
     private FpsHudLayout.Controls lastControls;
+    private boolean lastRitual;
 
     RedMoonHud() {
         camera = Camera.main;
         visible = false;
-        for (int i = 1; i < phases.length; i++) phases[i] = msg("phase" + i);
+        health.hardlight(0xFFE4C6);
+        add(health);
+        for (int i = 1; i < phases.length; i++) {
+            phases[i] = msg("phase" + i);
+            shortPhases[i] = msg("compact" + i);
+        }
         for (int i = 1; i < lines.length; i++) lines[i] = msg("line" + i);
         for (int i = 0; i < replies.length; i++) replies[i] = msg("reply" + i);
-        for (int id : new int[]{5, 8, 10, 12, 14, 15, 18}) cues[id] = msg("cue" + id);
+        for (int id : new int[]{5, 8, 10, 12, 14, 15, 18, 20, 21, 22, 23, 24,
+                25, 26, 27, 28, 29, 30, 31}) cues[id] = msg("cue" + id);
     }
 
     private static String msg(String key) {
@@ -95,7 +108,10 @@ final class RedMoonHud extends Group {
         if (Camera.main == null) return;
         visible = true;
         FpsHudLayout.Readouts lanes = controls.readouts;
-        boolean resized = width != Camera.main.width || height != Camera.main.height || lastControls != controls;
+        boolean ritual = action >= 20 && action <= 22;
+        boolean resized = width != Camera.main.width || height != Camera.main.height
+                || lastControls != controls || ritual != lastRitual;
+        lastRitual = ritual;
         width = Camera.main.width;
         height = Camera.main.height;
         lastControls = controls;
@@ -104,7 +120,7 @@ final class RedMoonHud extends Group {
         float y = lanes == null ? .073f : lanes.contacts.top;
         float w = lanes == null ? .388f : lanes.contacts.width;
         float h = lanes == null ? .092f : lanes.nearest.top + lanes.nearest.height - y;
-        int current = Math.max(0, Math.min(10000, (int)Math.ceil(hp)));
+        int current = Math.max(0, Math.min(MAX_HP, (int)Math.ceil(hp)));
         int stage = Math.max(1, Math.min(3, phase));
         if (resized) {
             // Blade campaign reserves the lower right for its tactical slot.
@@ -116,35 +132,52 @@ final class RedMoonHud extends Group {
             rightBox = new FpsHudLayout.Rect(padX + padW + .014f, padY, padW, .110f);
             place(plate, x, y, w, h);
             place(track, x, y + h * .81f, w, h * .19f);
-            place(cuePlate, .375f, .321f, .25f, .062f);
+            // The cinematic uses the lower safe area for a small ritual caption
+            // and a single subtitle. Keep the sword, the moon and Dzek's face clear.
+            place(cuePlate, .338f, ritual ? .728f : .318f, .324f, .060f);
+            title.visible = plate.visible = track.visible = health.visible = !ritual;
         }
         if (resized || stage != lastPhase) {
             lastPhase = stage;
-            caption(title, phases[stage], x, y, w * .64f, h * .81f);
+            blood.hardlight(STAGE_TINT[stage]);
+            caption(title, lanes == null ? phases[stage] : shortPhases[stage], x, y, w * .64f, h * .81f);
         }
         if (resized || current != lastHp) {
             lastHp = current;
-            caption(health, Integer.toString(current), x + w * .64f, y, w * .36f, h * .81f);
-            blood.visible = current > 0;
-            place(blood, x, y + h * .81f, w * current / 10000f, h * .19f);
+            health.text(Integer.toString(current));
+            health.scale.set(Math.min(w * width * .33f / Math.max(1f, health.width),
+                    h * height * .48f / Math.max(1f, health.height)));
+            health.x = (x + w * .82f) * width - health.width() * .5f;
+            health.y = (y + h * .405f) * height - health.height() * .5f;
+            PixelScene.align(health);
+            blood.visible = !ritual && current > 0;
+            place(blood, x, y + h * .81f, w * current / MAX_HP, h * .19f);
         }
         int signal = action >= 0 && action < cues.length && cues[action] != null ? action : 0;
         if (resized || signal != lastCue) {
             lastCue = signal;
-            cue.visible = cuePlate.visible = cueBar.visible = signal > 0;
-            if (signal > 0) caption(cue, cues[signal], .375f, .321f, .25f, .052f);
+            cue.visible = cuePlate.visible = signal > 0;
+            cueBar.visible = signal > 0 && !ritual;
+            if (signal > 0) {
+                // Mint denotes openings, red warns of a counter to a committed swing.
+                int color = signal == 15 || signal == 31 ? 0x86EFE2
+                        : signal == 27 || signal == 28 ? 0xFF726B : 0xFFD179;
+                cue.hardlight(color);
+                cueBar.hardlight(color);
+                caption(cue, cues[signal], .338f, ritual ? .730f : .318f, .324f, .050f);
+            }
         }
-        if (signal > 0) place(cueBar, .375f, .373f, .25f * Math.max(0f, Math.min(1f, progress)), .010f);
+        if (cueBar.visible) place(cueBar, .338f, .368f, .324f * Math.max(0f, Math.min(1f, progress)), .010f);
 
         int id = dialogue >= 1 && dialogue < lines.length ? dialogue : current == 0 ? -2 : 0;
         if (resized || id != lastLine) {
             lastLine = id;
-            boolean choices = id >= 1 && id <= 3;
+            boolean choices = !ritual && id >= 1 && id <= 3;
             left.visible = right.visible = first.visible = second.visible = choices;
             speech.visible = stripe.visible = line.visible = id != 0;
             if (line.visible) {
-                float top = choices ? Math.max(.526f, leftBox.top - .154f) : .578f;
-                float panelHeight = choices ? leftBox.top - top - .008f : .144f;
+                float top = ritual ? .788f : choices ? Math.max(.526f, leftBox.top - .154f) : .605f;
+                float panelHeight = ritual ? .088f : choices ? leftBox.top - top - .008f : .107f;
                 place(speech, .268f, top, .464f, panelHeight);
                 place(stripe, .268f, top, .003f, panelHeight);
                 caption(line, id > 0 ? lines[id] : lab ? returnHint : descendHint,
@@ -156,5 +189,9 @@ final class RedMoonHud extends Group {
                 reply(right, second, rightBox, replies[pair+1]);
             }
         }
+        // Rebuilding RenderedText can turn visibility back on; enforce the
+        // cinematic composition after updating strings and glyph metrics.
+        title.visible = plate.visible = track.visible = health.visible = !ritual;
+        blood.visible = !ritual && current > 0;
     }
 }

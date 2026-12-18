@@ -12,6 +12,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.KingsCrown;
 import com.shatteredpixel.shatteredpixeldungeon.items.LostBackpack;
+import com.shatteredpixel.shatteredpixeldungeon.items.RedMoonInventory;
 import com.shatteredpixel.shatteredpixeldungeon.items.TengusMask;
 import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.DriedRose;
 import com.shatteredpixel.shatteredpixeldungeon.items.bombs.Bomb;
@@ -38,7 +39,7 @@ final class FpsCampaignPickup {
     private final Map<Class<?>, Boolean> supportedTypes = new HashMap<>();
 
     boolean supports(Item item) {
-        if (item == null) return false;
+        if (item == null || RedMoonInventory.blocked(item)) return false;
         Class<?> type = item.getClass();
         Boolean supported = supportedTypes.get(type);
         if (supported == null) {

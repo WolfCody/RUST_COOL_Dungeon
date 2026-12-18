@@ -145,6 +145,7 @@ impl FpsRuntime {
     /// Swapping out cancels the clip, buffered input and any outstanding counter.
     /// Leave the stowed firearm's magazine and timers untouched.
     pub fn equip_berserk(&mut self, equipped: bool) {
+        let equipped = equipped || self.red_moon_sealed();
         if self.berserk.is_some() != equipped {
             self.berserk = equipped.then(Berserk::default);
             self.parry = parry::Parry::default();
@@ -157,7 +158,7 @@ impl FpsRuntime {
     }
 
     pub fn press_heavy_strike(&mut self) {
-        if self.hands_busy() {
+        if self.hands_busy() || self.red_moon_cinematic() {
             return;
         }
         if let Some(blade) = &mut self.berserk {
@@ -303,13 +304,14 @@ impl FpsRuntime {
                             .is_some_and(|(_, a)| arc.contains(&a))
                     {
                         blade.swept_moon = true;
-                        self.strike_moon(
+                        if self.strike_moon(
                             self.player_status_effects.outgoing_damage(26),
                             FpsDamageKind::PlayerMelee,
                             damage,
-                        );
-                        blade.event = Some(BladeEvent::Hit);
-                        blade.hit_sounded = true;
+                        ) {
+                            blade.event = Some(BladeEvent::Hit);
+                            blade.hit_sounded = true;
+                        }
                     }
                     for i in 0..self.enemies.len() {
                         let enemy = &self.enemies[i];
@@ -375,7 +377,11 @@ impl FpsRuntime {
                         if let Some(perfect) = perfect {
                             self.parry.confirm_counter(perfect, landed);
                         }
-                        blade.event = Some(BladeEvent::Hit);
+                        if landed {
+                            blade.event = Some(BladeEvent::Hit);
+                        } else if counter.is_none() && self.player.grounded() {
+                            blade.event = Some(BladeEvent::Slam);
+                        }
                     } else if let Some((i, _, _)) = target {
                         self.blade_hit(i, strength, perfect, damage)?;
                         blade.event = Some(BladeEvent::Hit);

@@ -135,7 +135,8 @@ impl FpsRuntime {
         if self.player_blindness_remaining > 0.0 || self.anti_magic_remaining > 0.0 {
             return Err(UseError::Unsupported);
         }
-        if self.hands_busy()
+        if self.red_moon_cinematic()
+            || self.hands_busy()
             || self.lullaby.drowsy_seconds() > 0.0
             || self.has_consumable_receipt()
             || self.weapon.is_reloading()

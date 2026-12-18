@@ -9,8 +9,9 @@ use crate::{
 };
 use std::f32::consts::FRAC_PI_2;
 
-pub const MAX_HP: i32 = 10_000;
-const SAVE_TAG: i32 = 0x524d_0001;
+pub const MAX_HP: i32 = 100_000;
+const LEGACY_TAG: i32 = 0x524d_0001;
+const SAVE_TAG: i32 = 0x524d_0002;
 const TALK: i32 = 1;
 const RUN: i32 = 2;
 const LEFT: i32 = 3;
@@ -26,6 +27,17 @@ const WIND_SLASH: i32 = 8;
 const WIND_SLAM: i32 = 10;
 const WIND_THRUST: i32 = 12;
 const WIND_SPIN: i32 = 18;
+const RAISE: i32 = 20;
+const CAST: i32 = 21;
+const DUST: i32 = 22;
+const WIND_CURSE: i32 = 23;
+const WIND_WAVE: i32 = 25;
+const WIND_COUNTER: i32 = 27;
+const WIND_DASH: i32 = 29;
+const FLARE: i32 = 31;
+const CAST_SECONDS: f32 = 1.50;
+const DUST_SECONDS: f32 = 1.45;
+const CURSE_HALF_WIDTH: f32 = 0.65;
 
 // Each attack uses consecutive IDs for anticipation and follow-through.
 #[derive(Clone, Copy)]
@@ -39,42 +51,78 @@ struct Strike {
     damage: u16,
 }
 
-const MOVES: [Strike; 4] = [
+const MOVES: [Strike; 8] = [
     Strike {
         wind: WIND_SLASH,
-        warning: 0.52,
+        warning: 0.37,
         duration: 0.50,
         contact: 0.36,
         reach: 2.12,
         min_dot: 0.22,
-        damage: 13,
+        damage: 18,
     },
     Strike {
         wind: WIND_SLAM,
-        warning: 0.82,
+        warning: 0.62,
         duration: 0.64,
         contact: 0.45,
         reach: 2.4,
         min_dot: 0.71,
-        damage: 25,
+        damage: 33,
     },
     Strike {
         wind: WIND_THRUST,
-        warning: 0.71,
+        warning: 0.50,
         duration: 0.50,
         contact: 0.78,
         reach: 2.1,
         min_dot: 0.8,
-        damage: 19,
+        damage: 24,
     },
     Strike {
         wind: WIND_SPIN,
-        warning: 0.73,
+        warning: 0.53,
         duration: 0.76,
         contact: 0.50,
         reach: 2.45,
         min_dot: -1.0,
-        damage: 17,
+        damage: 22,
+    },
+    Strike {
+        wind: WIND_CURSE,
+        warning: 0.63,
+        duration: 0.40,
+        contact: 0.48,
+        reach: 32.,
+        min_dot: 0.,
+        damage: 25,
+    },
+    Strike {
+        wind: WIND_WAVE,
+        warning: 0.74,
+        duration: 0.52,
+        contact: 0.52,
+        reach: 4.5,
+        min_dot: -1.,
+        damage: 28,
+    },
+    Strike {
+        wind: WIND_COUNTER,
+        warning: 0.15,
+        duration: 0.4,
+        contact: 0.38,
+        reach: 2.6,
+        min_dot: 0.15,
+        damage: 26,
+    },
+    Strike {
+        wind: WIND_DASH,
+        warning: 0.43,
+        duration: 0.42,
+        contact: 0.74,
+        reach: 2.2,
+        min_dot: 0.30,
+        damage: 24,
     },
 ];
 
@@ -115,6 +163,10 @@ pub struct RedMoonBoss {
     speech: f32,
     counters: f32,
     evade_cd: f32,
+    counter_cd: f32,
+    magic_cd: f32,
+    spoken: u32,
+    parries: u32,
 }
 
 impl Default for RedMoonBoss {
@@ -150,6 +202,10 @@ impl RedMoonBoss {
             speech: 0.,
             counters: 0.,
             evade_cd: 0.,
+            counter_cd: 0.,
+            magic_cd: 0.,
+            spoken: 0,
+            parries: 0,
         }
     }
 
@@ -172,10 +228,33 @@ impl RedMoonBoss {
         !self.defeated()
     }
 
+    pub fn sealed(&self) -> bool {
+        !self.defeated()
+    }
+
+    pub fn cinematic(&self) -> bool {
+        matches!(self.action, RAISE | CAST | DUST)
+    }
+
+    /// Disintegration progress is derived from the persisted pose, not real time.
+    pub fn ritual_dust(&self) -> f32 {
+        let total = CAST_SECONDS + DUST_SECONDS;
+        match self.action {
+            TALK | RAISE => 0.,
+            CAST => self.elapsed / total,
+            DUST => (CAST_SECONDS + self.elapsed) / total,
+            _ => 1.,
+        }
+    }
+
+    pub fn magic_contact(&self) -> bool {
+        matches!(self.action, 24 | 26)
+    }
+
     pub fn glow(&self) -> f32 {
         let warning = match self.attack_lead() {
             Some(t) => (1. - t).clamp(0.1, 1.),
-            None if self.action == HOWL => 1.,
+            None if matches!(self.action, HOWL | FLARE | CAST | DUST) => 1.,
             _ => 0.,
         };
         warning.max(self.flash)
@@ -199,9 +278,42 @@ impl RedMoonBoss {
     }
 
     fn engage(&mut self) {
-        self.line = 0;
+        self.line = 10;
         self.speech = 0.;
-        self.start(HOWL, 1.15);
+        self.start(RAISE, 1.65);
+    }
+
+    fn ritual_tick(&mut self, dt: f32) {
+        self.elapsed += dt;
+        if self.elapsed < self.duration {
+            return;
+        }
+        let carry = self.elapsed - self.duration;
+        match self.action {
+            RAISE => {
+                self.start(CAST, CAST_SECONDS);
+                self.line = 11;
+            }
+            CAST => {
+                self.start(DUST, DUST_SECONDS);
+                self.line = 12;
+            }
+            _ => {
+                self.start(RUN, 0.28);
+                self.line = 0;
+                self.combo = 0;
+            }
+        }
+        self.elapsed = carry;
+    }
+
+    fn say_once(&mut self, line: i32) {
+        let mask = 1 << (line - 13);
+        if self.line == 0 && self.spoken & mask == 0 {
+            self.spoken |= mask;
+            self.line = line;
+            self.speech = 2.25;
+        }
     }
 
     /// Choice 1 asks for the wolf's story on the second page. Choice 2 challenges him.
@@ -223,14 +335,38 @@ impl RedMoonBoss {
         }
     }
 
-    /// Scale the existing weapon receipts to the duel's 10k HP pool. Heavy blows
-    /// break a guard; rapid weak shots invite defense but cannot stunlock him.
+    /// Reactive counters only spend a ready guard. An advertised strike, a
+    /// successful player parry or a phase change always leaves a real opening.
+    pub fn hit_melee(&mut self, damage: u16, slow: bool) -> u16 {
+        if slow
+            && damage > 0
+            && self.counter_cd <= 0.
+            && matches!(self.action, GUARD | RUN | LEFT | RIGHT | RECOVER)
+            && direction(self.pos, self.player).length() <= 2.65
+        {
+            let delta = direction(self.pos, self.player);
+            self.yaw = delta.y.atan2(delta.x);
+            self.counter_cd = 2.9 - self.phase as f32 * 0.4;
+            self.combo = 0;
+            self.last_move = WIND_COUNTER;
+            self.say_once(15);
+            self.start(WIND_COUNTER, MOVES[6].warning);
+            return 0;
+        }
+        self.hit(damage)
+    }
+
+    /// An attempted attack can skip the conversation, never the disarm ritual.
+    /// Cap the receipt at the wire type's maximum before changing the HP pool.
     pub fn hit(&mut self, damage: u16) -> u16 {
         if self.hp == 0 || damage == 0 {
             return 0;
         }
         if self.action == TALK {
             self.engage();
+        }
+        if self.cinematic() {
+            return 0;
         }
         let mut dealt = i32::from(damage) * 8;
         match self.action {
@@ -241,9 +377,9 @@ impl RedMoonBoss {
             _ => {}
         }
         self.pressure = (self.pressure + 1.).min(5.);
-        self.delay = 3.5;
+        self.delay = 2.75;
         self.flash = 1.;
-        let lost = self.hp.min(dealt);
+        let lost = self.hp.min(dealt).min(i32::from(u16::MAX));
         self.hp -= lost;
         if self.hp == 0 {
             self.start(DEATH, 2.2);
@@ -261,6 +397,7 @@ impl RedMoonBoss {
         if self.hp > 0 && strike(self.action).is_some() {
             self.counters = (self.counters + 1.).min(3.);
             self.combo = 0;
+            self.parries = self.parries.saturating_add(1);
             self.start(STAGGER, 1.55);
         }
     }
@@ -277,7 +414,7 @@ impl RedMoonBoss {
         // Commit the last part of the windup. A late dodge can beat prediction.
         let lead = match strike(self.action) {
             Some(s) if self.action == s.wind && self.progress() < 0.55 => {
-                if s.wind == WIND_THRUST {
+                if matches!(s.wind, WIND_THRUST | WIND_CURSE | WIND_DASH) {
                     0.30
                 } else {
                     0.11
@@ -322,21 +459,24 @@ impl RedMoonBoss {
             self.decisions & 1 == 0
         };
         if self.defense_cd <= 0. && self.pressure >= 1.55 {
-            self.defense_cd = 4.5 - self.phase as f32 * 0.5;
+            self.defense_cd = 3.3 - self.phase as f32 * 0.45;
             self.pressure = 0.;
             if distance > 2.6 {
-                self.start(if left { DODGE_LEFT } else { DODGE_RIGHT }, 0.39);
+                self.start(if left { DODGE_LEFT } else { DODGE_RIGHT }, 0.28);
             } else {
                 self.start(GUARD, 0.66);
             }
             return;
         }
-        if distance > 5.8 || (self.last_move == WIND_THRUST && distance > 3.4) {
-            self.start(RUN, 0.42);
+        // Keep pressure on retreating players without repeatedly casting from safety.
+        let cast =
+            self.magic_cd <= 0. && self.last_move != WIND_CURSE && self.last_move != WIND_WAVE;
+        if distance > 7.5 && (!cast || distance > 32.) {
+            self.start(RUN, 0.32);
             return;
         }
         if self.combo == 0 && distance < 2.7 && self.decisions % 4 == 0 {
-            self.start(if left { LEFT } else { RIGHT }, 0.43);
+            self.start(if left { LEFT } else { RIGHT }, 0.32);
             return;
         }
         // Score all four attacks against recent player behavior. Spacing,
@@ -344,8 +484,35 @@ impl RedMoonBoss {
         let scores = [
             if distance < 2.15 { 3. } else { 0. },
             2.7 + 1.8 * self.counters - self.orbit.abs(),
-            if distance > 2.25 { 12. } else { forward * 1.7 },
+            if (2.25..=5.8).contains(&distance) {
+                10.
+            } else {
+                forward * 1.7
+            },
             1. + self.orbit.abs() * 1.6,
+            if !cast {
+                f32::NEG_INFINITY
+            } else if distance > 7.5 {
+                30.
+            } else if distance > 4.5 {
+                10. + forward
+            } else {
+                0.
+            },
+            if cast && distance <= 4.5 && (self.combo > 0 || self.pressure > 0.6) {
+                4. + self.orbit.abs() + self.phase as f32
+            } else {
+                f32::NEG_INFINITY
+            },
+            // The riposte is reactive only. It cannot be selected without an incoming hit.
+            f32::NEG_INFINITY,
+            if distance > 5.8 {
+                15.
+            } else if distance > 2.25 {
+                9.75 + forward
+            } else {
+                0.
+            },
         ];
         let mut best = f32::NEG_INFINITY;
         let mut selected = MOVES[0];
@@ -363,6 +530,12 @@ impl RedMoonBoss {
             }
         }
         self.last_move = selected.wind;
+        if matches!(selected.wind, WIND_CURSE | WIND_WAVE) {
+            self.magic_cd = 4.0 - self.phase as f32 * 0.55;
+            self.say_once(if selected.wind == WIND_CURSE { 13 } else { 14 });
+        } else if selected.wind == WIND_DASH {
+            self.say_once(16);
+        }
         let delay = if selected.wind == WIND_SLAM {
             self.counters * 0.10
         } else {
@@ -378,8 +551,11 @@ impl RedMoonBoss {
         let delta = direction(self.pos, self.player);
         let d = delta.length();
         let (sin, cos) = self.yaw.sin_cos();
+        if s.wind == WIND_CURSE && (delta.x * sin - delta.y * cos).abs() > CURSE_HALF_WIDTH {
+            return 0;
+        }
         if d <= s.reach && (s.min_dot < 0. || delta.x * cos + delta.y * sin >= s.min_dot * d) {
-            s.damage + 2 * (self.phase - 1) as u16
+            s.damage + 3 * (self.phase - 1) as u16
         } else {
             0
         }
@@ -413,20 +589,26 @@ impl RedMoonBoss {
             self.elapsed = (self.elapsed + dt) % self.duration;
             return 0;
         }
+        if self.cinematic() {
+            self.ritual_tick(dt);
+            return 0;
+        }
+        self.counter_cd = (self.counter_cd - dt).max(0.);
+        self.magic_cd = (self.magic_cd - dt).max(0.);
         self.evade_cd = (self.evade_cd - dt).max(0.);
         self.pressure = (self.pressure - dt * 0.55).max(0.);
         self.counters = (self.counters - dt * 0.08).max(0.);
         self.defense_cd = (self.defense_cd - dt).max(0.);
         self.delay = (self.delay - dt).max(0.);
         if self.delay == 0. && self.hp < MAX_HP {
-            self.regen += dt * (12. + 8. * self.phase as f32);
+            self.regen += dt * (22. + 12. * self.phase as f32);
             let heal = self.regen as i32;
             self.regen -= heal as f32;
             self.hp = (self.hp + heal).min(MAX_HP);
         }
-        let next_phase = if self.hp <= 3000 {
+        let next_phase = if self.hp <= 30_000 {
             3
-        } else if self.hp <= 6600 {
+        } else if self.hp <= 66_000 {
             2
         } else {
             1
@@ -436,13 +618,24 @@ impl RedMoonBoss {
             self.line = next_phase + 3;
             self.speech = 2.6;
             self.combo = 0;
-            self.start(HOWL, 0.93);
+            self.start(FLARE, 0.8);
+        }
+        if self.hp <= 8000 {
+            self.say_once(18);
+        } else if self.hp <= 25_000 {
+            self.say_once(17);
+        }
+        if self.parries >= 3 {
+            self.say_once(19);
+        }
+        if self.delay == 0. && self.hp < MAX_HP {
+            self.say_once(20);
         }
         let old = self.elapsed;
         self.elapsed = (old + dt).min(self.duration);
         let mut damage = 0;
         match self.action {
-            RUN => self.step(3.7 + self.phase as f32 * 0.55, 0., dt),
+            RUN => self.step(5.8 + self.phase as f32 * 0.7, 0., dt),
             LEFT | RIGHT | DODGE_LEFT | DODGE_RIGHT => {
                 let speed = if self.action >= DODGE_LEFT {
                     // Exact smoothstep integral, independent of the display frame rate.
@@ -468,7 +661,12 @@ impl RedMoonBoss {
             } else {
                 let contact = s.contact * s.duration;
                 if old < contact {
-                    let speed = if s.wind == WIND_THRUST { 10. } else { 1.35 };
+                    let speed = match s.wind {
+                        WIND_DASH => 18.,
+                        WIND_THRUST => 11.,
+                        WIND_CURSE | WIND_WAVE => 0.,
+                        _ => 1.7,
+                    };
                     let remaining = (direction(self.pos, self.player).length() - 0.92).max(0.);
                     self.step(
                         (remaining / dt).min(speed),
@@ -485,7 +683,7 @@ impl RedMoonBoss {
                         self.decide();
                     } else {
                         self.combo = 0;
-                        self.start(RECOVER, 1.02 - 0.13 * self.phase as f32);
+                        self.start(RECOVER, 0.69 - 0.10 * self.phase as f32);
                     }
                 }
             }
@@ -528,12 +726,12 @@ impl RedMoonBoss {
                 self.decisions & 1 == 0
             }
         };
-        self.evade_cd = 2.15 - 0.25 * self.phase as f32;
+        self.evade_cd = 1.775 - 0.225 * self.phase as f32;
         self.defense_cd = self.defense_cd.max(self.evade_cd);
-        self.start(if left { DODGE_LEFT } else { DODGE_RIGHT }, 0.35);
+        self.start(if left { DODGE_LEFT } else { DODGE_RIGHT }, 0.27);
     }
 
-    /// Lossless versioned campaign state. Keep the final slots for future moves.
+    /// Lossless versioned campaign state. Version 2 retains the 32-word JNI layout.
     pub fn save(&self) -> [i32; 32] {
         let bits = |v: f32| v.to_bits() as i32;
         [
@@ -565,20 +763,24 @@ impl RedMoonBoss {
             bits(self.speech),
             bits(self.counters),
             bits(self.evade_cd),
-            0,
-            0,
-            0,
-            0,
+            bits(self.counter_cd),
+            bits(self.magic_cd),
+            self.spoken as i32,
+            self.parries as i32,
         ]
     }
 
     pub fn restore(words: &[i32]) -> Option<Self> {
-        if words.len() != 32 || words[0] != SAVE_TAG {
+        if words.len() != 32 || !matches!(words[0], LEGACY_TAG | SAVE_TAG) {
             return None;
         }
         let f = |i: usize| f32::from_bits(words[i] as u32);
-        let b = Self {
-            hp: words[1],
+        let legacy = words[0] == LEGACY_TAG;
+        if legacy && (!(0..=10_000).contains(&words[1]) || words[5] > 19 || words[14] > 9) {
+            return None;
+        }
+        let mut b = Self {
+            hp: if legacy { words[1] * 10 } else { words[1] },
             pos: Vec2::new(f(2), f(3)),
             yaw: f(4),
             action: words[5],
@@ -602,12 +804,16 @@ impl RedMoonBoss {
             speech: f(25),
             counters: f(26),
             evade_cd: f(27),
+            counter_cd: f(28),
+            magic_cd: f(29),
+            spoken: words[30] as u32,
+            parries: words[31] as u32,
         };
         let valid = (0..=MAX_HP).contains(&b.hp)
             && (1.5..=30.5).contains(&b.pos.x)
             && (1.5..=28.5).contains(&b.pos.y)
             && b.yaw.is_finite()
-            && (1..=19).contains(&b.action)
+            && (1..=31).contains(&b.action)
             && (b.hp == 0) == (b.action == DEATH)
             && (b.action == TALK) == (1..=4).contains(&b.line)
             && (0.1..=3.).contains(&b.duration)
@@ -619,7 +825,7 @@ impl RedMoonBoss {
             && b.velocity.x.abs() <= 6.01
             && b.velocity.y.abs() <= 6.01
             && (1..=3).contains(&b.phase)
-            && (0..=9).contains(&b.line)
+            && (0..=20).contains(&b.line)
             && (0..=2).contains(&b.route)
             && [
                 b.delay,
@@ -630,16 +836,33 @@ impl RedMoonBoss {
                 b.speech,
                 b.counters,
                 b.evade_cd,
+                b.counter_cd,
+                b.magic_cd,
             ]
             .iter()
             .all(|&v| (0.0..=7.).contains(&v))
             && matches!(
                 b.last_move,
-                0 | WIND_SLASH | WIND_SLAM | WIND_THRUST | WIND_SPIN
+                0 | WIND_SLASH
+                    | WIND_SLAM
+                    | WIND_THRUST
+                    | WIND_SPIN
+                    | WIND_CURSE
+                    | WIND_WAVE
+                    | WIND_DASH
+                    | WIND_COUNTER
             )
             && (0..=2).contains(&b.combo)
             && b.orbit.abs() <= 9.;
-        valid.then_some(b)
+        if !valid || b.spoken > 0xff {
+            return None;
+        }
+        // An ongoing v1 duel has not yet played the mandatory disarm. Never
+        // replay it for a defeated wolf or overwrite an unfinished conversation.
+        if legacy && b.hp > 0 && b.action != TALK {
+            b.engage();
+        }
+        Some(b)
     }
 }
 
@@ -673,7 +896,7 @@ mod tests {
         assert_eq!(b.action, TALK);
         b.choose(1);
         b.choose(2);
-        for _ in 0..72 {
+        for _ in 0..278 {
             b.tick(DT, SPAWN);
         }
         assert_eq!(b.action, RUN);
@@ -733,9 +956,27 @@ mod tests {
                 for _ in 0..302 {
                     b.tick(DT, SPAWN);
                 }
-                assert_eq!(b.dialogue(), 0);
+                assert_eq!(b.dialogue(), 10);
+            } else {
+                assert_eq!(b.hit(u16::MAX), 0);
             }
-            assert_eq!(b.hit(u16::MAX), 10_000);
+            let mut stages = [false; 3];
+            let mut last_dust = 0.;
+            while b.cinematic() {
+                assert!(b.sealed());
+                assert_eq!(b.dialogue(), b.action - 10);
+                stages[(b.action - 20) as usize] = true;
+                assert_eq!(b.hit_melee(70, true), 0);
+                assert_eq!(b.hp, 100_000);
+                assert!(b.ritual_dust() >= last_dust);
+                last_dust = b.ritual_dust();
+                assert_eq!(b.tick(DT, SPAWN), 0);
+            }
+            assert_eq!(stages, [true; 3]);
+            assert_eq!(b.ritual_dust(), 1.);
+            assert_eq!(b.hit(u16::MAX), u16::MAX);
+            assert_eq!(b.hit(u16::MAX), 34465);
+            assert!(b.sealed());
             assert_eq!(b.dialogue(), end);
             assert!(!b.defeated());
             aim(&mut b, 0., 0.);
@@ -745,6 +986,7 @@ mod tests {
             }
             assert_eq!(b.hit(5), 0);
             assert!(b.defeated());
+            assert!(!b.sealed());
             assert_eq!(RedMoonBoss::restore(&b.save()), Some(b));
         }
     }
@@ -752,20 +994,22 @@ mod tests {
     #[test]
     fn damage_interrupts_regeneration_and_enrage_never_reverts() {
         let mut b = RedMoonBoss::new();
-        assert_eq!(b.hit(425), 3400);
-        for _ in 0..200 {
+        b.line = 0;
+        b.start(RUN, 0.32);
+        assert_eq!(b.hit(4250), 34000);
+        for _ in 0..150 {
             b.tick(DT, SPAWN);
         }
-        assert_eq!((b.hp, b.phase()), (6600, 2));
+        assert_eq!((b.hp, b.phase()), (66000, 2));
         for _ in 0..74 {
             b.tick(DT, SPAWN);
         }
-        assert!((6628..=6631).contains(&b.hp));
+        assert!((66044..=66047).contains(&b.hp));
         assert_eq!(b.phase(), 2);
-        b.hit(500);
+        b.hit(5000);
         b.tick(DT, SPAWN);
         assert_eq!(b.phase(), 3);
-        assert_eq!(b.action, HOWL);
+        assert_eq!(b.action, FLARE);
         let hp = b.hp;
         for _ in 0..150 {
             b.tick(DT, SPAWN);
@@ -838,7 +1082,7 @@ mod tests {
         let mut counter_at = None;
         let mut sidesteps = 0;
         let mut phases = [false; 3];
-        for frame in 0..(60 * 125) {
+        for frame in 0..(60 * 600) {
             let old = b.action;
             aim(&mut b, 0., 0.);
             if old != b.action && matches!(b.action, DODGE_LEFT | DODGE_RIGHT) {
@@ -846,7 +1090,9 @@ mod tests {
             }
             if b.tick(DT, SPAWN) > 0 {
                 b.parried();
-                counter_at = Some(frame + 58);
+                if direction(SPAWN, b.pos).length() <= 2.45 {
+                    counter_at = Some(frame + 58);
+                }
             }
             phases[b.phase() as usize - 1] = true;
             if counter_at == Some(frame) {
@@ -867,6 +1113,8 @@ mod tests {
     fn pressure_guard_break_and_adaptive_attack_selection() {
         let mut b = RedMoonBoss::new();
         b.player = Vec2::new(15.5, 16.);
+        b.line = 0;
+        b.start(RUN, 0.22);
         b.hit(20);
         b.hit(20);
         b.decide();
@@ -875,6 +1123,7 @@ mod tests {
         assert_eq!(b.hit(54), 432);
         assert_eq!(b.action, STAGGER);
         b.orbit = 3.;
+        b.magic_cd = 2.;
         b.decide();
         assert_eq!(b.action, WIND_SPIN);
         b.orbit = 0.;
@@ -884,6 +1133,77 @@ mod tests {
         b.player = Vec2::new(15.5, 13.);
         b.combo = 1;
         b.decide();
+        assert_eq!(b.action, WIND_DASH);
+        b.decide();
         assert_eq!(b.action, WIND_THRUST);
+    }
+
+    #[test]
+    fn legacy_migration_preserves_ratio_choices_and_defeat_without_replaying_completed_fights() {
+        let mut v1 = RedMoonBoss::new().save();
+        v1[0] = LEGACY_TAG;
+        v1[1] = 10_000;
+        v1[14] = 2;
+        v1[15] = 1;
+        let intro = RedMoonBoss::restore(&v1).unwrap();
+        assert_eq!((intro.hp, intro.line, intro.route), (MAX_HP, 2, 1));
+        v1[1] = 3215;
+        v1[5] = RUN;
+        v1[14] = 0;
+        v1[13] = 2;
+        let live = RedMoonBoss::restore(&v1).unwrap();
+        assert_eq!((live.hp, live.phase(), live.action), (32_150, 2, RAISE));
+        v1[1] = 0;
+        v1[5] = DEATH;
+        v1[6] = v1[7];
+        let dead = RedMoonBoss::restore(&v1).unwrap();
+        assert!(dead.defeated());
+        v1[1] = i32::MAX;
+        assert!(RedMoonBoss::restore(&v1).is_none());
+    }
+
+    #[test]
+    fn slow_heavy_attack_is_countered_but_a_parry_preserves_a_riposte() {
+        let mut b = RedMoonBoss::new();
+        b.player = Vec2::new(15.5, 16.);
+        b.line = 0;
+        b.start(GUARD, 0.42);
+        assert_eq!(b.hit_melee(54, true), 0);
+        assert_eq!(b.action, WIND_COUNTER);
+        assert_eq!(b.line, 15);
+        assert!(b.attack_lead().unwrap() < 0.31);
+        assert_eq!(b.hit_melee(54, true), 432);
+        b.parried();
+        assert_eq!(b.action, STAGGER);
+        assert_eq!(b.hit_melee(70, true), 840);
+    }
+
+    #[test]
+    fn red_magic_locks_a_line_or_a_ring_and_honors_range() {
+        let mut b = RedMoonBoss::new();
+        b.player = Vec2::new(15.5, 3.);
+        b.line = 0;
+        b.decide();
+        assert_eq!(b.action, WIND_CURSE);
+        assert_eq!(b.line, 13);
+        b.start(WIND_CURSE + 1, 0.4);
+        assert!(b.magic_contact());
+        assert!(b.contact(MOVES[4]) > 0);
+        b.player.x += 0.66;
+        assert_eq!(b.contact(MOVES[4]), 0);
+        b.magic_cd = 0.;
+        b.last_move = WIND_DASH;
+        b.player = Vec2::new(15.5, 16.);
+        b.combo = 1;
+        b.line = 0;
+        b.decide();
+        assert_eq!(b.action, WIND_WAVE);
+        assert_eq!(b.line, 14);
+        b.start(WIND_WAVE + 1, 0.52);
+        assert!(b.magic_contact());
+        b.player = Vec2::new(15.5, 13.);
+        assert!(b.contact(MOVES[5]) > 0);
+        b.player.y -= 0.01;
+        assert_eq!(b.contact(MOVES[5]), 0);
     }
 }

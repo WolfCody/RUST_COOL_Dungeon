@@ -8,7 +8,27 @@ pub(super) const ID: u64 = 0x524d_4f4f;
 
 impl FpsRuntime {
     pub fn start_red_moon(&mut self) {
-        self.red_moon.get_or_insert_with(RedMoonBoss::new);
+        if self.red_moon.is_none() {
+            self.enter_duel(RedMoonBoss::new());
+        }
+    }
+
+    pub fn red_moon_sealed(&self) -> bool {
+        self.red_moon_boss().is_some_and(RedMoonBoss::sealed)
+    }
+
+    pub fn red_moon_cinematic(&self) -> bool {
+        self.red_moon_boss().is_some_and(RedMoonBoss::cinematic)
+    }
+
+    fn enter_duel(&mut self, boss: RedMoonBoss) {
+        self.red_moon = Some(boss);
+        if self.red_moon_sealed() {
+            // The borrowed blade never consumes a magazine or an inventory slot.
+            self.cancel_uncommitted_cast();
+            self.equip_berserk(true);
+            self.enemy_projectiles = ProjectileSystem::with_first_id(1 << 63);
+        }
     }
 
     pub fn red_moon_boss(&self) -> Option<&RedMoonBoss> {
@@ -19,7 +39,7 @@ impl FpsRuntime {
         let Some(boss) = RedMoonBoss::restore(words) else {
             return false;
         };
-        self.red_moon = Some(boss);
+        self.enter_duel(boss);
         true
     }
 
@@ -53,7 +73,15 @@ impl FpsRuntime {
             return false;
         };
         let hp_before = boss.hp;
-        let lost = boss.hit(amount);
+        let slow = match kind {
+            FpsDamageKind::PlayerCounter => false,
+            FpsDamageKind::PlayerMelee => amount > 26 || self.player.velocity().length() < 1.,
+            _ => return false,
+        };
+        let lost = boss.hit_melee(amount, slow);
+        if lost == 0 {
+            return false;
+        }
         if boss.hp == 0 {
             self.adrenaline.register_kill();
         }
@@ -94,13 +122,24 @@ impl FpsRuntime {
                 return;
             }
         }
-        // Reuse normal armor, shield, interrupt, stress and damage feedback.
+        // A parried spell never queues a second hit or a debuff. Use the same
+        // resistance, armor, cleansing and campaign slots as ordinary casters.
+        let (style, status_effect) = if boss.magic_contact() {
+            let effect = if boss.action == 24 {
+                EnemyStatusEffect::Weakness
+            } else {
+                EnemyStatusEffect::Vulnerable
+            };
+            (EnemyAttackStyle::MagicBolt, Some(effect))
+        } else {
+            (EnemyAttackStyle::Melee, None)
+        };
         attacks.push(EnemyAttackEvent {
             enemy_id: ID,
             target_id: self.player_id(),
             damage: amount,
-            style: EnemyAttackStyle::Melee,
-            status_effect: None,
+            style,
+            status_effect,
         });
     }
 }
@@ -146,120 +185,126 @@ mod tests {
         }
     }
 
-    #[test]
-    fn court_hitscan_respects_occlusion_and_roundtrips_outside_the_roster() {
-        let map = [false; 32 * 30];
-        let collision = GridCollision::new(32, 30, &map).unwrap();
-        let mut game = duel(10.5);
-        let mut blocked = game.clone();
-        let mut shot = input(true);
-        shot.wall_distance = Some(2.);
-        assert!(blocked.step(shot, collision).unwrap().shot.is_none());
-        assert_eq!(blocked.red_moon_boss().unwrap().hp, 10000);
-        let frame = game.step(input(true), collision).unwrap();
-        assert!(frame.enemies.is_empty());
-        assert_eq!(frame.shot.unwrap().hit.target_id, ID);
-        assert_eq!(frame.damage.len(), 1);
-        let saved = game.red_moon_boss().unwrap().save();
-        assert!(game.red_moon_boss().unwrap().hp < 10000);
-        assert!(blocked.restore_red_moon(&saved));
-        assert_eq!(blocked.red_moon_boss(), game.red_moon_boss());
-        assert!(!blocked.restore_red_moon(&[]));
-        assert_eq!(blocked.red_moon_boss(), game.red_moon_boss());
-    }
-
-    #[test]
-    fn centering_aim_triggers_lateral_evasion_without_retroactively_canceling_a_shot() {
-        let map = [false; 32 * 30];
-        let grid = GridCollision::new(32, 30, &map).unwrap();
-        let mut game = duel(10.5);
-        assert!(game.choose_red_moon(1));
+    fn challenge(game: &mut FpsRuntime) {
         assert!(game.choose_red_moon(2));
-        let mut away = game.clone();
-        away.player.apply_recoil(0., std::f32::consts::PI).unwrap();
-        for _ in 0..240 {
-            let before = game.clone();
-            game.step(input(false), grid).unwrap();
-            away.step(input(false), grid).unwrap();
-            let wolf = game.red_moon_boss().unwrap();
-            if (wolf.pos.x - 15.5).abs() > 0.0001 {
-                assert!((away.red_moon_boss().unwrap().pos.x - 15.5).abs() < 0.001);
-                let mut armed = before;
-                let shot = armed.step(input(true), grid).unwrap();
-                assert_eq!(shot.shot.unwrap().hit.target_id, ID);
-                assert!(armed.red_moon_boss().unwrap().hp < 10000);
-                for _ in 0..42 {
-                    game.step(input(false), grid).unwrap();
-                }
-                assert!((game.red_moon_boss().unwrap().pos.x - 15.5).abs() > 1.7);
-                return;
-            }
-        }
-        panic!("Aimed duel never broke the sightline");
+        assert!(game.choose_red_moon(2));
+        assert!(game.red_moon_cinematic());
     }
 
     #[test]
-    fn lethal_shotgun_volley_groups_all_pellets_and_releases_target() {
+    fn seal_lends_a_sword_and_preserves_stowed_loadout_across_restore() {
         let map = [false; 32 * 30];
         let grid = GridCollision::new(32, 30, &map).unwrap();
-        let mut game = duel(16.);
-        game.replace_weapon(
-            WeaponState::new(crate::weapon::JACK_THE_RIPPER_GAMEPLAY_PROFILE, 6, 36).unwrap(),
-        );
-        game.red_moon.as_mut().unwrap().hp = 10;
-        let volley = game.step(input(true), grid).unwrap();
-        assert_eq!(volley.pellet_traces.len(), 10);
-        assert_eq!(volley.damage.len(), 1);
-        assert!(volley.damage[0].target_died);
-        assert!(game.moon_hitbox().is_none());
-        for _ in 0..300 {
-            let later = game.step(input(true), grid).unwrap();
-            assert!(later.shot.is_none() && later.damage.is_empty());
+        let mut game = duel(10.5);
+        assert_eq!(game.red_moon_boss().unwrap().hp, 100_000);
+        assert!(game.red_moon_sealed());
+        let stowed =
+            WeaponState::new(crate::weapon::JACK_THE_RIPPER_GAMEPLAY_PROFILE, 4, 36).unwrap();
+        game.replace_weapon(stowed);
+        game.equip_berserk(false);
+        assert!(game.start_reload().is_err());
+        for _ in 0..60 {
+            let frame = game.step(input(true), grid).unwrap();
+            assert!(frame.shot.is_none() && frame.weapon.shot.is_none());
+            assert!(frame.pellet_traces.is_empty() && frame.enemies.is_empty());
         }
-        assert!(game.red_moon_boss().unwrap().defeated());
+        assert_eq!(game.weapon(), stowed);
+        assert!(game.berserk.is_some());
+        challenge(&mut game);
+        let mut step = input(true);
+        step.controls.move_forward = 1.;
+        step.controls.jump_pressed = true;
+        let player = game.player.position();
+        for _ in 0..120 {
+            game.press_heavy_strike();
+            game.press_parry();
+            let frame = game.step(step, grid).unwrap();
+            assert_eq!(frame.player_position, player);
+            assert!(frame.damage.is_empty());
+            assert_eq!(game.parry_status(), 0);
+        }
+        assert!(!game.start_waterskin());
+        assert_eq!(game.start_drink(false, 1), Err(UseError::CastBusy));
+        assert_eq!(game.start_scroll(None, 123), Err(UseError::CastBusy));
+        let save = game.red_moon_boss().unwrap().save();
+        let mut restored = duel(10.5);
+        restored.red_moon = None;
+        restored.equip_berserk(false);
+        assert!(restored.restore_red_moon(&save));
+        assert_eq!(restored.red_moon_boss(), game.red_moon_boss());
+        assert!(!restored.restore_red_moon(&[]));
+        assert_eq!(restored.red_moon_boss(), game.red_moon_boss());
+        assert!(restored.red_moon_cinematic() && restored.berserk.is_some());
+        assert_eq!(restored.red_moon_boss().unwrap().hp, 100_000);
     }
 
     #[test]
-    fn real_sword_damage_once_per_sweep_or_heavy() {
+    fn opening_blade_skip_cannot_damage_the_wolf_or_skip_the_ritual() {
         let map = [false; 32 * 30];
-        let collision = GridCollision::new(32, 30, &map).unwrap();
+        let grid = GridCollision::new(32, 30, &map).unwrap();
         for heavy in [false, true] {
             let mut game = duel(16.);
-            game.equip_berserk(true);
             if heavy {
                 game.press_heavy_strike();
             }
-            let mut hits = 0;
-            for i in 0..145 {
-                let frame = game.step(input(i == 0 && !heavy), collision).unwrap();
-                hits += frame.damage.len();
+            for i in 0..150 {
+                let frame = game.step(input(i == 0 && !heavy), grid).unwrap();
+                assert!(frame.damage.is_empty());
             }
-            assert_eq!(hits, 1);
-            assert_eq!(
-                game.red_moon_boss().unwrap().hp,
-                10000 - if heavy { 55 * 8 } else { 26 * 8 }
-            );
+            assert!(game.red_moon_cinematic());
+            assert_eq!(game.red_moon_boss().unwrap().hp, 100_000);
+            assert!(!game.choose_red_moon(2));
         }
     }
 
     #[test]
-    fn timed_guards_can_win_the_complete_duel_and_wrong_timing_takes_damage() {
+    fn unguarded_player_dies_and_magic_uses_campaign_status_slots() {
         let map = [false; 32 * 30];
-        let collision = GridCollision::new(32, 30, &map).unwrap();
-        let mut game = duel(10.5);
-        game.equip_berserk(true);
-        assert!(game.choose_red_moon(2));
-        assert!(game.choose_red_moon(2));
-        let mut unguarded = game.clone();
-        for _ in 0..1200 {
-            if unguarded.step(input(false), collision).unwrap().player_hp < 100 {
+        let grid = GridCollision::new(32, 30, &map).unwrap();
+        let mut unguarded = duel(6.5);
+        challenge(&mut unguarded);
+        let mut magic = false;
+        for _ in 0..(120 * 120) {
+            let mut protected = unguarded.clone();
+            let frame = unguarded.step(input(false), grid).unwrap();
+            assert!(frame.damage.len() <= 1);
+            if frame
+                .damage
+                .first()
+                .is_some_and(|hit| hit.event.kind == FpsDamageKind::EnemyMagicBolt)
+            {
+                magic = true;
+                let effect = if unguarded.red_moon_boss().unwrap().action == 24 {
+                    EnemyStatusEffect::Weakness
+                } else {
+                    EnemyStatusEffect::Vulnerable
+                };
+                assert!(unguarded.player_status_effect_remaining(effect) > 0.);
+                protected.start_anti_magic();
+                let before = protected.player_health.vitals().hp();
+                assert_eq!(
+                    protected.step(input(false), grid).unwrap().player_hp,
+                    before
+                );
+                assert_eq!(protected.player_status_effect_remaining(effect), 0.);
+            }
+            if !frame.player_alive {
                 break;
             }
         }
-        assert!(unguarded.player_health.vitals().hp() < 100);
+        assert!(!unguarded.player_health.vitals().is_alive());
+        assert!(magic);
+    }
+
+    #[test]
+    fn timed_guards_can_win_the_complete_duel_and_unlock_firearms() {
+        let map = [false; 32 * 30];
+        let collision = GridCollision::new(32, 30, &map).unwrap();
+        let mut game = duel(10.5);
+        challenge(&mut game);
         let mut guards = 0;
         let mut counters = 0;
-        for _ in 0..(240 * 120) {
+        for _ in 0..(720 * 120) {
             let boss = game.red_moon_boss().unwrap();
             if boss.defeated() {
                 break;
@@ -277,7 +322,11 @@ mod tests {
                 step.controls.move_forward = 1.;
             }
             let frame = game.step(step, collision).unwrap();
-            assert!(frame.player_alive);
+            assert!(
+                frame.player_alive,
+                "{guards} {counters} {:?}",
+                game.red_moon_boss()
+            );
             match game.parry_event() {
                 Some(ParryEvent::Guard) => guards += 1,
                 Some(ParryEvent::Counter { .. }) => counters += 1,
@@ -289,6 +338,18 @@ mod tests {
             "{:?} {guards} {counters}",
             game.red_moon_boss()
         );
-        assert!(guards >= 10 && counters >= 10);
+        assert!(guards >= 100 && counters >= 100);
+        eprintln!(
+            "{guards} guards {counters} counters in {} s",
+            game.red_moon_boss().unwrap().time()
+        );
+        assert!(!game.red_moon_sealed());
+        game.equip_berserk(false);
+        assert!(game
+            .step(input(true), collision)
+            .unwrap()
+            .weapon
+            .shot
+            .is_some());
     }
 }

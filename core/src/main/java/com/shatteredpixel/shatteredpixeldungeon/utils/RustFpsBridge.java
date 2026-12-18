@@ -370,7 +370,7 @@ public final class RustFpsBridge implements AutoCloseable {
             if (!moonLevel.defeated()) moonSave = new int[32];
         }
         if (moonLevel != null || (level == null && redMoon)) {
-            moonFrame = new float[MOON_GLOW + 1];
+            moonFrame = new float[MOON_LETTERBOX + 1];
             try {
                 readMoon(0);
             } catch (RuntimeException error) {
@@ -407,7 +407,11 @@ public final class RustFpsBridge implements AutoCloseable {
 
     // Ten column-major matrices followed by the presentation state.
     public static final int MOON_HP = 160, MOON_PHASE = 161, MOON_LINE = 162,
-            MOON_ACTION = 163, MOON_PROGRESS = 164, MOON_DEFEATED = 165, MOON_GLOW = 166;
+            MOON_ACTION = 163, MOON_PROGRESS = 164, MOON_DEFEATED = 165, MOON_GLOW = 166,
+            MOON_CINEMATIC = 167, MOON_DUST = 168, MOON_X = 169,
+            MOON_Y = 170, MOON_Z = 171, MOON_YAW = 172, MOON_TIME = 173,
+            MOON_SEALED = 174, MOON_LETTERBOX = 175;
+    public static final int MOON_FX_FLOATS = 3072 * 7;
     private RedMoonLevel moonLevel;
     private int[] moonSave;
     private float[] moonFrame;
@@ -415,12 +419,29 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native boolean nativeEnterMoon(long handle, boolean cleared, int[] saved);
     private static native boolean nativeMoonFrame(long handle, int choice, float[] frame, int[] saved);
     private static native float[] nativeMoonVertices();
+    private static native int nativeMoonFx(long handle, float x, float y, float z, float[] output);
+
+    public boolean moonCinematic() {
+        return moonFrame != null && moonFrame[MOON_CINEMATIC] > 0f;
+    }
+    public boolean moonSealed() {
+        return moonFrame != null && moonFrame[MOON_SEALED] > 0f;
+    }
+    public float moonLetterbox() {
+        return moonFrame == null ? 0f : moonFrame[MOON_LETTERBOX];
+    }
+    public int moonFx(float x, float y, float z, float[] out) {
+        return moonFrame == null || handle == 0 || moonFrame[MOON_DEFEATED] != 0f
+                || moonFrame[MOON_ACTION] < 20f ? 0 : nativeMoonFx(handle, x, y, z, out);
+    }
 
     private void readMoon(int choice) {
         if (!nativeMoonFrame(handle, choice, moonFrame, moonSave))
             throw new IllegalStateException("Red Moon pose unavailable");
         if (moonSave != null && level.isCurrentFloor()) {
             boolean cleared = moonFrame[MOON_DEFEATED] != 0;
+            if (moonSealed() && moonFrame[MOON_DUST] > 0f)
+                moonLevel.syncRitual(Dungeon.hero, true);
             moonLevel.syncBossState(moonSave, cleared);
             if (cleared) moonSave = null;
         }

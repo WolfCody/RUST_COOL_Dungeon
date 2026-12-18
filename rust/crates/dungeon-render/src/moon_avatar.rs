@@ -230,6 +230,219 @@ impl Pose {
     }
 }
 
+// 20..22 are a continuous pre-duel rite. Each section begins at the
+// previous section's last key. Keep the offhand away from the steel:
+// its skinned palm is the world-space emitter for the spell effects.
+fn rite(action: i32, t: f32, ready: Pose) -> Pose {
+    let offering = Pose {
+        free: [-0.48, 0.19, 1.72],
+        hand: [0.39, 0.14, 0.94],
+        angles: [0.95, -0.45, 0.67],
+        spine: [0.13, -0.09, 0.055],
+        nod: 0.26,
+        stride: 0.07,
+        ..ready
+    };
+    let release = Pose {
+        free: [-0.05, 0.535, 1.38],
+        hand: [0.53, 0.04, 1.08],
+        angles: [1.98, -0.17, 0.45],
+        spine: [-0.35, 0.23, 0.12],
+        drop: 0.094,
+        stride: -0.34,
+        nod: 0.13,
+        ..ready
+    };
+    match action {
+        20 => {
+            // Draw the sigil from the breast before raising the palm.
+            let oath = Pose {
+                free: [-0.10, 0.29, 1.24],
+                nod: -0.19,
+                spine: [0.05, 0.05, 0.],
+                ..ready
+            };
+            ready
+                .mix(oath, smooth(t / 0.38))
+                .mix(offering, smooth((t - 0.32) / 0.68))
+        }
+        21 => {
+            let circle = Pose {
+                free: [-0.705, 0.14, 1.42],
+                hand: [0.52, 0.12, 1.22],
+                angles: [1.28, -0.04, 0.31],
+                spine: [0.45, -0.08, -0.08],
+                stride: -0.15,
+                nod: 0.11,
+                ..ready
+            };
+            offering
+                .mix(circle, smooth(t / 0.42))
+                .mix(release, smooth((t - 0.33) / 0.54))
+        }
+        _ => {
+            // Lingering downward arc through the last cloud of ash.
+            let ash = Pose {
+                free: [-0.45, 0.35, 1.02],
+                hand: [0.42, 0.23, 1.01],
+                angles: [1.18, -0.30, 0.46],
+                spine: [-0.18, 0.12, -0.05],
+                nod: -0.14,
+                stride: -0.10,
+                ..ready
+            };
+            release
+                .mix(ash, smooth(t / 0.55))
+                .mix(ready, smooth((t - 0.46) / 0.54))
+        }
+    }
+}
+
+// Contact times are normalized simulation events from red_moon_boss::MOVES.
+// The first key of every active clip is exactly the end of its windup.
+fn blood_strike(action: i32, t: f32, ready: Pose) -> Pose {
+    let (wind, hit, follow, contact) = match action {
+        // Curse. Lift the left claw beside the muzzle and mark the target.
+        23 | 24 => (
+            Pose {
+                free: [-0.315, 0.25, 1.66],
+                hand: [0.36, 0.125, 1.12],
+                angles: [0.87, 0.68, 0.42],
+                spine: [0.31, -0.05, 0.01],
+                nod: -0.13,
+                ..ready
+            },
+            Pose {
+                free: [-0.13, 0.55, 1.39],
+                hand: [0.44, 0.08, 1.06],
+                angles: [1.44, 0.21, 0.51],
+                spine: [-0.20, 0.17, 0.04],
+                stride: -0.25,
+                nod: 0.14,
+                ..ready
+            },
+            Pose {
+                free: [-0.25, 0.43, 1.23],
+                angles: [1.24, 0.04, 0.45],
+                spine: [-0.28, 0.23, 0.06],
+                stride: -0.29,
+                drop: 0.065,
+                ..ready
+            },
+            0.48,
+        ),
+        // Wave. Open both arms, then cut the horizon with the free paw.
+        25 | 26 => (
+            Pose {
+                free: [-0.68, 0.12, 1.17],
+                hand: [0.59, 0.09, 1.09],
+                angles: [1.76, 0.14, 1.08],
+                spine: [0.37, 0.065, -0.12],
+                drop: 0.15,
+                stride: -0.21,
+                ..ready
+            },
+            Pose {
+                free: [-0.38, 0.51, 1.49],
+                hand: [0.48, 0.14, 1.38],
+                angles: [1.68, 0.37, 1.36],
+                spine: [-0.59, 0.14, 0.04],
+                drop: 0.025,
+                stride: -0.36,
+                nod: 0.18,
+                ..ready
+            },
+            Pose {
+                free: [0.105, 0.4, 1.36],
+                hand: [0.46, 0.065, 1.52],
+                angles: [1.55, 0.74, 1.20],
+                spine: [-0.81, 0.24, 0.09],
+                stride: -0.41,
+                nod: 0.11,
+                ..ready
+            },
+            0.52,
+        ),
+        // Counter. A compressed cross guard snaps into an ascending riposte.
+        27 | 28 => (
+            Pose {
+                hand: [0.23, 0.34, 1.04],
+                angles: [-1.24, 0.66, 0.35],
+                free: [-0.32, 0.13, 1.10],
+                spine: [0.41, 0.09, 0.14],
+                drop: 0.115,
+                nod: 0.12,
+                ..ready
+            },
+            Pose {
+                hand: [0.12, 0.51, 1.20],
+                angles: [0.035, 0.27, 1.08],
+                free: [-0.45, 0.01, 1.04],
+                spine: [0.035, 0.23, -0.14],
+                stride: 0.35,
+                nod: 0.15,
+                ..ready
+            },
+            Pose {
+                hand: [0.47, 0.34, 1.54],
+                angles: [0.97, 0.74, 0.65],
+                free: [-0.39, 0.04, 0.92],
+                spine: [-0.32, -0.07, -0.13],
+                stride: 0.28,
+                nod: -0.12,
+                ..ready
+            },
+            0.38,
+        ),
+        // Dash. Fold low, trail the blade, then throw the right shoulder forward.
+        _ => (
+            Pose {
+                hand: [0.43, -0.13, 1.20],
+                angles: [2.27, -0.33, 0.13],
+                free: [-0.27, 0.45, 1.35],
+                spine: [-0.46, 0.53, 0.10],
+                drop: 0.21,
+                stride: -0.43,
+                nod: 0.39,
+                ..ready
+            },
+            Pose {
+                hand: [0.055, 0.52, 1.20],
+                angles: [0.29, 0.39, 0.21],
+                free: [-0.45, -0.13, 1.06],
+                spine: [0.29, 0.49, -0.07],
+                drop: 0.09,
+                stride: 0.61,
+                nod: 0.35,
+                ..ready
+            },
+            Pose {
+                hand: [-0.105, 0.43, 1.03],
+                angles: [-0.67, 0.05, 0.34],
+                free: [-0.42, 0.03, 1.43],
+                spine: [0.84, 0.35, -0.16],
+                drop: 0.125,
+                stride: 0.47,
+                nod: 0.23,
+                ..ready
+            },
+            0.74,
+        ),
+    };
+    if action % 2 == 1 {
+        return ready.mix(wind, smooth(t));
+    }
+    if t < contact {
+        // Hold the low draw through the first part of the dash.
+        let start = if action == 30 { 0.30 } else { 0. };
+        wind.mix(hit, smooth((t - start) / (contact - start)))
+    } else {
+        let q = (t - contact) / (1. - contact);
+        hit.mix(follow, smooth(q / 0.54))
+            .mix(ready, smooth((q - 0.43) / 0.57))
+    }
+}
+
 // Contact frames mirror red_moon_boss::MOVES. Windups and strikes share
 // the exact key at their boundary, independent of the simulation rate.
 fn pose(action: i32, t: f32, clock: f32) -> Pose {
@@ -450,6 +663,32 @@ fn pose(action: i32, t: f32, clock: f32) -> Pose {
             },
             smooth(t * 1.15),
         ),
+        20..=22 => rite(action, t, ready),
+        23..=30 => blood_strike(action, t, ready),
+        31 => {
+            // At a phase change salute with the flat of the blade, then
+            // unfurl the sword outwards while the left paw stays at the heart.
+            let salute = Pose {
+                hand: [0.22, 0.33, 1.22],
+                angles: [0.03, 1.51, 0.02],
+                free: [-0.13, 0.225, 1.32],
+                spine: [0.04, -0.06, 0.],
+                nod: -0.08,
+                ..ready
+            };
+            let fan = Pose {
+                hand: [0.62, 0.21, 1.39],
+                angles: [1.36, 0.33, 0.94],
+                free: [-0.21, 0.235, 1.34],
+                spine: [-0.18, -0.13, -0.05],
+                nod: 0.095,
+                ..ready
+            };
+            ready
+                .mix(salute, smooth(t / 0.35))
+                .mix(fan, smooth((t - 0.34) / 0.36))
+                .mix(ready, smooth((t - 0.69) / 0.31))
+        }
         _ => ready,
     }
 }
@@ -495,7 +734,7 @@ pub fn write_palette(
             .into_iter()
             .chain([yaw, phase, time])
             .all(f32::is_finite)
-        || !(0..=19).contains(&action)
+        || !(0..=31).contains(&action)
     {
         return false;
     }
@@ -613,7 +852,7 @@ mod tests {
     fn blade_grip_tracks_palm_and_root_stays_on_floor() {
         let pos = [12., 15., 0.25];
         let mut p = [0.; PALETTE_FLOATS + 2];
-        for action in 0..20 {
+        for action in 0..=31 {
             for step in 0..=64 {
                 let phase = step as f32 / 64.;
                 assert!(write_palette(pos, 1.65, action, phase, phase * 3., &mut p));
@@ -634,9 +873,87 @@ mod tests {
     }
 
     #[test]
+    fn ritual_and_spell_keys_join_at_their_boundaries() {
+        let mut p = [0.; PALETTE_FLOATS];
+        for (a, b) in [
+            (20, 21),
+            (21, 22),
+            (22, 0),
+            (23, 24),
+            (25, 26),
+            (27, 28),
+            (29, 30),
+            (31, 0),
+        ] {
+            assert!(write_palette([0.; 3], 0., a, 1., 1., &mut p));
+            let end = p;
+            assert!(write_palette([0.; 3], 0., b, 0., 1., &mut p));
+            assert!(
+                p.iter().zip(end).all(|(v, u)| (v - u).abs() < 1e-5),
+                "{a} -> {b}"
+            );
+        }
+        assert!(write_palette([0.; 3], 0., 20, 1., 1., &mut p));
+        let emitter = world(&p, 5, [-0.617, 0.033, 0.97]);
+        let brow = world(&p, 1, [0., 0.08, 1.59]);
+        assert!(emitter[2] > brow[2]);
+        assert!(!write_palette([0.; 3], 0., 32, 0., 1., &mut p));
+    }
+
+    #[test]
+    fn each_new_silhouette_is_distinct_and_the_edge_clears_the_caster() {
+        let mut poses = Vec::new();
+        let mut p = [0.; PALETTE_FLOATS];
+        for action in 20..=31 {
+            for step in 0..=64 {
+                assert!(write_palette(
+                    [0.; 3],
+                    0.,
+                    action,
+                    step as f32 / 64.,
+                    1.,
+                    &mut p
+                ));
+                let hilt = world(&p, 9, [0.; 3]);
+                let blade = sub(world(&p, 9, [0., 1.59, 0.]), hilt);
+                let palm = world(&p, 5, [-0.617, 0.033, 0.97]);
+                let face = world(&p, 1, [0., 0.066, 1.56]);
+                for point in [palm, face, world(&p, 8, [0., 0.1, 1.2])] {
+                    let offset = sub(point, hilt);
+                    let along = (dot(offset, blade) / dot(blade, blade)).clamp(0., 1.);
+                    assert!(
+                        len(sub(offset, mul(blade, along))) > 0.18,
+                        "clip {action}, step {step}"
+                    );
+                }
+                if step == 32 {
+                    let silhouette = [palm, hilt, blade, face];
+                    for old in &poses {
+                        assert!(
+                            silhouette
+                                .iter()
+                                .zip(*old)
+                                .any(|(&a, b)| len(sub(a, b)) > 0.05),
+                            "duplicate pose {action}"
+                        );
+                    }
+                    poses.push(silhouette);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn windup_end_matches_strike_start_and_edge_reaches_forward() {
         let mut p = [0.; PALETTE_FLOATS];
-        for (action, contact) in [(9, 0.36), (11, 0.45), (13, 0.78), (19, 0.50)] {
+        for (action, contact) in [
+            (9, 0.36),
+            (11, 0.45),
+            (13, 0.78),
+            (19, 0.50),
+            (28, 0.38),
+            (30, 0.74),
+        ] {
             assert!(write_palette([0.; 3], 0., action - 1, 1., 0., &mut p));
             let end = p;
             assert!(write_palette([0.; 3], 0., action, 0., 0., &mut p));

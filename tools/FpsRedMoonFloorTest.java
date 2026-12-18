@@ -4,7 +4,20 @@ package com.shatteredpixel.shatteredpixeldungeon.scenes;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.LockedFloor;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Belongings;
 import com.shatteredpixel.shatteredpixeldungeon.items.Amulet;
+import com.shatteredpixel.shatteredpixeldungeon.items.F1;
+import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
+import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.KingsCrown;
+import com.shatteredpixel.shatteredpixeldungeon.items.bags.MagicalHolster;
+import com.shatteredpixel.shatteredpixeldungeon.items.bombs.Bomb;
+import com.shatteredpixel.shatteredpixeldungeon.items.bombs.FrostBomb;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfHealing;
+import com.shatteredpixel.shatteredpixeldungeon.items.weapon.AK102;
+import com.shatteredpixel.shatteredpixeldungeon.items.weapon.SpiritBow;
+import com.shatteredpixel.shatteredpixeldungeon.items.weapon.melee.Dagger;
+import com.shatteredpixel.shatteredpixeldungeon.items.weapon.missiles.ThrowingKnife;
 import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.SkeletonKey.KeyReplacementTracker;
 import com.shatteredpixel.shatteredpixeldungeon.levels.LastLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
@@ -23,6 +36,63 @@ public final class FpsRedMoonFloorTest {
         Dungeon.saveLevel(GamesInProgress.curSlot);
         Dungeon.level = Dungeon.loadLevel(GamesInProgress.curSlot);
         return (RedMoonLevel)Dungeon.level;
+    }
+
+    private static void ritual() throws Exception {
+        initFloor(26, 412);
+        RedMoonLevel court = (RedMoonLevel) Dungeon.level;
+        Belongings gear = Dungeon.hero.belongings;
+        AK102 rifle = new AK102();
+        rifle.cursed = true;
+        gear.weapon = rifle;
+        Dagger melee = new Dagger();
+        gear.secondWep = melee;
+        MagicalHolster holster = new MagicalHolster();
+        ThrowingKnife knife = new ThrowingKnife();
+        holster.items.add(knife);
+        holster.quickUseItem = knife;
+        gear.thrownWeapon = knife;
+        Item grenades = new F1().quantity(4);
+        Item healing = new PotionOfHealing().quantity(3);
+        SpiritBow bow = new SpiritBow();
+        KingsCrown crown = new KingsCrown();
+        gear.backpack.items.addAll(Arrays.asList(holster, grenades, healing, bow, crown, new FrostBomb()));
+        Dungeon.quickslot.setSlot(0, rifle);
+        Dungeon.quickslot.setSlot(1, grenades);
+        Dungeon.quickslot.setSlot(2, knife);
+        Dungeon.quickslot.setSlot(3, new Bomb().virtual());
+        Dungeon.quickslot.setSlot(4, healing);
+        FpsCampaignPickup pickup = new FpsCampaignPickup();
+        check(pickup.supports(grenades), "F-1 must be available before the ritual");
+        court.syncRitual(Dungeon.hero, false);
+        new RedMoonLevel().syncRitual(Dungeon.hero, true);
+        check(gear.weapon == rifle && gear.backpack.contains(grenades), "unrelated ritual frame");
+        court.syncRitual(Dungeon.hero, true);
+        check(gear.weapon == null && gear.thrownWeapon == null && gear.secondWep == melee,
+                "equipment disarm");
+        check(holster.items.isEmpty() && holster.quickUseItem == null && gear.backpack.contains(holster)
+                && !gear.backpack.contains(grenades) && gear.getItem(Bomb.class) == null, "nested weapon removal");
+        for (int i = 0; i < 4; i++) check(Dungeon.quickslot.getItem(i) == null, "ordnance quickslot " + i);
+        check(Dungeon.quickslot.getItem(4) == healing && healing.quantity() == 3
+                && gear.backpack.contains(crown) && gear.backpack.contains(bow), "non-ordnance damage");
+        Heap heap = new Heap();
+        heap.items.add(grenades);
+        heap.items.add(new Amulet());
+        check(pickup.select(heap) instanceof Amulet && heap.items.size() == 2, "pickup obscures quest reward");
+        check(!grenades.collect() && !knife.collect(holster) && !rifle.doEquip(Dungeon.hero)
+                && !rifle.equipSecondary(Dungeon.hero), "reacquired disarmed weapon");
+        knife.cast(Dungeon.hero, Dungeon.hero.pos);
+        rifle.execute(Dungeon.hero, AK102.AC_SHOOT);
+        court = reload();
+        gear.backpack.items.add(new F1());
+        court.onArrival(Dungeon.hero);
+        check(RedMoonLevel.ritualActive() && gear.getItem(F1.class) == null && !new Bomb().collect(),
+                "restored ritual bypass");
+        court.syncBossState(null, true);
+        check(!RedMoonLevel.ritualActive() && pickup.supports(grenades) && grenades.collect(),
+                "temporary pickup restriction survived victory");
+        court.syncRitual(Dungeon.hero, true);
+        check(gear.backpack.contains(grenades), "stale cast replayed after victory");
     }
 
     public static void main(String[] args) throws Exception {
@@ -83,6 +153,7 @@ public final class FpsRedMoonFloorTest {
         Dungeon.level = Dungeon.loadLevel(GamesInProgress.curSlot);
         check(Dungeon.level instanceof LastLevel && !Dungeon.bossLevel()
                 && Dungeon.level.getTransition(null).destDepth == 25, "legacy Amulet save");
-        System.out.println("PASS Red Moon stairs, seal, disk saves, Amulet, ascent and legacy saves");
+        ritual();
+        System.out.println("PASS Red Moon stairs, seal, disarm, disk saves, Amulet, ascent and legacy saves");
     }
 }

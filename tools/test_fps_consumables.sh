@@ -24,6 +24,7 @@ tests=(
     FpsWorldUploadTest
     FpsSnapshotReuseTest
     FpsRedMoonTest
+    FpsRedMoonHudTest
     FpsRedMoonFloorTest
     FpsDoorFractureCampaignTest
     FpsBossIntroTest

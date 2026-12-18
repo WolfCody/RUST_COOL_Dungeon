@@ -2,6 +2,9 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.items.F1;
+import com.shatteredpixel.shatteredpixeldungeon.items.weapon.missiles.ThrowingKnife;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfHealing;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.shatteredpixel.shatteredpixeldungeon.levels.LastLevel;
@@ -30,7 +33,7 @@ public final class FpsRedMoonTest {
         try (RustFpsBridge b = new RustFpsBridge(floor)) {
             vertices = b.worldMeshVertexCount();
             float[] pose = b.moonBossPalette();
-            check(pose != null && pose[MOON_HP]==10000 && pose[MOON_LINE]==1, "court intro");
+            check(pose != null && pose[MOON_HP]==100000 && pose[MOON_LINE]==1, "court intro");
             float[] model = b.moonBossVertices();
             check(model != null && model.length>360 && model.length%36==0, "boss triangles");
             for (float v : model) check(Float.isFinite(v),"nonfinite vertex");
@@ -49,11 +52,39 @@ public final class FpsRedMoonTest {
             check(lab.moonBossFrame()[MOON_LINE]==3,"second response");
             lab.chooseMoonReply(2);
             boolean dodged=false;
+            boolean[] ritual = new boolean[3];
+            boolean bars = false, particles = false;
+            float[] fx = new float[MOON_FX_FLOATS];
+            float x = Float.NaN, y = Float.NaN;
             for (int i=0;i<60*40 && (i==0 || lab.state()[PLAYER_ALIVE]>0);i++) {
-                tick(lab);
-                int action = (int)lab.moonBossFrame()[MOON_ACTION];
+                // Try to switch, shoot, jump, throw and move during the cutscene.
+                boolean inCut = lab.moonCinematic();
+                if (inCut && !Float.isNaN(x)) {
+                    lab.step(1f/60f,1,1,.5f,.5f,1,true,true,true,false,true,
+                            true,false,true,false,false,5,1f,NO_ENEMIES);
+                    check(!lab.moonCinematic() || (Math.abs(lab.state()[PLAYER_X]-x)<.0001f && Math.abs(lab.state()[PLAYER_Y]-y)<.0001f),
+                            "ritual drove the simulation player");
+                } else tick(lab);
+                float[] frame = lab.moonBossFrame(), state = lab.state();
+                x = state[PLAYER_X]; y = state[PLAYER_Y];
+                int action = (int)frame[MOON_ACTION];
+                check(state[ACTIVE_WEAPON]==BERSERK && lab.moonSealed(), "gun selection escaped seal");
+                check(lab.reserveThrow(4)==0, "grenade reserve escaped seal");
+                if (action>=20 && action<=22) {
+                    ritual[action-20] = true;
+                    bars |= lab.moonLetterbox()>.9f;
+                    check(lab.moonCinematic() && frame[MOON_HP]==100000, "ritual vulnerability");
+                    check(Float.isFinite(state[RENDER_CAMERA_POSITION_X])
+                            && Float.isFinite(state[RENDER_CAMERA_YAW]), "camera invalid");
+                    int n = lab.moonFx(state[RENDER_CAMERA_POSITION_X], state[RENDER_CAMERA_POSITION_Y],
+                            state[RENDER_CAMERA_POSITION_Z],fx);
+                    if (n>0) particles=true;
+                    check(n>=0 && n<=fx.length && n%21==0, "invalid effect packet");
+                    for(int p=0;p<n;p++) check(Float.isFinite(fx[p]), "nonfinite particle");
+                }
                 dodged |= action==6 || action==7;
             }
+            check(ritual[0] && ritual[1] && ritual[2] && bars && particles, "ritual cinematic/FX incomplete");
             check(dodged,"crosshair did not trigger a sidestep");
             check(lab.state()[PLAYER_HP]<100,"idle player never took damage");
         }
@@ -62,6 +93,28 @@ public final class FpsRedMoonTest {
         SPDSettings.wolfLive(true);
         try (RustFpsBridge resumed = new RustFpsBridge(floor)) {
             check(resumed.moonBossFrame()[MOON_LINE]==2,"dialogue checkpoint lost");
+            F1 grenade = new F1();
+            ThrowingKnife knife = new ThrowingKnife();
+            PotionOfHealing potion = new PotionOfHealing();
+            Dungeon.hero.belongings.backpack.items.add(grenade);
+            Dungeon.hero.belongings.backpack.items.add(knife);
+            Dungeon.hero.belongings.backpack.items.add(potion);
+            Dungeon.quickslot.setSlot(0, grenade);
+            check(resumed.throwAllowance(false)==0 && resumed.reserveThrow(1)==0, "free grenade bypass");
+            int[] loadout = resumed.campaignLoadout();
+            loadout[1] = 0;
+            resumed.restoreCampaignLoadout(loadout);
+            resumed.chooseMoonReply(2);
+            for (int i=0;i<180;i++) tick(resumed);
+            check(resumed.state()[ACTIVE_WEAPON]==BERSERK && RedMoonLevel.ritualActive(),
+                    "restored rifle or missing disarm event");
+            check(!Dungeon.hero.belongings.backpack.contains(grenade) &&
+                    !Dungeon.hero.belongings.backpack.contains(knife) &&
+                    Dungeon.hero.belongings.backpack.contains(potion) &&
+                    Dungeon.quickslot.getItem(0)==null, "ritual inventory event failed");
+        }
+        try (RustFpsBridge resumed = new RustFpsBridge(floor)) {
+            check(resumed.moonCinematic() && resumed.moonSealed(), "ritual checkpoint lost");
         }
         court.syncBossState(saved,true);
         try (RustFpsBridge cleared = new RustFpsBridge(floor)) {

@@ -1221,7 +1221,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private void setInventoryOpen(boolean open) {
-        if (redMoon && open) return;
+        if (open && (redMoon || bridge != null && bridge.moonCinematic())) return;
         tacticalWheelOpen = false;
         inventoryOpen = open;
         assigningQuickSlotItem = null;
@@ -1285,6 +1285,7 @@ public final class RustFpsScene extends PixelScene {
 
     private boolean isTacticalQuickItem(Item item) {
         return item != null && item.quantity() > 0
+                && (!(item instanceof F1) || bridge == null || !bridge.moonSealed())
                 && (!FpsExoticPotionCatalog.isExotic(item) || FpsExoticPotionCatalog.code(item) > 0)
                 && (!(item instanceof ExoticScroll) || directExoticScrollCode(item) != 0)
                 && (tacticalFamily(item) >= 0 || item instanceof F1);
@@ -1364,7 +1365,7 @@ public final class RustFpsScene extends PixelScene {
     private boolean tacticalInputAvailable() {
         return !dartsEquipped && !playerAsleep() && !campaignDialogue && !ascensionPromptOpen() && !inventoryOpen
                 && !radioShopOpen && !devConsoleOpen && !inCabin && !drivingSurfaceCar
-                && !chasmFalling() && bridge != null && tacticalQuickMask() != 0
+                && !chasmFalling() && bridge != null && !bridge.moonCinematic() && tacticalQuickMask() != 0
                 && bridge.state()[RustFpsBridge.PLAYER_ALIVE] > 0.5f;
     }
 
@@ -1398,7 +1399,8 @@ public final class RustFpsScene extends PixelScene {
     // DEV is opt-in from LAB; the profiler is independent.
     private boolean devAvailable() {
         return SPDSettings.wolfDevConsole() && live && !redMoon && Dungeon.hero != null
-                && Dungeon.hero.isAlive() && tacticalScrollToken == 0 && tacticalScrollSource == null;
+                && Dungeon.hero.isAlive() && (bridge == null || !bridge.moonSealed())
+                && tacticalScrollToken == 0 && tacticalScrollSource == null;
     }
 
     private boolean dzekInspectionOpen() {
@@ -4638,6 +4640,7 @@ public final class RustFpsScene extends PixelScene {
     private void requestPotionThrow(Item item) {
         boolean corrosive = item instanceof PotionOfCorrosiveGas;
         int appearance = corrosive ? FpsExoticPotionCatalog.visualLabel(item) : tacticalAppearance(item);
+        if (bridge != null && bridge.moonSealed()) return;
         if (!(item instanceof Potion) || !tacticalInputAvailable() || !isCampaignItemOwned(item)
                 || tacticalScrollSource != null || tacticalScrollToken != 0
                 || bridge.throwVisible() || appearance < 0
@@ -4669,6 +4672,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private void requestFieldThrow() {
+        if (bridge != null && bridge.moonSealed()) return;
         if (tacticalScrollSource != null || tacticalScrollToken != 0) {
             showFpsHudFeedback("FINISH OR CANCEL SCROLL FIRST");
             return;
@@ -4681,7 +4685,8 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private void requestThrow() {
-        if (redMoon || tacticalScrollSource != null || tacticalScrollToken != 0) return;
+        if (redMoon || bridge == null || bridge.moonSealed()
+                || tacticalScrollSource != null || tacticalScrollToken != 0) return;
         if (activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) return;
         Hero owner = Dungeon.hero;
         F1 stack = owner.belongings.getItem(F1.class);
@@ -4838,7 +4843,7 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
 
-        final boolean controlsAvailable = !inCabin && !chasmFalling();
+        final boolean controlsAvailable = !inCabin && !chasmFalling() && !bridge.moonCinematic();
         boolean sprint = Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
                 || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)
                 || (touchInput != null && touchInput.movementSprinting);
@@ -4931,6 +4936,12 @@ public final class RustFpsScene extends PixelScene {
                     lookDeltaX, lookDeltaY, leanAxis, sprint, fire, reload,
                     flashlightToggle, weaponSwitch, jump, canFallThroughCampaignChasm(), parry, lift, shelf,
                     playerDefenseSkill, playerDefenseRollMultiplier, enemyAttackRollMultipliers);
+            if (bridge.moonCinematic()) {
+                if (inventoryOpen) setInventoryOpen(false);
+                clearInputState();
+                throwStack = null;
+                refreshTacticalItems();
+            }
             int fixedSteps = (int)bridge.state()[RustFpsBridge.FIXED_STEPS];
             collectDartResult();
             advanceForesight(fixedSteps);
@@ -5583,6 +5594,10 @@ public final class RustFpsScene extends PixelScene {
                     return true;
                 }
             }
+            if (bridge.moonCinematic()) {
+                consumePointer(pointer);
+                return true;
+            }
             if (drivingSurfaceCar) {
                 int steer = FpsHudLayout.carSteerAt(screenX, screenY, width, height);
                 int pedal = FpsHudLayout.carPedalAt(screenX, screenY, width, height);
@@ -5770,7 +5785,7 @@ public final class RustFpsScene extends PixelScene {
                 consumePointer(pointer);
                 return true;
             }
-            if (pads.blade && (throwStack != null || bridge.throwVisible())
+            if (pads.blade && (!bridge.moonSealed() && (throwStack != null || bridge.throwVisible()))
                     && pads.grenade.contains(screenX, screenY, width, height)) {
                 requestFieldThrow();
                 consumePointer(pointer);
@@ -5837,7 +5852,7 @@ public final class RustFpsScene extends PixelScene {
                 consumePointer(pointer);
                 return true;
             }
-            if ((claw ? route == 5 : pads.swap.contains(screenX, screenY, width, height))) {
+            if (!bridge.moonSealed() && (claw ? route == 5 : pads.swap.contains(screenX, screenY, width, height))) {
                 weaponSwitchPressed = true;
                 consumePointer(pointer);
                 return true;
@@ -6145,6 +6160,14 @@ public final class RustFpsScene extends PixelScene {
             // FpsGpuRenderer owns the only world target and shared fisheye pass.
         }
 
+        private void presentMoonHud() {
+            if (moonHud == null || bridge.moonBossFrame() == null) return;
+            float[] moon = bridge.moonBossFrame();
+            moonHud.present(moon[RustFpsBridge.MOON_HP], (int)moon[RustFpsBridge.MOON_PHASE],
+                    (int)moon[RustFpsBridge.MOON_ACTION], moon[RustFpsBridge.MOON_PROGRESS],
+                    (int)moon[RustFpsBridge.MOON_LINE], redMoon, controls());
+        }
+
         @Override
         public void draw() {
             if (bossIntro != null) bossIntro.visible = false;
@@ -6253,6 +6276,15 @@ public final class RustFpsScene extends PixelScene {
                     shapes.setColor(0f, 0f, 0f, state[RustFpsBridge.CHASM_DARKNESS]);
                     shapes.rect(0f, 0f, width, height);
                     shapes.end();
+                } else if (bridge.moonCinematic()) {
+                    positionInteractionLabel(null);
+                    float band = height * .12f * bridge.moonLetterbox();
+                    shapes.begin(ShapeRenderer.ShapeType.Filled);
+                    shapes.setColor(0f, 0f, 0f, 1f);
+                    shapes.rect(0f, 0f, width, band);
+                    shapes.rect(0f, height-band, width, band);
+                    shapes.end();
+                    presentMoonHud();
                 } else if (dzekInspectionOpen()) {
                     positionInteractionLabel(null);
                     drawDzekInspectionHud(width, height);
@@ -6273,12 +6305,7 @@ public final class RustFpsScene extends PixelScene {
                             || (interactionLabel != null && interactionLabel.visible);
                     drawHud(width, height, state, transitionCell, interaction,
                             tacticalWheelOpen ? null : stats);
-                    if (moonHud != null && !tacticalWheelOpen) {
-                        float[] moon = bridge.moonBossFrame();
-                        moonHud.present(moon[RustFpsBridge.MOON_HP], (int)moon[RustFpsBridge.MOON_PHASE],
-                                (int)moon[RustFpsBridge.MOON_ACTION], moon[RustFpsBridge.MOON_PROGRESS],
-                                (int)moon[RustFpsBridge.MOON_LINE], redMoon, controls());
-                    }
+                    if (!tacticalWheelOpen) presentMoonHud();
                     int tacticalMask = tacticalQuickMask();
                     Item tacticalSelected = selectedTacticalQuickItem(tacticalMask);
                     drawQuickSlots(width, height, tacticalSelected);
@@ -6687,7 +6714,7 @@ public final class RustFpsScene extends PixelScene {
                 drawFieldButton(shapes, pads.leanLeft, width, height, false, leanLeftHeld);
                 drawFieldButton(shapes, pads.leanRight, width, height, false, leanRightHeld);
             }
-            drawFieldButton(shapes, pads.swap, width, height, false, weaponSwitchPressed);
+            if (!bridge.moonSealed()) drawFieldButton(shapes, pads.swap, width, height, false, weaponSwitchPressed);
             drawFieldButton(shapes, pads.light, width, height, false, light);
             if (blade) {
                 FpsBladeHud.draw(shapes, pads, width, height, parryState,
@@ -6713,7 +6740,7 @@ public final class RustFpsScene extends PixelScene {
             }
             if (canResetShop()) drawFieldButton(shapes, pads.reset,
                     width, height, false, resetShelvesPressed);
-            if (blade && (throwStack != null || bridge.throwVisible())) drawFieldButton(shapes,
+            if (blade && (!bridge.moonSealed() && (throwStack != null || bridge.throwVisible()))) drawFieldButton(shapes,
                     pads.grenade, width, height, false, bridge.throwVisible());
             drawFieldButton(shapes, pads.jump, width, height, false,
                     state[RustFpsBridge.PLAYER_GROUNDED] < 0.5f);
@@ -6852,11 +6879,11 @@ public final class RustFpsScene extends PixelScene {
                 drawLabel(batch, font, "LEAN R", pads.leanRight, width, height);
             }
             if (canResetShop()) drawLabel(batch, font, "RESET", pads.reset, width, height);
-            if (blade && (throwStack != null || bridge.throwVisible())) {
+            if (blade && (!bridge.moonSealed() && (throwStack != null || bridge.throwVisible()))) {
                 drawLabel(batch, font, hudText.begin().append("F-1 ").append(throwStack == null ? 0 : throwStack.quantity()),
                         pads.grenade, width, height);
             }
-            if (readouts == null && pads.bladeStick == null)
+            if (readouts == null && pads.bladeStick == null && !bridge.moonSealed())
                 drawLabel(batch, font, "SWAP", pads.swap, width, height);
             drawLabel(batch, font, light ? "LIGHT ON" : "LIGHT",
                     pads.light, width, height);

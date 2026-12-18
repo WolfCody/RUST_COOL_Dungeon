@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.shatteredpixel.shatteredpixeldungeon.scenes;
+
+import com.shatteredpixel.shatteredpixeldungeon.messages.Languages;
+import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
+import com.watabou.noosa.Camera;
+import com.watabou.noosa.ColorBlock;
+import com.watabou.noosa.RenderedText;
+
+import static com.shatteredpixel.shatteredpixeldungeon.scenes.FpsCampaignDialogueTest.*;
+
+/** Exercise the live Noosa labels, both HUD layouts and the native firearm control packet. */
+public final class FpsRedMoonHudTest {
+    private static void localized(RenderedTextBlock label, Languages language) {
+        String text = label.text();
+        check(label.visible && text != null && !text.isBlank() && !text.equals(Messages.NO_TEXT_FOUND),
+                "missing encounter text");
+        check(text.codePoints().anyMatch(c -> c >= 'А' && c <= 'я') == (language == Languages.RUSSIAN),
+                "unexpected locale fallback for " + text);
+    }
+
+    private static void exercise(int w, boolean lab, boolean blade, Languages language) throws Exception {
+        Camera.main = new Camera(0, 0, w, 180, 3f);
+        FpsHudLayout.Controls controls = blade ? FpsHudLayout.onFoot(true)
+                : FpsHudLayout.nativeOnFoot(false, RustFpsBridge.clawLayout(w*3, 540, 12, 0, 0, 12, 1f, 1f));
+        check(blade || controls.readouts != null, "adaptive layout missing");
+        RedMoonHud hud = new RedMoonHud();
+        RenderedTextBlock title = (RenderedTextBlock)field(RedMoonHud.class, "title").get(hud);
+        RenderedTextBlock line = (RenderedTextBlock)field(RedMoonHud.class, "line").get(hud);
+        RenderedTextBlock cue = (RenderedTextBlock)field(RedMoonHud.class, "cue").get(hud);
+        RenderedText health = (RenderedText)field(RedMoonHud.class, "health").get(hud);
+        ColorBlock blood = (ColorBlock)field(RedMoonHud.class, "blood").get(hud);
+        ColorBlock track = (ColorBlock)field(RedMoonHud.class, "track").get(hud);
+        for (int id = 1; id <= 20; id++) {
+            int action = id >= 10 && id <= 12 ? id + 10 : 1;
+            hud.present(100_000, 1, action, .8f, id, lab, controls);
+            localized(line, language);
+            check(line.top() >= 180 * .52f, "dialogue covered crosshair");
+            if (action >= 20) {
+                check(!health.visible && !track.visible && !title.visible, "health leaked into ritual");
+                check(line.top() >= 180 * .76f && line.bottom() <= 180 * .89f, "subtitle outside safe band");
+            } else {
+                localized(title, language);
+                check(health.visible && health.text().equals("100000"), "HP display truncated or hidden");
+            }
+            for (int j = 1; j <= 2; j++) {
+                FpsHudLayout.Rect box = (FpsHudLayout.Rect)field(RedMoonHud.class,
+                        j == 1 ? "leftBox" : "rightBox").get(hud);
+                float x = (box.left + box.width*.5f)*w, y = (box.top + box.height*.5f)*180;
+                check(hud.choiceAt(x, y, w, 180) == (id <= 3 ? j : 0), "choice routing");
+                check(!controls.exit.contains(x, y, w, 180) && !controls.jump.contains(x, y, w, 180),
+                        "choice blocked another control");
+                if (id <= 3) localized((RenderedTextBlock)field(RedMoonHud.class,
+                        j == 1 ? "first" : "second").get(hud), language);
+            }
+            check(hud.choiceAt(w * .5f, 90, w, 180) == 0, "reticle accepted a reply");
+        }
+        for (int id = 20; id <= 31; id++) {
+            hud.present(50_000, 2, id, .25f, 0, lab, controls);
+            localized(cue, language);
+            check(!line.visible, "stale subtitle");
+            if (id > 22) {
+                check(blood.visible && Math.abs(blood.width() * 2 - track.width()) < .01f, "HP scale");
+                check(cue.bottom() < .4f * 180, "combat cue covered center");
+            }
+        }
+        hud.present(0, 3, 17, 1f, 0, lab, controls);
+        localized(line, language);
+        check(!blood.visible && !cue.visible, "stale warning after victory");
+        hud.destroy();
+    }
+
+    public static void main(String[] args) throws Exception {
+        boot(args[0]);
+        RustLibrary.ensureLoaded();
+        PixelScene.defaultZoom = 3;
+        for (Languages language : new Languages[]{Languages.RUSSIAN, Languages.ENGLISH}) {
+            Messages.setup(language);
+            for (int w : new int[]{240, 320, 400}) {
+                exercise(w, true, true, language);
+                exercise(w, false, true, language);
+                exercise(w, false, false, language);
+            }
+        }
+        System.out.println("PASS Red Moon EN/RU dialogue, cinematic bands, HP, warnings and touch routing");
+    }
+}

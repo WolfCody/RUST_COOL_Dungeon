@@ -13,6 +13,7 @@ pub mod dzek_inspector;
 pub mod fog;
 pub mod fracture_debris;
 pub mod moon_avatar;
+pub mod moon_fx;
 pub mod projection;
 pub mod raycast;
 pub mod surface_lighting;

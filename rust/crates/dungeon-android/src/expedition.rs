@@ -251,7 +251,8 @@ impl AndroidFpsSession {
 
     fn reserve_payload(&mut self, count: i32, potion: Option<PotionFlight>) -> i32 {
         let player = self.runtime.player_controller();
-        if self.ride.is_some()
+        if self.runtime.red_moon_sealed()
+            || self.ride.is_some()
             || self.expedition.lift.is_some()
             || self.surface_vehicle.is_some()
             || player.falling_into_chasm()
@@ -680,7 +681,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 ) -> jboolean {
     let mut guard = sessions();
     get_session_mut(&mut guard, handle).is_ok_and(|s| {
-        let accepted = s.expedition.item.confirm(token, consumed != 0);
+        let accepted = s
+            .expedition
+            .item
+            .confirm(token, consumed != 0 && !s.runtime.red_moon_sealed());
         if !s.expedition.item.busy() {
             s.expedition.potion = None;
         }
@@ -866,7 +870,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let mut guard = sessions();
     if claimed == 0
         && get_session_mut(&mut guard, handle)
-            .is_ok_and(|s| s.live && s.runtime.player_health().vitals().is_alive())
+            .is_ok_and(|s| s.live && !s.moon_court && s.runtime.player_health().vitals().is_alive())
     {
         4
     } else {

@@ -5,7 +5,23 @@ use dungeon_render::{moon_avatar, world_mesh::red_moon as court};
 
 const SAVE: usize = 32;
 const HUD: usize = moon_avatar::PALETTE_FLOATS;
-const FRAME: usize = HUD + 7;
+const FRAME: usize = HUD + 16;
+
+// Cinematic presentation follows only the saved boss clock, not wall time.
+// Ease in/out on the first/last beats of the ritual so resuming a save
+// reconstructs exactly the same camera and letterbox.
+fn cinematic_weight(action: i32, progress: f32) -> f32 {
+    let smooth = |v: f32| {
+        let t = v.clamp(0., 1.);
+        t * t * (3. - 2. * t)
+    };
+    match action {
+        20 => smooth(progress * 2.),
+        21 => 1.,
+        22 => smooth((1. - progress) * 2.),
+        _ => 0.,
+    }
+}
 
 // Edge-trigger the existing Berserk recordings on fixed ticks, including
 // ticks that would otherwise be skipped by a slow display frame.
@@ -17,7 +33,11 @@ pub(super) fn blade_cue(action: i32) -> u32 {
         13 => BladeSound::Fast,
         14 => BladeSound::Draw,
         15 => BladeSound::Clang,
-        17 => BladeSound::Slam,
+        17 | 26 => BladeSound::Slam,
+        20 | 23 => BladeSound::Raise,
+        21 | 24 => BladeSound::Draw,
+        22 | 28 => BladeSound::Clang,
+        30 => BladeSound::Fast,
         _ => return 0,
     };
     sound as u32
@@ -43,7 +63,58 @@ impl AndroidFpsSession {
         if !cleared && !self.runtime.restore_red_moon(words) {
             self.runtime.start_red_moon();
         }
+        if self.runtime.red_moon_sealed() {
+            self.select_weapon(ViewmodelKind::Berserk);
+        }
         true
+    }
+
+    // Authored frontal three-quarter shot. The court has an open interior;
+    // clamp the presentation camera to its traversable perimeter. Gameplay
+    // position, world hit rays and controller yaw are never modified.
+    pub(super) fn moon_camera(&self, pose: CameraPose) -> Option<(CameraPose, f32)> {
+        let boss = self.runtime.red_moon_boss().filter(|b| b.cinematic())?;
+        let weight = cinematic_weight(boss.action, boss.progress());
+        let player = self.runtime.player_controller().position();
+        let x = player.x - boss.pos.x;
+        let y = player.y - boss.pos.y;
+        let front = if x.hypot(y) > 0.1 {
+            y.atan2(x)
+        } else {
+            boss.yaw
+        };
+        let angle = front
+            + match boss.action {
+                20 => -0.16 + 0.10 * boss.progress(),
+                21 => -0.06 + 0.20 * boss.progress(),
+                _ => 0.14 + 0.08 * boss.progress(),
+            };
+        let radius = match boss.action {
+            20 => 5.15 - 0.45 * boss.progress(),
+            21 => 4.7,
+            _ => 4.7 + 0.5 * boss.progress(),
+        };
+        let (sin, cos) = angle.sin_cos();
+        let target_x = (boss.pos.x + radius * cos).clamp(1.5, court::WIDTH as f32 - 1.5);
+        let target_y = (boss.pos.y + radius * sin).clamp(1.5, court::HEIGHT as f32 - 1.5);
+        let x = pose.position.x + (target_x - pose.position.x) * weight;
+        let y = pose.position.y + (target_y - pose.position.y) * weight;
+        let z = pose.position.z + (1.28 - pose.position.z) * weight;
+        let dx = boss.pos.x - x;
+        let dy = boss.pos.y - y;
+        let yaw = dx.atan2(dy);
+        let pitch = (1.20 - z).atan2(dx.hypot(dy).max(0.1));
+        let turn = (yaw - pose.yaw_radians + std::f32::consts::PI)
+            .rem_euclid(std::f32::consts::TAU)
+            - std::f32::consts::PI;
+        let shot = CameraPose::new(
+            CameraVec3::new(x, y, z),
+            pose.yaw_radians + turn * weight,
+            pose.pitch_radians + (pitch - pose.pitch_radians) * weight,
+            1.52,
+        )
+        .ok()?;
+        Some((shot, weight))
     }
 
     fn moon_frame(&self, frame: &mut [f32; FRAME]) -> Option<[i32; SAVE]> {
@@ -74,6 +145,15 @@ impl AndroidFpsSession {
             boss.progress(),
             u8::from(boss.defeated()) as f32,
             boss.glow(),
+            u8::from(boss.cinematic()) as f32,
+            boss.ritual_dust(),
+            boss.pos.x,
+            boss.pos.y,
+            0.,
+            boss.yaw,
+            boss.time(),
+            u8::from(boss.sealed()) as f32,
+            cinematic_weight(boss.action, boss.progress()),
         ]);
         Some(boss.save())
     }
@@ -154,6 +234,49 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     output.into_raw()
 }
 
+/// Effects are bounded, deterministic triangles; Java only uploads the live prefix.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeMoonFx(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    x: jfloat,
+    y: jfloat,
+    z: jfloat,
+    output: JFloatArray<'_>,
+) -> jint {
+    use dungeon_render::moon_fx;
+    if ![x, y, z].iter().all(|v| v.is_finite())
+        || env.get_array_length(&output).ok() != Some(moon_fx::MAX_FLOATS as i32)
+    {
+        return 0;
+    }
+    let mut frame = [0.; FRAME];
+    let target = {
+        let mut guard = sessions();
+        let Ok(session) = get_session_mut(&mut guard, handle) else {
+            return 0;
+        };
+        if session.moon_frame(&mut frame).is_none() || frame[HUD + 5] != 0. {
+            return 0;
+        }
+        let player = session.runtime.player_controller();
+        let pos = player.position();
+        [pos.x, pos.y, player.floor_height()]
+    };
+    let mut vertices = [0.; moon_fx::MAX_FLOATS];
+    let n = moon_fx::write(&frame, [x, y, z], target, &mut vertices);
+    if n > vertices.len()
+        || env
+            .set_float_array_region(&output, 0, &vertices[..n])
+            .is_err()
+    {
+        return 0;
+    }
+    n as jint
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,7 +285,7 @@ mod tests {
         let mut lab = red_moon_session().unwrap();
         let mut frame = [0.; FRAME];
         let start = lab.moon_frame(&mut frame).unwrap();
-        assert_eq!(frame[HUD], 10000.);
+        assert_eq!(frame[HUD], 100000.);
         assert_eq!(frame[HUD + 2], 1.);
         assert!(lab.runtime.choose_red_moon(1));
         let saved = lab.moon_frame(&mut frame).unwrap();
