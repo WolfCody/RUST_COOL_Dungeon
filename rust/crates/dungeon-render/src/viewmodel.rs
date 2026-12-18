@@ -2774,17 +2774,18 @@ pub fn render_selected_viewmodel_gpu(
             let count = if kind == ViewmodelKind::JackTheRipper {
                 jack_the_ripper::render(pose, output)?
             } else {
-                let count = berserk::render(output)?;
-                if kind == ViewmodelKind::Katana {
-                    berserk::forge_katana(output);
-                }
+                berserk::render(output)?
+            };
+            let count = if pose.avatar == ViewmodelAvatar::BlackWolfDzek {
+                black_wolf_dzek::replace_skinned_arms(kind, count, output)?
+            } else {
                 count
             };
-            if pose.avatar == ViewmodelAvatar::BlackWolfDzek {
-                black_wolf_dzek::replace_skinned_arms(kind, count, output)
-            } else {
-                Ok(count)
+            if kind == ViewmodelKind::Katana {
+                berserk::forge_katana(output, count);
+                update_katana_palette(0., false, output)?;
             }
+            Ok(count)
         }
         _ => render_mesh_viewmodel_gpu(black_wolf_dzek::mesh_for(kind, pose.avatar)?, pose, output),
     }

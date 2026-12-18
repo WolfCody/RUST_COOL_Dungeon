@@ -15,7 +15,7 @@ final class RedMoonHud extends Group {
     private static final int[] STAGE_TINT = {0, 0xE3B271, 0xF66950, 0xE5325F};
     // Same top-origin rectangles for drawing and touch. Leave the stick, wheel and attack pads clear.
     private FpsHudLayout.Rect leftBox, rightBox;
-    private final FpsHudLayout.Rect crownBox = new FpsHudLayout.Rect(.368f,.394f,.264f,.110f);
+    private final FpsHudLayout.Rect crownBox = new FpsHudLayout.Rect(.368f, .382f, .264f, .106f);
     private final ColorBlock crown = block(0x492D14,.97f);
     private final RenderedTextBlock tribute = label(7,0xFFD179);
     private final String crownLabel = msg("crown");
@@ -105,7 +105,10 @@ final class RedMoonHud extends Group {
         if (!visible || !left.visible || leftBox == null) return 0;
         if (crown.visible && crownBox.contains(x,y,screenWidth,screenHeight)) return 3;
         if (leftBox.contains(x, y, screenWidth, screenHeight)) return 1;
-        if (rightBox.contains(x, y, screenWidth, screenHeight)) return lastLine == 30 ? (lastCrown ? 3 : 0) : lastOffer && !lastCleanse ? 0 : 2;
+        if (rightBox.contains(x, y, screenWidth, screenHeight)) {
+            if (lastLine == 30) return lastCrown ? 3 : 0;
+            return lastOffer && !lastCleanse ? 0 : 2;
+        }
         return 0;
     }
 

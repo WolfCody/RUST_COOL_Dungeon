@@ -345,6 +345,23 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 mod tests {
     use super::*;
     #[test]
+    fn sealed_swap_cycles_only_the_two_blades_and_restores_the_selected_one() {
+        let mut lab = red_moon_session().unwrap();
+        lab.switch_weapon();
+        assert_eq!(lab.active_weapon, ViewmodelKind::Katana);
+        let saved = lab.campaign_loadout();
+        lab.switch_weapon();
+        assert_eq!(lab.active_weapon, ViewmodelKind::Berserk);
+        assert!(lab.restore_campaign_loadout(saved));
+        assert_eq!(lab.active_weapon, ViewmodelKind::Katana);
+        assert_eq!(lab.campaign_loadout(), saved);
+        assert!(lab.runtime.choose_red_moon(2));
+        assert!(lab.runtime.choose_red_moon(2));
+        lab.switch_weapon();
+        assert_eq!(lab.active_weapon, ViewmodelKind::Katana);
+    }
+
+    #[test]
     fn court_frame_and_resume_do_not_allocate_enemy_slots() {
         let mut lab = red_moon_session().unwrap();
         let mut frame = [0.; FRAME];

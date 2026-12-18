@@ -412,9 +412,16 @@ mod tests {
 
     #[test]
     fn timed_guards_can_win_the_complete_duel_and_unlock_firearms() {
+        for katana in [false, true] {
+            win_duel(katana);
+        }
+    }
+
+    fn win_duel(katana: bool) {
         let map = [false; 32 * 30];
         let collision = GridCollision::new(32, 30, &map).unwrap();
         let mut game = duel(10.5);
+        game.equip_blade(true, katana);
         challenge(&mut game);
         let mut guards = 0;
         let mut counters = 0;

@@ -73,14 +73,21 @@ pub(super) fn render(out: &mut [f32]) -> Result<usize, ViewmodelError> {
 
 // The two blades share the JackBlade bind pose, hilt, scratch atlas and
 // cloth weights. Shape the steel once per mesh upload, in sword coordinates.
-pub(super) fn forge_katana(out: &mut [f32]) {
+pub(super) fn forge_katana(out: &mut [f32], count: usize) {
     let axis = [-0.29680, 0.55806, -0.77491];
     let edge = [-0.33484, -0.82077, -0.46284];
     let flat = [-0.89431, 0.12210, 0.43046];
     for v in out
         .chunks_exact_mut(GPU_VIEWMODEL_VERTEX_STRIDE)
-        .take(TRIANGLES * 3)
+        .take(count * 3)
     {
+        // Joint nine is free on JackBlade. Anchor the upper sleeve to
+        // the operator, leaving both wrists on their original animation.
+        if v[3] == 1. || v[3] == 2. {
+            v[4] = 9.;
+            let arm = ((0.34 + v[2]) / 0.34).clamp(0., 1.);
+            v[5] = arm * arm * (3. - 2. * arm);
+        }
         if v[3] != 0. {
             continue;
         }
@@ -104,11 +111,11 @@ pub(super) fn forge_katana(out: &mut [f32]) {
             v[i] += bend * edge[i] - depth * flat[i] * if steel { 0.57 } else { 0.22 };
         }
         if steel && v[8] > 0. {
-            if w > 0.105 {
+            if w > 0.13 {
                 v[6] = 0.31;
                 v[7] = 0.31;
                 v[8..11].copy_from_slice(&[1.65, 1.72, 1.9]);
-            } else if w < -0.095 {
+            } else if w < -0.116 {
                 v[6] = 0.19;
                 v[7] = 0.19;
             }
@@ -138,6 +145,10 @@ pub fn update_katana_palette(
         (0.19 + cut * if rising { -0.73 } else { 0.48 } - draw * 0.7 + counter * 0.55).sin_cos();
     let (sp, cp) = (-0.47 * stab - 0.34 * draw).sin_cos();
     let tail = out.len() - GPU_VIEWMODEL_METADATA_FLOATS;
+    // Inverse glTF axes with shoulder pullback in camera space.
+    out[tail + 3 + JOINTS * 16..tail + 3 + (JOINTS + 1) * 16].copy_from_slice(&[
+        0., 0., 1., 0., 0., 1., 0., 0., -1., 0., 0., 0., -0.11, -0.08, 0., 1.,
+    ]);
     for matrix in out[tail + 3..].chunks_exact_mut(16).take(JOINTS) {
         for col in matrix.chunks_exact_mut(4) {
             let w = col[3];
@@ -156,6 +167,26 @@ pub fn update_katana_palette(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn katana_sleeves_stay_anchored_and_crosscuts_use_distinct_poses() {
+        let size = TRIANGLES * 3 * GPU_VIEWMODEL_VERTEX_STRIDE;
+        let mut out = vec![0.; size + GPU_VIEWMODEL_METADATA_FLOATS];
+        render(&mut out).unwrap();
+        forge_katana(&mut out, TRIANGLES);
+        let (vertices, tail) = out.split_at_mut(size);
+        assert!(vertices
+            .chunks_exact(GPU_VIEWMODEL_VERTEX_STRIDE)
+            .any(|v| v[4] == 9. && v[5] == 1.));
+        update_katana_palette(171., false, tail).unwrap();
+        let first = tail.to_vec();
+        for (key, rising) in [(171., true), (124., false), (252., false)] {
+            update_katana_palette(key, rising, tail).unwrap();
+            assert_ne!(first[..19], tail[..19]);
+            assert_eq!(first[3 + JOINTS * 16..], tail[3 + JOINTS * 16..]);
+            assert!(tail.iter().all(|v| v.is_finite()));
+        }
+    }
 
     #[test]
     fn blade_skin_fits_existing_shader_and_only_palette_changes() {
