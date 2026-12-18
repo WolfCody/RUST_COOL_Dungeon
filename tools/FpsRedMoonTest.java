@@ -289,12 +289,12 @@ public final class FpsRedMoonTest {
         try (RustFpsBridge ending = new RustFpsBridge(floor)) {
             check(ending.score()==1 && ending.moonBossFrame()[MOON_ACTION]==48,"lost pardon");
             for(int i=0;i<430;i++) tick(ending);
-            check(court.defeated() && !court.locked && Statistics.amuletObtained && Dungeon.gold==beforeGold+1500
+            check(court.defeated() && !court.locked && Statistics.amuletObtained && Dungeon.gold==beforeGold+1_000_000
                     && Dungeon.hero.belongings.backpack.contains(preserved),"mercy settlement");
         }
         try (RustFpsBridge cleared = new RustFpsBridge(floor)) {
             tick(cleared);
-            check(Dungeon.gold==beforeGold+1500 && !cleared.moonSealed(),"repeated mercy");
+            check(Dungeon.gold==beforeGold+1_000_000 && !cleared.moonSealed(),"repeated mercy");
         }
         initFloor(27,4960123L);
         check(Dungeon.level instanceof LastLevel,"Amulet floor missing");

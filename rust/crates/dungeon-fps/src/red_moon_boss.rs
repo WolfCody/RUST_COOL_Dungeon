@@ -430,9 +430,9 @@ impl RedMoonBoss {
     }
 
     /// Choice 1 asks for the wolf's story on the second page. Choice 2 challenges him.
-    pub fn gold_reward(&self) -> u16 {
+    pub fn gold_reward(&self) -> u32 {
         if self.action == REWARD && self.defeated() {
-            1500
+            1_000_000
         } else {
             0
         }
@@ -1761,7 +1761,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(boss.gold_reward(), 1500);
+        assert_eq!(boss.gold_reward(), 1_000_000);
         assert!(!boss.freed() && !boss.sealed());
         assert_eq!(RedMoonBoss::restore(&boss.save()), Some(boss));
     }
