@@ -251,7 +251,7 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
     if frame.len() < 174
         || frame[165] != 0.
         || out.len() < MAX_FLOATS
-        || !matches!(frame[163] as i32, 18..=39 | 41..=49)
+        || !matches!(frame[163] as i32, 18..=39 | 41..=51)
         || !frame[..174]
             .iter()
             .chain(&camera)
@@ -670,6 +670,54 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
             }
             fx.orb(hand, time, fadeout);
         }
+        50 | 51 => {
+            use dungeon_core::red_moon_floor::{fang_half_width, FANG_CONTACT, FANG_REACH};
+            let origin = floor.center;
+            let end = offset(origin, front, FANG_REACH);
+            let a = mul(side, fang_half_width(0.));
+            let b = mul(side, fang_half_width(FANG_REACH));
+            let sweep = if action == 50 {
+                0.
+            } else {
+                smooth(progress / FANG_CONTACT)
+            };
+            let power = if action == 50 {
+                1.
+            } else {
+                1. - smooth((progress - FANG_CONTACT) / (1. - FANG_CONTACT))
+            };
+            let glow = fade(BLOOD, 0.28 * power);
+            fx.quad(
+                [sub(origin, a), sub(end, b), add(end, b), add(origin, a)],
+                glow,
+                glow,
+            );
+            let current = mix(origin, end, sweep);
+            let width = mul(side, fang_half_width(sweep * FANG_REACH));
+            for sign in [-1., 1.] {
+                fx.strip(
+                    offset(origin, a, sign),
+                    offset(end, b, sign),
+                    mul(side, 0.033),
+                    fade(RED, power),
+                );
+                let p = offset(current, width, sign);
+                fx.strip(
+                    p,
+                    offset(current, UP, 1.65 * sweep),
+                    mul(side, 0.065),
+                    fade(HOT, power),
+                );
+            }
+            fx.strip(
+                sub(end, b),
+                add(end, b),
+                mul(front, 0.035),
+                fade(RED, power),
+            );
+            fx.strip(origin, current, mul(UP, 0.12), fade(HOT, power * sweep));
+            fx.spark(tip, 0.095 + 0.06 * sweep, fade(HOT, power));
+        }
         45 | 46 => {
             let q = if action == 45 {
                 0.
@@ -772,7 +820,7 @@ mod tests {
     fn packet_is_bounded_and_reproducible_across_restore() {
         let mut a = vec![-9.; MAX_FLOATS + 1];
         let mut b = vec![0.; MAX_FLOATS];
-        for action in (18..=39).chain(41..=49) {
+        for action in (18..=39).chain(41..=51) {
             for i in 0..=20 {
                 let f = frame(action, i as f32 / 20.);
                 let n = write(&f, [16., 12., 1.5], [16., 10., 0.], &mut a);

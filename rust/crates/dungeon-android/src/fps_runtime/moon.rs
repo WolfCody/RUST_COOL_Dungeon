@@ -35,7 +35,7 @@ pub(super) fn blade_cue(action: i32) -> u32 {
     let sound = match action {
         5..=7 => BladeSound::Raise,
         9 | 19 => BladeSound::Sweep,
-        11 => BladeSound::Heavy,
+        11 | 51 => BladeSound::Heavy,
         13 => BladeSound::Fast,
         14 => BladeSound::Draw,
         15 => BladeSound::Clang,
@@ -44,7 +44,7 @@ pub(super) fn blade_cue(action: i32) -> u32 {
         21 | 24 => BladeSound::Draw,
         22 | 28 => BladeSound::Clang,
         30 | 35 | 44 => BladeSound::Fast,
-        34 | 45 | 48 => BladeSound::Draw,
+        34 | 45 | 48 | 50 => BladeSound::Draw,
         _ => return 0,
     };
     sound as u32

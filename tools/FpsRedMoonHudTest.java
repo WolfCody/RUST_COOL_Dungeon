@@ -91,6 +91,11 @@ public final class FpsRedMoonHudTest {
             if (id>=47) localized(line,language);
             check(health.visible==(id<47),"mercy letterbox");
         }
+        for (int id : new int[]{50,51}) {
+            hud.present(24000,3,id,.4f,0,lab,controls,false,false);
+            localized(cue,language);
+            check(health.visible && cue.visible,"Fang must preserve combat HUD");
+        }
         hud.destroy();
     }
 

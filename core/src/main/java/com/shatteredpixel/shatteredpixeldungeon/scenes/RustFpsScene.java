@@ -1476,7 +1476,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private boolean dzekInspectionAvailable() {
-        return devAvailable() && bridge != null && bridge.usesBlackWolfDzek()
+        return devAvailable() && bridge != null && bridge.canInspectOperator()
                 && hasValidFpsFrame && !campaignDialogue && !inCabin && !drivingSurfaceCar
                 && !chasmFalling() && bridge.state()[RustFpsBridge.PLAYER_GROUNDED] > .5f;
     }
@@ -5771,7 +5771,7 @@ public final class RustFpsScene extends PixelScene {
             if (devConsoleOpen) {
                 consumePointer(pointer);
                 if (FpsHudLayout.DEV_DZEK.contains(screenX, screenY, width, height)
-                        && bridge.usesBlackWolfDzek()) {
+                        && bridge.canInspectOperator()) {
                     openDzekInspection();
                 } else if (FpsHudLayout.DEV_CLOSE.contains(screenX, screenY, width, height)) {
                     toggleDevConsole();
@@ -6293,7 +6293,8 @@ public final class RustFpsScene extends PixelScene {
                 // The procedural Rust mesh is independent of the historical fallback icon.
             }
             wolfHealthIcon = healthIcon;
-            wolfHealthVertices = RustFpsBridge.wolfHealthMesh(wolfHealthMesh);
+            wolfHealthVertices = bridge == null ? RustFpsBridge.wolfHealthMesh(wolfHealthMesh)
+                    : bridge.operatorHealthMesh(wolfHealthMesh);
             com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.FpsFrameLayer: constructing FpsGpuRenderer");
             gpuRenderer = new FpsGpuRenderer(activeLevelSnapshot, bridge != null && bridge.moonBossFrame() != null, bridge != null && bridge.usesBlackWolfDzek());
             com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.FpsFrameLayer: FpsGpuRenderer ready");
@@ -7476,7 +7477,7 @@ public final class RustFpsScene extends PixelScene {
             drawActionButton(shapes, FpsHudLayout.DEV_SCROLLS, width, height, devFamily == 1 && !devPreview, false);
             drawActionButton(shapes, FpsHudLayout.DEV_PREVIEW, width, height, devPreview, false);
             drawActionButton(shapes, FpsHudLayout.DEV_CLOSE, width, height, false, false);
-            boolean dzek = bridge != null && bridge.usesBlackWolfDzek();
+            boolean dzek = bridge != null && bridge.canInspectOperator();
             if (dzek) drawActionButton(shapes, FpsHudLayout.DEV_DZEK, width, height, false, false);
             int count = Math.min(12, devItems().length);
             for (int i = 0; i < count; i++) {

@@ -20,6 +20,13 @@ pub const CLAW_REACH: f32 = 13.;
 pub const CLAW_LANES: [f32; 3] = [-1.8, 0., 1.8];
 pub const CLAW_HALF_WIDTH: f32 = 0.46;
 pub const CLAW_CONTACT: f32 = 0.40;
+/// Eclipse Fang projects the edge of the sword into a widening lane.
+pub const FANG_REACH: f32 = 11.5;
+pub const FANG_CONTACT: f32 = 0.48;
+pub fn fang_half_width(along: f32) -> f32 {
+    0.38 + along * 0.16
+}
+
 pub const FALL_RADIUS: f32 = 3.65;
 pub const FALL_CONTACT: f32 = 0.50;
 pub const SPIN_RADIUS: f32 = 3.15;

@@ -129,32 +129,150 @@ fn tri(out: &mut Vec<f32>, outline: bool, a: [f32; 2], b: [f32; 2], c: [f32; 2])
 /// Immutable triangles. A center fan fills each star-shaped segment, then
 /// explicit edge quads form a bright contour with no platform-specific stroke.
 pub fn mesh() -> Vec<f32> {
+    operator_mesh(7)
+}
+
+/// Same normalized skeleton and damage palette as the original wolf HUD.
+/// The headgear and tails use broad planes that survive at phone scale.
+pub fn operator_mesh(id: i32) -> Vec<f32> {
     let mut out = Vec::with_capacity(MESH_CAPACITY);
-    for part in PARTS {
-        let center = part
-            .iter()
-            .fold([0.0, 0.0], |acc, p| [acc[0] + p[0], acc[1] + p[1]]);
-        let center = [center[0] / part.len() as f32, center[1] / part.len() as f32];
-        for i in 0..part.len() {
-            let a = part[i];
-            let b = part[(i + 1) % part.len()];
-            tri(&mut out, false, center, a, b);
+    for (index, &original) in PARTS.iter().enumerate() {
+        let part: &[[f32; 2]] = match (id, index) {
+            // Bear: round ears and broad shoulder plates.
+            (1, 0) => continue,
+            (1, 1) => &[
+                [0.20, 0.09],
+                [0.26, 0.05],
+                [0.35, 0.08],
+                [0.36, 0.15],
+                [0.23, 0.17],
+            ],
+            (1, 2) => &[
+                [0.49, 0.10],
+                [0.57, 0.05],
+                [0.65, 0.08],
+                [0.65, 0.17],
+                [0.52, 0.16],
+            ],
+            (1, 6) => &[[0.06, 0.36], [0.24, 0.31], [0.29, 0.46], [0.05, 0.49]],
+            (1, 8) => &[[0.62, 0.32], [0.81, 0.33], [0.88, 0.47], [0.66, 0.49]],
+            // Fox: long ears, headset and a brush.
+            (2, 1) => &[[0.14, 0.02], [0.41, 0.14], [0.24, 0.17]],
+            (2, 2) => &[[0.64, 0.02], [0.62, 0.19], [0.46, 0.14]],
+            // Lynx: night vision and a bobtail.
+            (3, 0) => &[[0.65, 0.57], [0.77, 0.55], [0.81, 0.64], [0.69, 0.66]],
+            (3, 3) => &[
+                [0.23, 0.16],
+                [0.63, 0.16],
+                [0.63, 0.22],
+                [0.72, 0.26],
+                [0.50, 0.30],
+                [0.26, 0.27],
+            ],
+            // Owl: fan of feathers, round face and hooked beak.
+            (4, 0) => &[[0.65, 0.43], [0.83, 0.32], [0.97, 0.71], [0.74, 0.62]],
+            (4, 1 | 2) => continue,
+            (4, 3) => &[
+                [0.21, 0.12],
+                [0.32, 0.05],
+                [0.53, 0.05],
+                [0.66, 0.12],
+                [0.64, 0.20],
+                [0.71, 0.23],
+                [0.53, 0.30],
+                [0.31, 0.28],
+                [0.20, 0.20],
+            ],
+            // Panther: thin tail and short ears.
+            (5, 0) => &[
+                [0.66, 0.59],
+                [0.83, 0.63],
+                [0.93, 0.55],
+                [0.96, 0.61],
+                [0.84, 0.69],
+                [0.66, 0.64],
+            ],
+            (5, 1) => &[[0.22, 0.08], [0.38, 0.14], [0.24, 0.17]],
+            (5, 2) => &[[0.59, 0.08], [0.62, 0.17], [0.48, 0.14]],
+            (5, 3) => &[
+                [0.24, 0.17],
+                [0.43, 0.14],
+                [0.61, 0.18],
+                [0.64, 0.26],
+                [0.43, 0.31],
+                [0.26, 0.26],
+            ],
+            // Medic's hood.
+            (6, 3) => &[
+                [0.19, 0.19],
+                [0.28, 0.12],
+                [0.50, 0.13],
+                [0.72, 0.24],
+                [0.56, 0.31],
+                [0.22, 0.30],
+            ],
+            _ => original,
+        };
+        segment(&mut out, part);
+    }
+    match id {
+        2 => segment(
+            &mut out,
+            &[[0.14, 0.16], [0.25, 0.16], [0.25, 0.26], [0.14, 0.26]],
+        ),
+        3 => {
+            for x in [0.26, 0.41, 0.56] {
+                segment(
+                    &mut out,
+                    &[[x - 0.055, 0.115], [x, 0.08], [x + 0.055, 0.115], [x, 0.15]],
+                );
+            }
         }
-        for i in 0..part.len() {
-            let a = part[i];
-            let b = part[(i + 1) % part.len()];
-            let d = [b[0] - a[0], b[1] - a[1]];
-            let len = d[0].hypot(d[1]).max(0.0001);
-            let n = [-d[1] / len * 0.009, d[0] / len * 0.006];
-            let p = [a[0] + n[0], a[1] + n[1]];
-            let q = [b[0] + n[0], b[1] + n[1]];
-            let s = [a[0] - n[0], a[1] - n[1]];
-            let t = [b[0] - n[0], b[1] - n[1]];
-            tri(&mut out, true, p, q, t);
-            tri(&mut out, true, p, t, s);
-        }
+        6 => segment(
+            &mut out,
+            &[
+                [0.40, 0.35],
+                [0.49, 0.35],
+                [0.49, 0.39],
+                [0.55, 0.39],
+                [0.55, 0.45],
+                [0.49, 0.45],
+                [0.49, 0.49],
+                [0.40, 0.49],
+                [0.40, 0.45],
+                [0.34, 0.45],
+                [0.34, 0.39],
+                [0.40, 0.39],
+            ],
+        ),
+        _ => {}
     }
     out
+}
+
+fn segment(out: &mut Vec<f32>, part: &[[f32; 2]]) {
+    let center = part
+        .iter()
+        .fold([0.0, 0.0], |acc, p| [acc[0] + p[0], acc[1] + p[1]]);
+    let center = [center[0] / part.len() as f32, center[1] / part.len() as f32];
+    for i in 0..part.len() {
+        let a = part[i];
+        let b = part[(i + 1) % part.len()];
+        tri(out, false, center, a, b);
+    }
+    for i in 0..part.len() {
+        let a = part[i];
+        let b = part[(i + 1) % part.len()];
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let len = d[0].hypot(d[1]).max(0.0001);
+        let n = [-d[1] / len * 0.009, d[0] / len * 0.006];
+        let p = [a[0] + n[0], a[1] + n[1]];
+        let q = [b[0] + n[0], b[1] + n[1]];
+        let s = [a[0] - n[0], a[1] - n[1]];
+        let t = [b[0] - n[0], b[1] - n[1]];
+        tri(out, true, p, q, t);
+        tri(out, true, p, t, s);
+    }
 }
 
 fn lerp(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {

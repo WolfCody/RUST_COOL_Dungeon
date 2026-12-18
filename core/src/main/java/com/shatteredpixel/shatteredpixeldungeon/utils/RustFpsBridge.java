@@ -548,9 +548,13 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int DZEK_INSPECTOR_FLIGHT = 22;
     private final float[] dzekInspectorFrame = new float[DZEK_INSPECTOR_FLIGHT + 1];
     private boolean dzekInspecting;
+    private int fieldOperator;
+
+    public boolean hasFieldOperator() { return fieldOperator != 0; }
+    public boolean canInspectOperator() { return blackWolfDzek || hasFieldOperator(); }
 
     public boolean dzekInspect(int action, float dx, float dy) {
-        if (handle == 0L || !blackWolfDzek) return false;
+        if (handle == 0L || !canInspectOperator()) return false;
         boolean ok = nativeDzekInspect(handle, action, dx, dy, dzekInspectorFrame);
         if (ok) dzekInspecting = action >= 0;
         return ok;
@@ -586,6 +590,7 @@ public final class RustFpsBridge implements AutoCloseable {
         if (handle == 0 || !nativeOperator(handle, operatorId, snapshot == null)) {
             throw new IllegalStateException("Invalid campaign operator " + operatorId);
         }
+        fieldOperator = operatorId;
         restoreCampaignLoadout(snapshot);
     }
 
@@ -707,6 +712,12 @@ public final class RustFpsBridge implements AutoCloseable {
     public static long clawStick(float right, float forward, boolean sprint) {
         return nativeClawStick(right, forward, sprint);
     }
+
+    public int operatorHealthMesh(float[] output) {
+        return hasFieldOperator() ? nativeOperatorHealthMesh(fieldOperator, output) : wolfHealthMesh(output);
+    }
+
+    private static native int nativeOperatorHealthMesh(int id, float[] output);
 
     public static int wolfHealthMesh(float[] output) {
         try {

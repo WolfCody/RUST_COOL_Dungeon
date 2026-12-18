@@ -104,9 +104,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform float u_blindness;",
             "out vec4 fragColor;",
             "void main() {",
-            "  vec3 texel = u_moonRig && v_uv.x < -2.5 ? vec3(1.0) : v_uv.x <= -1.0 ? (u_dzekAtlasReady ? texture(u_black_Wolf_Dzek, vec2(-v_uv.x - 1.0, v_uv.y)).rgb : vec3(0.14, 0.14, 0.16))",
+            "  vec3 texel = v_uv.x < -2.5 ? vec3(1.0) : v_uv.x <= -1.0 ? (u_dzekAtlasReady ? texture(u_black_Wolf_Dzek, vec2(-v_uv.x - 1.0, v_uv.y)).rgb : vec3(0.14, 0.14, 0.16))",
             "                               : texture(u_atlas, v_uv).rgb;",
             "  vec3 color = texel * v_tint;",
+            "  if (!u_moonRig && v_uv.x < -2.5) {",
+            "    vec3 n = cross(dFdx(v_rigPos), dFdy(v_rigPos));",
+            "    n *= inversesqrt(max(dot(n,n),1e-20));",
+            "    color *= 0.64 + 0.39 * abs(dot(n,vec3(0.34,0.81,0.47)));",
+            "  }",
             "  if (u_moonRig) {",
             // The normal channel carries joint indices. Recover the low-poly face
             // normal after skinning so the moon catches each moving facet.
@@ -142,6 +147,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform mat4 u_projViewTrans;",
             "uniform mat4 u_view;",
             "uniform mat4 u_model;",
+            "uniform float u_fieldBody;",
             "uniform highp int u_groceryMask;",
             "uniform float u_liftHeight;",
             "uniform float u_gateClosed;",
@@ -155,6 +161,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "out float v_viewDepth;",
             "void main() {",
             "  vec4 world = u_model * vec4(a_position, 1.0);",
+            "  if (u_fieldBody > 0.5) {",
+            "    vec3 p = a_position;",
+            "    p.z += 0.011*sin(2.2*u_townTime)*clamp((p.z-0.9)/0.5,0.0,1.0);",
+            "    p.x += a_texCoord0.x*0.08*sin(2.6*u_townTime+a_texCoord0.x);",
+            "    world = u_model * vec4(p, 1.0);",
+            "  }",
             "  if (u_dungeonScale.x > 0.0 && abs(a_color.a - 0.77) < 0.002) {",
             "    float w = a_texCoord0.x;",
             "    float t = u_townTime + a_texCoord0.y;",
@@ -267,6 +279,16 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "}",
             "void main() {",
             "  vec3 normal = normalize(v_normal);",
+            "  if (u_viewmodelPass > 1.5) {",
+            "    vec3 view = normalize(u_cameraPos - v_worldPos);",
+            "    vec3 n = faceforward(normal, -view, normal);",
+            "    float rim = 1.0 - clamp(dot(view,n),0.0,1.0);",
+            "    vec3 key = normalize(view + vec3(0.0,0.0,1.05) + cross(view,vec3(0.0,0.0,0.66)));",
+            "    vec3 lit = v_color.rgb * (0.58+0.58*max(0.0,dot(key,n)));",
+            "    lit += rim*rim*rim*vec3(0.16,0.09,0.1);",
+            "    fragColor = vec4(mix(lit,v_color.rgb,v_uv.y),1.0);",
+            "    return;",
+            "  }",
             "  vec3 sunDir = normalize(u_sunDirection);",
             "  float diffuse = max(dot(normal, sunDir), 0.0);",
             "  bool dungeon = u_dungeonScale.x > 0.0 && u_viewmodelPass < 0.5;",
@@ -1817,12 +1839,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     Vector3.Y, 0f, 0f, dzekBodyMatrix);
             // Use the same color-preserving paw material with world-camera
             // projection and depth; no separate body texture or shader.
-            worldShader.setUniformf("u_viewmodelPass", 1f);
+            worldShader.setUniformf("u_viewmodelPass", bridge.hasFieldOperator() ? 2f : 1f);
+            worldShader.setUniformf("u_fieldBody", bridge.hasFieldOperator() ? 1f : 0f);
+            worldShader.setUniformf("u_townTime", postTime);
             (black_Wolf_Dzek == null ? itemTexture : black_Wolf_Dzek).bind(5);
             worldShader.setUniformi("u_black_Wolf_Dzek", 5);
             worldShader.setUniformi("u_dzekAtlasReady", black_Wolf_Dzek != null ? 1 : 0);
             dzekBodyMesh.render(worldShader, GL20.GL_TRIANGLES);
         } finally {
+            worldShader.setUniformf("u_fieldBody", 0f);
             worldShader.setUniformf("u_viewmodelPass", 0f);
             if (culling) gl.glEnable(GL30.GL_CULL_FACE);
         }

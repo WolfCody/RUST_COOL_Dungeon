@@ -36,7 +36,7 @@ impl DartPose {
                 0.0,
             )
         };
-        let operator = avatar == ViewmodelAvatar::BlackWolfDzek;
+        let operator = avatar != ViewmodelAvatar::Standard;
         let scale = if operator { 1.16 } else { 1.0 };
         let shift = [
             -0.36 + scale * (0.42 * reach - 0.43 * windup),
@@ -76,7 +76,7 @@ pub fn render_dart_viewmodel_gpu(
     }
 
     output.fill(0.0);
-    let anchor = if avatar == ViewmodelAvatar::BlackWolfDzek {
+    let anchor = if avatar != ViewmodelAvatar::Standard {
         rig.dzek_anchors[1]
     } else {
         rig.pistol_rig
@@ -95,6 +95,7 @@ pub fn render_dart_viewmodel_gpu(
     };
     let mut count = 0;
     for tri in hand {
+        let tri = black_wolf_dzek::outfit(tri, anchor, avatar, false);
         triangle(
             output,
             &mut count,

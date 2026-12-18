@@ -1519,7 +1519,9 @@ impl AndroidFpsSession {
         pose: ViewmodelPose,
     ) -> Result<bool, dungeon_render::viewmodel::ViewmodelError> {
         let pose = ViewmodelPose {
-            avatar: self.avatar,
+            avatar: self
+                .operator
+                .map_or(self.avatar, |op| ViewmodelAvatar::Field(op.species)),
             ..pose
         };
         if let Some(elapsed) = self.darts.pose() {
@@ -1528,7 +1530,7 @@ impl AndroidFpsSession {
             }
             use dungeon_render::viewmodel::dart::{render_dart_viewmodel_gpu, DartPose};
             render_dart_viewmodel_gpu(
-                self.avatar,
+                pose.avatar,
                 DartPose { elapsed },
                 &mut self.gpu_weapon_vertices,
             )?;
@@ -1609,13 +1611,6 @@ impl AndroidFpsSession {
                 &visual,
                 &mut self.gpu_weapon_vertices,
             )?;
-        } else if let Some(op) = self.operator.filter(|_| !skinned) {
-            dungeon_render::viewmodel::render_operator_firearm(
-                self.active_weapon,
-                pose,
-                op.gloves,
-                &mut self.gpu_weapon_vertices,
-            )?;
         } else {
             render_selected_viewmodel_gpu(self.active_weapon, pose, &mut self.gpu_weapon_vertices)?;
         }
@@ -1690,6 +1685,7 @@ impl AndroidFpsSession {
                 .equip_blade(true, self.active_weapon == ViewmodelKind::Katana);
             self.runtime.replace_weapon(slots[0]);
             self.runtime.set_weapon_damage(18);
+            self.refresh_training();
             return true;
         }
         // select_weapon saves outgoing runtime ammo. Give it the restored
@@ -1698,6 +1694,7 @@ impl AndroidFpsSession {
         self.runtime.equip_berserk(false);
         self.runtime.replace_weapon(slots[0]);
         self.runtime.set_weapon_damage(18);
+        self.refresh_training();
         self.select_weapon(kind);
         self.frame_event_flags = 0;
         self.extra_audio_flags = 0;
@@ -1760,6 +1757,7 @@ impl AndroidFpsSession {
             self.bolt_cycle_remaining = 0.;
         }
         self.active_weapon = kind;
+        self.refresh_training();
         self.dzek_motion.clear_kick();
         self.pending_reload = false;
         self.last_reload_progress = 0.0;
@@ -3931,7 +3929,7 @@ impl AndroidFpsSession {
         // Use that rig's scale/offset as well; Jack's 1.84x scale would otherwise
         // push the operator's consumables and sleeve through the near plane.
         let visible_rig = if self.darts.equipped()
-            || (self.avatar == ViewmodelAvatar::BlackWolfDzek
+            || ((self.operator.is_some() || self.avatar == ViewmodelAvatar::BlackWolfDzek)
                 && self.active_weapon.skinned()
                 && viewmodel_pose.reload_progress <= 0.0
                 && (self.runtime.rune_fx().is_some() || self.runtime.drink_fx().is_some()))
@@ -7826,6 +7824,18 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     i64::from(r) | (i64::from(f) << 16) | (i64::from(sprint) << 32)
 }
 
+/// One static health silhouette per scene. ID is the campaign HeroClass operatorId.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeOperatorHealthMesh(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    id: jint,
+    output: JFloatArray<'_>,
+) -> jint {
+    upload_health_mesh(env, id, output)
+}
+
 /// Cold-path immutable paper-doll triangle stream.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -7834,11 +7844,15 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     _class: JClass<'_>,
     output: JFloatArray<'_>,
 ) -> jint {
-    use dungeon_fps::wolf_health::{mesh, MESH_CAPACITY};
+    upload_health_mesh(env, 7, output)
+}
+
+fn upload_health_mesh(env: JNIEnv<'_>, id: i32, output: JFloatArray<'_>) -> jint {
+    use dungeon_fps::wolf_health::{operator_mesh, MESH_CAPACITY};
     if env.get_array_length(&output).ok() != Some(MESH_CAPACITY as i32) {
         return 0;
     }
-    let mesh = mesh();
+    let mesh = operator_mesh(id);
     if mesh.len() > MESH_CAPACITY || env.set_float_array_region(&output, 0, &mesh).is_err() {
         return 0;
     }
@@ -8011,7 +8025,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 fn dzek_inspection_origin(session: &AndroidFpsSession) -> Option<([f32; 3], f32)> {
     let controller = session.runtime.player_controller();
     if !session.live
-        || session.avatar != ViewmodelAvatar::BlackWolfDzek
+        || (session.operator.is_none() && session.avatar != ViewmodelAvatar::BlackWolfDzek)
         || !controller.grounded()
         || !session.runtime.player_health().vitals().is_alive()
     {
@@ -8102,10 +8116,18 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let Ok(session) = get_session_mut(&mut guard, handle) else {
         return std::ptr::null_mut();
     };
-    if session.avatar != ViewmodelAvatar::BlackWolfDzek || session.dzek_inspector.is_none() {
+    if (session.operator.is_none() && session.avatar != ViewmodelAvatar::BlackWolfDzek)
+        || session.dzek_inspector.is_none()
+    {
         return std::ptr::null_mut();
     }
-    let data = dzek_inspector::body_vertices();
+    let field_body = session
+        .operator
+        .map(|op| dungeon_render::operator::body(op.species));
+    let data = match field_body.as_deref() {
+        Some(vertices) => vertices,
+        None => dzek_inspector::body_vertices(),
+    };
     let Ok(output) = env.new_float_array(data.len() as i32) else {
         return std::ptr::null_mut();
     };
