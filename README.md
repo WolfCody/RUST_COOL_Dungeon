@@ -1,30 +1,26 @@
-<p align="center">
-  <img src="docs/media/cover.svg" alt="Rust Dungeon by DzekiWolf — Android retro-horror FPS" width="1200">
-</p>
-
-# Rust Dungeon
+# Rust Dungeon: 3D-хоррор от первого лица для Android
 
 **Русский** · [English](README.en.md)
 
 **Подземелье. Фонарик. Всё происходит в реальном времени.**
 
-Независимый фанатский проект **DzekiWolf** на основе Shattered Pixel Dungeon. Знакомое подземелье можно увидеть от первого лица: с зернистой bodycam-картинкой, объёмными локациями и боями в реальном времени. Игра разрабатывается для **Android** и пока находится в альфе.
+**Rust Dungeon (RUST COOL Dungeon)** — независимое фанатское переосмысление **Shattered Pixel Dungeon** от **DzekiWolf**. Вместо пошагового боя здесь 3D-экшен от первого лица в реальном времени: исследуй коридоры с фонариком, возвращайся в Wolf Haven и сразись с Великим Волком под Красной луной. Игра в альфе для **Android**. Симуляция работает на Rust, а Java и LibGDX обеспечивают часть интерфейса и рендера.
 
 **[Скачать Android-альфу](https://github.com/WolfCody/RUST_COOL_Dungeon/releases)** · [Сборки Android](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/workflows/android.yml?query=branch%3Amain0) · [Сообщить об ошибке](https://github.com/WolfCody/RUST_COOL_Dungeon/issues/new) · [DzekiWolf на YouTube](https://youtube.com/@dzekiwolf)
 
 *Independent Android retro-horror FPS project by DzekiWolf. [English technical overview](docs/PROJECT_OVERVIEW.md).*
 
-## Клык затмения
-
-В 3D после «Берсерка» переключись ещё раз. «Клык затмения» — вольфрамовая катана, в сплаве которой 50% метеоритного железа. Удерживай «Рассечь» для перекрёстных ударов. «Выпад» достаёт дальше, но требует точного прицела. Парируй в момент удара, чтобы нанести самый сильный ответ.
-
-В **LAB → Red Moon** можно потренироваться против Великого Волка. Клинки меняются и во время дуэли. Присмотрись к красным полосам на камне и береги корону короля дворфов.
-
-**Музыка финальной фазы** — «Saiga Requiem», автор [BaddySpring на Яндекс Музыке](https://share.google/7pVshyd8mbwNUsBZP). В подземелье звучит «Под камнем», в начале боя — «Кровавый меридиан».
+<p align="center">
+  <img src="docs/media/cover.svg" alt="Rust Dungeon by DzekiWolf — Android retro-horror FPS" width="1200">
+</p>
 
 ## Кадры из игры
 
 Кадры из тестовых Android-сборок. Интерфейс может меняться.
+
+[![Великий Волк Джек с мечом в красном руническом круге](docs/media/red-moon-dzek.webp)](docs/media/red-moon-dzek.webp)
+
+*Великий Волк Джек в «Красной луне». Чистый кадр из LAB без интерфейса.*
 
 [![Меч «Берсерк» и красная луна над двором](docs/media/berserk-red-moon.webp)](docs/media/berserk-red-moon.webp)
 
@@ -35,7 +31,15 @@
 *Волк Оператор в режиме осмотра модели.*
 
 <details>
-<summary>Ещё два кадра из альфы</summary>
+<summary>Ещё четыре кадра из альфы</summary>
+
+[![Каменный коридор, освещённый фонариком, с сенсорным HUD](docs/media/dungeon-flashlight-corridor.webp)](docs/media/dungeon-flashlight-corridor.webp)
+
+*Луч фонарика в подземелье: вид от первого лица и сенсорное управление.*
+
+[![Свет фонарика на стене и дверном проёме подземелья](docs/media/dungeon-flashlight-doorway.webp)](docs/media/dungeon-flashlight-doorway.webp)
+
+*Фонарик у прохода в подземелье.*
 
 [![Каменный коридор с сенсорным интерфейсом и панелью диагностики](docs/media/alpha-dungeon-hud.webp)](docs/media/alpha-dungeon-hud.webp)
 
@@ -79,6 +83,14 @@
 *Стоянка под ночным небом.*
 
 </details>
+
+## Клык затмения
+
+В 3D после «Берсерка» переключись ещё раз. «Клык затмения» — вольфрамовая катана, в сплаве которой 50% метеоритного железа. Удерживай «Рассечь» для перекрёстных ударов. «Выпад» достаёт дальше, но требует точного прицела. Парируй в момент удара, чтобы нанести самый сильный ответ.
+
+В **LAB → Red Moon** можно потренироваться против Великого Волка. Клинки меняются и во время дуэли. Присмотрись к красным полосам на камне и береги корону короля дворфов.
+
+**Музыка финальной фазы** — «Saiga Requiem», автор [BaddySpring на Яндекс Музыке](https://share.google/7pVshyd8mbwNUsBZP). В подземелье звучит «Под камнем», в начале боя — «Кровавый меридиан».
 
 ## Что внутри
 
