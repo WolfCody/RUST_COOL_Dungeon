@@ -7,27 +7,22 @@ use super::*;
 pub(super) struct Operator {
     pub(super) species: dungeon_render::operator::Species,
     pub(super) specialty: ViewmodelKind,
-    pub(super) gloves: [f32; 3],
 }
 
 impl Operator {
     fn from_id(id: i32) -> Option<Self> {
         use ViewmodelKind::*;
-        let (specialty, gloves) = match id {
-            1 => (Saiga12, [1.32, 0.85, 0.59]),
-            2 => (DesertEagle, [1.6, 0.69, 0.46]),
-            3 => (Makarov, [0.93, 1.12, 0.62]),
-            4 => (Mk14, [1.44, 1.63, 1.91]),
-            5 => (Katana, [0.66, 0.49, 0.64]),
-            6 => (JackTheRipper, [1.51, 1.78, 1.62]),
-            7 => (Ak102, [1.; 3]),
-            _ => return None,
+        let species = dungeon_render::operator::Species::from_id(id)?;
+        let specialty = match species {
+            dungeon_render::operator::Species::Bear => Saiga12,
+            dungeon_render::operator::Species::Fox => DesertEagle,
+            dungeon_render::operator::Species::Lynx => Makarov,
+            dungeon_render::operator::Species::Owl => Mk14,
+            dungeon_render::operator::Species::Panther => Katana,
+            dungeon_render::operator::Species::Arctic => JackTheRipper,
+            dungeon_render::operator::Species::Wolf => Ak102,
         };
-        Some(Self {
-            species: dungeon_render::operator::Species::from_id(id)?,
-            specialty,
-            gloves,
-        })
+        Some(Self { species, specialty })
     }
 
     pub(super) fn kick(self, equipped: ViewmodelKind, speed: f32) -> f32 {

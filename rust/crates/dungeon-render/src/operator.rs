@@ -9,7 +9,7 @@ const STRAP: Ink = 0x29242a;
 const STEEL: Ink = 0x918889;
 const BONE: Ink = 0xede0ce;
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Species {
     Bear = 1,

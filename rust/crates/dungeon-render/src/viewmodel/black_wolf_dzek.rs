@@ -13,6 +13,7 @@ pub enum ViewmodelAvatar {
     #[default]
     Standard,
     BlackWolfDzek,
+    Field(crate::operator::Species),
 }
 
 impl ViewmodelAvatar {
@@ -20,6 +21,7 @@ impl ViewmodelAvatar {
         match self {
             Self::Standard => "standard",
             Self::BlackWolfDzek => "black_Wolf_Dzek",
+            Self::Field(_) => "field_unit",
         }
     }
 }
@@ -134,6 +136,58 @@ fn adapted_mesh(kind: ViewmodelKind) -> Result<ViewmodelMesh, ViewmodelError> {
     Ok(mesh)
 }
 
+// Fit the operator's cuff about the wrist in rest space. The inner contact
+// patch never moves. Material boundaries follow facets, not screen coordinates.
+pub(super) fn outfit(
+    tri: &MeshTriangle,
+    origin: [f32; 3],
+    avatar: ViewmodelAvatar,
+    skinned: bool,
+) -> MeshTriangle {
+    use crate::operator::Species::*;
+    let mut result = *tri;
+    let ViewmodelAvatar::Field(species) = avatar else {
+        return result;
+    };
+    let coat = species.coat();
+    let width = match species {
+        Bear => 0.185,
+        Fox => -0.075,
+        Lynx => 0.04,
+        Owl => 0.115,
+        Panther => -0.1,
+        Arctic => 0.08,
+        Wolf => 0.025,
+    };
+    let mut length = 0.;
+    for point in &mut result.points {
+        let offset: [f32; 3] = std::array::from_fn(|i| point[i] - origin[i]);
+        let d = offset.iter().map(|x| x * x).sum::<f32>().sqrt();
+        length += d / 3.;
+        // Expand only across the forearm axis, tapering towards fingers.
+        let side = (offset[1] - offset[0]) * 0.5;
+        let scale = width * ((d - 0.18) / 0.16).clamp(0., 1.);
+        point[0] -= side * scale;
+        point[1] += side * scale;
+    }
+    let band = if skinned { 0.36 } else { 0.28 };
+    let ink = if length < band * 0.56 {
+        coat.fur
+    } else if length < band * 0.84 {
+        coat.plate
+    } else if length < band {
+        coat.cloth
+    } else if length < band * 1.32 {
+        coat.trim
+    } else {
+        coat.plate
+    };
+    let gain = if skinned { 1. } else { 1. / 3.2 };
+    result.base_color = [16, 8, 0].map(|shift| ((ink >> shift) & 255) as f32 * gain / 255.);
+    result.uv = if skinned { Some([[-3., 0.]; 3]) } else { None };
+    result
+}
+
 pub(super) fn mesh_for(
     kind: ViewmodelKind,
     avatar: ViewmodelAvatar,
@@ -200,6 +254,7 @@ fn berserk_grip_point(point: [f32; 3]) -> [f32; 3] {
 pub(super) fn replace_skinned_arms(
     kind: ViewmodelKind,
     original_count: usize,
+    avatar: ViewmodelAvatar,
     output: &mut [f32],
 ) -> Result<usize, ViewmodelError> {
     let (joints, anchors, scale, y_bias) = match kind {
@@ -241,7 +296,8 @@ pub(super) fn replace_skinned_arms(
     if count + TRIANGLES != new_count {
         return Err(ViewmodelError::InvalidWolfArmAsset);
     }
-    for triangle in arms()? {
+    for raw in arms()? {
+        let triangle = outfit(raw, [0.; 3], avatar, true);
         let hand = usize::from(triangle.part == MeshPart::SupportPaw);
         let anchor = anchors[hand];
         let uv = triangle.uv.ok_or(ViewmodelError::InvalidWolfArmAsset)?;
@@ -279,6 +335,9 @@ pub(super) fn replace_skinned_arms(
                 1.0,
                 1.0,
             ]);
+            if matches!(avatar, ViewmodelAvatar::Field(_)) {
+                vertex[8..11].copy_from_slice(&triangle.base_color);
+            }
             if kind == ViewmodelKind::Katana {
                 if hand == 0 {
                     // The model's local x axis identifies the forearm in
@@ -446,6 +505,51 @@ mod tests {
             }
         }
         assert!(rigid > 100 && sleeve > 10);
+    }
+
+    #[test]
+    fn field_arms_preserve_every_weapon_and_palette() {
+        let size = fps_viewmodel_triangle_count().unwrap() * 36 + GPU_VIEWMODEL_METADATA_FLOATS;
+        let mut out = vec![0.; size];
+        let mut reference = out.clone();
+        for kind in ViewmodelKind::ALL {
+            let pose = ViewmodelPose {
+                avatar: ViewmodelAvatar::BlackWolfDzek,
+                ..Default::default()
+            };
+            let count = render_selected_viewmodel_gpu(kind, pose, &mut reference).unwrap();
+            let mut shapes = std::collections::BTreeSet::new();
+            for id in 1..=7 {
+                let field = ViewmodelAvatar::Field(crate::operator::Species::from_id(id).unwrap());
+                assert_eq!(
+                    render_selected_viewmodel_gpu(
+                        kind,
+                        ViewmodelPose {
+                            avatar: field,
+                            ..pose
+                        },
+                        &mut out
+                    )
+                    .unwrap(),
+                    count
+                );
+                let mut arm = Vec::new();
+                for (a, b) in reference[..count * 36]
+                    .chunks_exact(12)
+                    .zip(out.chunks_exact(12))
+                {
+                    if a[6] <= -1. {
+                        arm.push(b[0].to_bits());
+                        assert_eq!(b[6], if kind.skinned() { -3. } else { 0. });
+                    } else {
+                        assert_eq!(a, b);
+                    }
+                }
+                assert_eq!(arm.len(), TRIANGLES * 3);
+                assert!(shapes.insert(arm));
+                assert_eq!(out[count * 36..], reference[count * 36..]);
+            }
+        }
     }
 
     #[test]

@@ -1519,7 +1519,9 @@ impl AndroidFpsSession {
         pose: ViewmodelPose,
     ) -> Result<bool, dungeon_render::viewmodel::ViewmodelError> {
         let pose = ViewmodelPose {
-            avatar: self.avatar,
+            avatar: self
+                .operator
+                .map_or(self.avatar, |op| ViewmodelAvatar::Field(op.species)),
             ..pose
         };
         if let Some(elapsed) = self.darts.pose() {
@@ -1528,7 +1530,7 @@ impl AndroidFpsSession {
             }
             use dungeon_render::viewmodel::dart::{render_dart_viewmodel_gpu, DartPose};
             render_dart_viewmodel_gpu(
-                self.avatar,
+                pose.avatar,
                 DartPose { elapsed },
                 &mut self.gpu_weapon_vertices,
             )?;
@@ -1607,13 +1609,6 @@ impl AndroidFpsSession {
                 self.active_weapon,
                 pose,
                 &visual,
-                &mut self.gpu_weapon_vertices,
-            )?;
-        } else if let Some(op) = self.operator.filter(|_| !skinned) {
-            dungeon_render::viewmodel::render_operator_firearm(
-                self.active_weapon,
-                pose,
-                op.gloves,
                 &mut self.gpu_weapon_vertices,
             )?;
         } else {
@@ -3931,7 +3926,7 @@ impl AndroidFpsSession {
         // Use that rig's scale/offset as well; Jack's 1.84x scale would otherwise
         // push the operator's consumables and sleeve through the near plane.
         let visible_rig = if self.darts.equipped()
-            || (self.avatar == ViewmodelAvatar::BlackWolfDzek
+            || ((self.operator.is_some() || self.avatar == ViewmodelAvatar::BlackWolfDzek)
                 && self.active_weapon.skinned()
                 && viewmodel_pose.reload_progress <= 0.0
                 && (self.runtime.rune_fx().is_some() || self.runtime.drink_fx().is_some()))

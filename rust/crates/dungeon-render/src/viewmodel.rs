@@ -2776,8 +2776,8 @@ pub fn render_selected_viewmodel_gpu(
             } else {
                 berserk::render(output)?
             };
-            let count = if pose.avatar == ViewmodelAvatar::BlackWolfDzek {
-                black_wolf_dzek::replace_skinned_arms(kind, count, output)?
+            let count = if pose.avatar != ViewmodelAvatar::Standard {
+                black_wolf_dzek::replace_skinned_arms(kind, count, pose.avatar, output)?
             } else {
                 count
             };
@@ -2815,7 +2815,6 @@ pub fn render_scroll_viewmodel_gpu(
         Some(visual),
         None,
         hands_only,
-        [1.; 3],
         output,
     )
 }
@@ -2845,7 +2844,6 @@ pub fn render_drink_viewmodel_gpu(
         None,
         Some(visual),
         hands_only,
-        [1.; 3],
         output,
     )
 }
@@ -3333,19 +3331,7 @@ fn render_mesh_viewmodel_gpu(
     pose: ViewmodelPose,
     output: &mut [f32],
 ) -> Result<usize, ViewmodelError> {
-    render_mesh_viewmodel_gpu_inner(mesh, pose, None, None, false, [1.; 3], output)
-}
-
-/// Dye only the authored arm groups on the standard firearm mesh. Geometry
-/// revisions, reload anchors, muzzle metadata and gun materials are unchanged.
-pub fn render_operator_firearm(
-    kind: ViewmodelKind,
-    pose: ViewmodelPose,
-    gloves: [f32; 3],
-    output: &mut [f32],
-) -> Result<usize, ViewmodelError> {
-    let mesh = black_wolf_dzek::mesh_for(kind, pose.avatar)?;
-    render_mesh_viewmodel_gpu_inner(mesh, pose, None, None, false, gloves, output)
+    render_mesh_viewmodel_gpu_inner(mesh, pose, None, None, false, output)
 }
 
 fn render_mesh_viewmodel_gpu_inner(
@@ -3354,7 +3340,6 @@ fn render_mesh_viewmodel_gpu_inner(
     scroll: Option<&scroll::ScrollVisual>,
     drink: Option<&drink::DrinkVisual>,
     hands_only: bool,
-    gloves: [f32; 3],
     output: &mut [f32],
 ) -> Result<usize, ViewmodelError> {
     pose.gpu_geometry_key()?;
@@ -3386,6 +3371,14 @@ fn render_mesh_viewmodel_gpu_inner(
         if hands_only && !matches!(triangle.part, MeshPart::SupportPaw | MeshPart::GripPaw) {
             continue;
         }
+        let fitted;
+        let triangle = if is_black_wolf_arm_part(triangle.part) {
+            let anchor = mesh.dzek_anchors[usize::from(triangle.part == MeshPart::SupportPaw)];
+            fitted = black_wolf_dzek::outfit(triangle, anchor, pose.avatar, false);
+            &fitted
+        } else {
+            triangle
+        };
         let triangle_index = triangle_count;
         triangle_count += 1;
         let mut points = triangle.points;
@@ -3404,7 +3397,7 @@ fn render_mesh_viewmodel_gpu_inner(
             MeshPart::SupportPaw => {
                 for point in &mut points {
                     *point = animate_mesh_support_paw(*point, pose.reload_progress, mesh);
-                    if pose.avatar == ViewmodelAvatar::BlackWolfDzek && mesh.pistol_rig.is_some() {
+                    if pose.avatar != ViewmodelAvatar::Standard && mesh.pistol_rig.is_some() {
                         let progress = pose.reload_progress;
                         let reach = scroll
                             .map(|v| v.reach)
@@ -3450,14 +3443,7 @@ fn render_mesh_viewmodel_gpu_inner(
             output[offset + 3..offset + 6].copy_from_slice(&normal);
             let uv = triangle.uv.map_or([0.0; 2], |uv| uv[corner]);
             output[offset + 6..offset + 8].copy_from_slice(&uv);
-            let dye = if is_black_wolf_arm_part(triangle.part) {
-                gloves
-            } else {
-                [1.; 3]
-            };
-            output[offset + 8] = triangle.base_color[0] * dye[0];
-            output[offset + 9] = triangle.base_color[1] * dye[1];
-            output[offset + 10] = triangle.base_color[2] * dye[2];
+            output[offset + 8..offset + 11].copy_from_slice(&triangle.base_color);
             output[offset + 11] = 1.0;
         }
     }
