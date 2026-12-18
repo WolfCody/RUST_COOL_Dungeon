@@ -91,4 +91,4 @@
 
 ## Авторы и лицензии
 
-**Rust Dungeon** не является официальной версией Shattered Pixel Dungeon. В репозитории есть унаследованные материалы под GPL-3.0-or-later. Отдельные независимые компоненты могут иметь другие условия; лицензия `standalone/` не распространяется на весь проект. [Лицензии проекта](docs/LICENSING_AND_CLEAN_REWRITE.md) · [Авторы ассетов](docs/ASSET_ATTRIBUTION.md).
+**Rust Dungeon** не является официальной версией Shattered Pixel Dungeon. В репозитории есть унаследованные материалы под GPL-3.0-or-later. Отдельные независимые компоненты могут иметь другие условия; лицензия `standalone/` не распространяется на весь проект. [Текст GNU GPL v3](LICENSE.txt) · [Лицензии проекта](docs/LICENSING_AND_CLEAN_REWRITE.md) · [Авторы ассетов](docs/ASSET_ATTRIBUTION.md).
