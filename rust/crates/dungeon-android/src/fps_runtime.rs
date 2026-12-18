@@ -1544,7 +1544,7 @@ impl AndroidFpsSession {
         let skinned = self.active_weapon.skinned();
         let key = (
             self.active_weapon,
-            self.avatar,
+            pose.avatar,
             if skinned {
                 [0; 2]
             } else {
@@ -8070,7 +8070,13 @@ fn write_dzek_inspection(
     ) {
         return 0;
     }
-    let frame = inspector.frame(origin, yaw, &session.height_field, &session.solid);
+    let mut frame = inspector.frame(origin, yaw, &session.height_field, &session.solid);
+    if session.operator.is_some() {
+        let Ok(ray) = session.runtime.player_controller().aim_ray() else {
+            return 0;
+        };
+        dzek_inspector::fit_field_body(&mut frame, ray.origin.z - origin[2]);
+    }
     if env
         .set_float_array_region(output, 0, &frame[..length])
         .is_err()
