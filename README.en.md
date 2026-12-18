@@ -1,26 +1,24 @@
-<p align="center">
-  <img src="docs/media/cover.svg" alt="Rust Dungeon by DzekiWolf — Android retro-horror FPS" width="1200">
-</p>
-
-# Rust Dungeon
+# Rust Dungeon: 3D bodycam horror FPS for Android
 
 [Русский](README.md) · **English**
 
 **A dungeon. A flashlight. No turns to wait for.**
 
-Rust Dungeon is an independent **DzekiWolf** fan project based on Shattered Pixel Dungeon. Explore a familiar dungeon from a new perspective, with gritty bodycam visuals, fully 3D environments, and real-time combat. The game is currently in **alpha** and is developed for **Android**.
+**Rust Dungeon (RUST COOL Dungeon)** is an independent fan reimagining of **Shattered Pixel Dungeon** by **DzekiWolf**. The dungeon becomes a real-time, first-person 3D experience: explore by flashlight, return to Wolf Haven between runs, and face the Great Wolf beneath the Red Moon. The game is in **Android alpha**. Rust powers the simulation; Java and LibGDX still handle parts of the interface and rendering.
 
 **[Download the Android alpha](https://github.com/WolfCody/RUST_COOL_Dungeon/releases)** · [Android builds](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/workflows/android.yml?query=branch%3Amain0) · [Report a bug](https://github.com/WolfCody/RUST_COOL_Dungeon/issues/new) · [DzekiWolf on YouTube](https://youtube.com/@dzekiwolf)
 
-## Eclipse Fang
-
-Switch once past Berserk in 3D to draw the tungsten katana, forged with 50% meteoric iron. Hold Slash for crossing cuts, aim a Thrust at one target, or time a perfect parry for a stronger riposte. Try the duel in **LAB → Red Moon**. Keep the Dwarf King's crown for an extra choice.
-
-**Final phase music** — “Saiga Requiem” by [BaddySpring on Yandex Music](https://share.google/7pVshyd8mbwNUsBZP). The original loops “Under the Stone” and “Blood Meridian” accompany exploration and the opening phases of the duel.
+<p align="center">
+  <img src="docs/media/cover.svg" alt="Rust Dungeon by DzekiWolf — Android retro-horror FPS" width="1200">
+</p>
 
 ## Gameplay screenshots
 
 Screenshots from Android development builds. The interface may change.
+
+[![Great Wolf Dzek with a sword standing in a red rune circle](docs/media/red-moon-dzek.webp)](docs/media/red-moon-dzek.webp)
+
+*Great Wolf Dzek in Red Moon. A clean screenshot from LAB with the interface hidden.*
 
 [![Berserk sword and a red moon over the courtyard](docs/media/berserk-red-moon.webp)](docs/media/berserk-red-moon.webp)
 
@@ -31,7 +29,15 @@ Screenshots from Android development builds. The interface may change.
 *Wolf Operator in the model viewer.*
 
 <details>
-<summary>Two more screenshots from the alpha</summary>
+<summary>Four more screenshots from the alpha</summary>
+
+[![A flashlight-lit stone corridor with mobile touch controls](docs/media/dungeon-flashlight-corridor.webp)](docs/media/dungeon-flashlight-corridor.webp)
+
+*Flashlight beam in the dungeon, with the first-person touch HUD.*
+
+[![A flashlight illuminates a stone wall and dungeon doorway](docs/media/dungeon-flashlight-doorway.webp)](docs/media/dungeon-flashlight-doorway.webp)
+
+*Flashlight at a dungeon doorway.*
 
 [![Stone corridor with touch controls and a diagnostic overlay](docs/media/alpha-dungeon-hud.webp)](docs/media/alpha-dungeon-hud.webp)
 
@@ -75,6 +81,12 @@ Screenshots from Android development builds. The interface may change.
 *Night parking yard.*
 
 </details>
+
+## Eclipse Fang
+
+Switch once past Berserk in 3D to draw the tungsten katana, forged with 50% meteoric iron. Hold Slash for crossing cuts, aim a Thrust at one target, or time a perfect parry for a stronger riposte. Try the duel in **LAB → Red Moon**. Keep the Dwarf King's crown for an extra choice.
+
+**Final phase music** — “Saiga Requiem” by [BaddySpring on Yandex Music](https://share.google/7pVshyd8mbwNUsBZP). The original loops “Under the Stone” and “Blood Meridian” accompany exploration and the opening phases of the duel.
 
 ## What's inside
 
