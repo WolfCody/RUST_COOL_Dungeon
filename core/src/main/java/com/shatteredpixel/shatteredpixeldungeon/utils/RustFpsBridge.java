@@ -1556,10 +1556,12 @@ public final class RustFpsBridge implements AutoCloseable {
             // The reserved JNI argument slots keep the ABI stable; casing audio
             // is disabled and the Rust mixer never reads these arrays.
             byte[] mutedCasing = new byte[0];
-            return nativeInitializeAudio(androidContext, shotOne, shotTwo, shotThree, shotFour,
+            boolean ok = nativeInitializeAudio(androidContext, shotOne, shotTwo, shotThree, shotFour,
                     saigaShot, mutedCasing, mutedCasing, mutedCasing, mutedCasing,
                     mutedCasing, mutedCasing, footstepOne, footstepTwo, footstepThree, footstepFour,
                     footstepFive, footstepSix, reload, mechanicalClick);
+            if (ok && hasFieldOperator()) nativeFitBoots(fieldOperator);
+            return ok;
         } catch (LinkageError error) {
             nativeAudioAvailable = false;
             if (Gdx.app != null) {
@@ -1568,6 +1570,8 @@ public final class RustFpsBridge implements AutoCloseable {
             return false;
         }
     }
+
+    private static native void nativeFitBoots(int id);
 
     /** Optional bundled CC0 cues; failure leaves the original mixer active. */
     public boolean installNativeCc0WeaponAudio(byte[] report, byte[] alternate, byte[] switchCue, byte[] mechanical) {

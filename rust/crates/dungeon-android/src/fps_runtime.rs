@@ -3567,7 +3567,19 @@ impl AndroidFpsSession {
                 self.footstep_remaining -= fixed_delta;
                 if self.footstep_remaining <= 0.0 {
                     self.frame_event_flags |= EVENT_FOOTSTEP;
-                    self.footstep_remaining = if controls.sprint { 0.34 } else { 0.49 };
+                    let stride = self.operator.map_or(1., |op| {
+                        use dungeon_render::operator::Species::*;
+                        match op.species {
+                            Bear => 1.12,
+                            Fox => 0.91,
+                            Lynx => 0.96,
+                            Owl => 1.05,
+                            Panther => 0.94,
+                            Arctic => 1.03,
+                            Wolf => 1.,
+                        }
+                    });
+                    self.footstep_remaining = stride * if controls.sprint { 0.34 } else { 0.49 };
                 }
             } else {
                 self.footstep_remaining = self.footstep_remaining.clamp(0.08, 0.14);

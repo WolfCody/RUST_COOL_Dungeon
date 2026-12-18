@@ -737,6 +737,20 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     1
 }
 
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeFitBoots(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    id: jint,
+) {
+    if let Some(engine) = lock_audio_engine().as_mut() {
+        for take in &mut engine.footsteps {
+            *take = crate::boots::fit(take, id);
+        }
+    }
+}
+
 /// Install both CC0 report variants and switch cue after all decode successfully.
 #[allow(unsafe_code)]
 #[no_mangle]
