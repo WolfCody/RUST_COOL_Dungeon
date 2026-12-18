@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-labelledby="name">
-<title id="name">Rust Dungeon | DzekiWolf</title>
+<title id="name">Dzek: Beneath the Red Moon | DzekiWolf</title>
 <defs>
   <linearGradient id="bg" x2="1" y2="1" gradientUnits="objectBoundingBox">
     <stop stop-color="#12191e"/><stop offset="1" stop-color="#090b10"/>
@@ -25,8 +25,9 @@
 <path d="M40 65V41h24m1096 24V41h-24M40 295v24h24m1096-24v24h-24" fill="none" stroke="#d9a16b" stroke-width="2"/>
 <circle cx="88" cy="99" r="5" fill="#dc765b"/>
 <text x="105" y="105" fill="#e9b88b" font-family="monospace" font-size="19" letter-spacing="3">DZEKIWOLF / DEV LOG</text>
-<text x="82" y="187" fill="#f4e5d3" font-family="system-ui, sans-serif" font-size="76" font-weight="850" letter-spacing="-2">RUST DUNGEON</text>
-<path d="M86 210h462" stroke="#976b48" stroke-width="2"/>
-<text x="86" y="249" fill="#b1c4c2" font-family="monospace" font-size="23" letter-spacing="3">RETRO HORROR  /  BODYCAM FPS</text>
-<text x="86" y="291" fill="#e9b88b" font-family="monospace" font-size="17" letter-spacing="2">ANDROID  ·  ALPHA</text>
+<text x="82" y="178" fill="#f4e5d3" font-family="system-ui, sans-serif" font-size="76" font-weight="850" letter-spacing="-2">DZEK</text>
+<text x="86" y="217" fill="#f2baa3" font-family="system-ui, sans-serif" font-size="33" font-weight="750" letter-spacing="1">BENEATH THE RED MOON</text>
+<path d="M86 232h462" stroke="#976b48" stroke-width="2"/>
+<text x="86" y="270" fill="#b1c4c2" font-family="monospace" font-size="23" letter-spacing="3">RETRO HORROR  /  BODYCAM FPS</text>
+<text x="86" y="308" fill="#e9b88b" font-family="monospace" font-size="17" letter-spacing="2">ANDROID  ·  ALPHA</text>
 </svg>

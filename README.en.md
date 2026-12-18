@@ -1,15 +1,17 @@
-# Rust Dungeon: 3D bodycam horror FPS for Android
+# Dzek: Beneath the Red Moon
 
 [Русский](README.md) · **English**
 
 **A dungeon. A flashlight. No turns to wait for.**
 
-**Rust Dungeon (RUST COOL Dungeon)** is an independent fan reimagining of **Shattered Pixel Dungeon** by **DzekiWolf**. The dungeon becomes a real-time, first-person 3D experience: explore by flashlight, return to Wolf Haven between runs, and face the Great Wolf beneath the Red Moon. The game is in **Android alpha**. Rust powers the simulation; Java and LibGDX still handle parts of the interface and rendering.
+**Dzek: Beneath the Red Moon** is a fan-made 3D reimagining of **Shattered Pixel Dungeon** by **DzekiWolf**. Play a real-time bodycam horror FPS: explore the dungeon by flashlight, return to Wolf Haven between runs, and face the Great Wolf beneath the Red Moon. The game is in **Android alpha**. Rust powers the simulation; Java and LibGDX still handle parts of the interface and rendering.
+
+*Previously known as Rust Dungeon (RUST COOL Dungeon).*
 
 **[Download the Android alpha](https://github.com/WolfCody/RUST_COOL_Dungeon/releases)** · [Android builds](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/workflows/android.yml?query=branch%3Amain0) · [Report a bug](https://github.com/WolfCody/RUST_COOL_Dungeon/issues/new) · [DzekiWolf on YouTube](https://youtube.com/@dzekiwolf)
 
 <p align="center">
-  <img src="docs/media/cover.svg" alt="Rust Dungeon by DzekiWolf — Android retro-horror FPS" width="1200">
+  <img src="docs/media/cover.svg" alt="Dzek: Beneath the Red Moon by DzekiWolf — Android retro-horror FPS" width="1200">
 </p>
 
 ## Gameplay screenshots
@@ -107,4 +109,4 @@ Switch once past Berserk in 3D to draw the tungsten katana, forged with 50% mete
 
 ## Credits and licensing
 
-**Rust Dungeon** is not an official version of Shattered Pixel Dungeon. The repository includes inherited material under GPL-3.0-or-later. Independent components may have different terms; the license in `standalone/` does not apply to the entire repository. [Licensing overview](docs/LICENSING_AND_CLEAN_REWRITE.md) · [Asset credits](docs/ASSET_ATTRIBUTION.md).
+**Dzek: Beneath the Red Moon** is not an official version of Shattered Pixel Dungeon. The repository includes inherited material under GPL-3.0-or-later. Independent components may have different terms; the license in `standalone/` does not apply to the entire repository. [Licensing overview](docs/LICENSING_AND_CLEAN_REWRITE.md) · [Asset credits](docs/ASSET_ATTRIBUTION.md).
