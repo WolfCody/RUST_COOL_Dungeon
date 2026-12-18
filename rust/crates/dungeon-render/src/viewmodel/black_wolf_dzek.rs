@@ -307,7 +307,9 @@ impl DzekMotion {
             ViewmodelKind::DesertEagle => (3.6, 4.4),
             ViewmodelKind::Saiga12 => (4.0, 4.6),
             ViewmodelKind::Mk14 => (3.4, 4.0),
-            ViewmodelKind::Ak102 => (2.9, 3.7),
+            // The operator's rifle still pushes back into the shoulder. Keep
+            // the additive viewmodel lift small: camera recoil is separate.
+            ViewmodelKind::Ak102 => (2.9, 1.25),
             ViewmodelKind::JackTheRipper => (1.1, 1.4),
             ViewmodelKind::Berserk | ViewmodelKind::Katana => return,
         };
@@ -500,6 +502,44 @@ mod tests {
         let b = hand(&out);
         assert_eq!(&a[..ARM_TRIANGLES * 3], &b[..ARM_TRIANGLES * 3]);
         assert_ne!(&a[ARM_TRIANGLES * 3..], &b[ARM_TRIANGLES * 3..]);
+    }
+
+    #[test]
+    fn operator_ak102_keeps_a_short_model_kick_without_stacking_upward() {
+        use super::super::{bodycam_viewmodel_transform_for, CameraPose, Vec3};
+
+        const DT: f32 = 1.0 / 120.0;
+        // Hold the rendered camera fixed to measure only the additive
+        // weapon-and-paws motion on the actual FPS transform.
+        let camera = CameraPose::new(Vec3::new(4.0, 5.0, 0.55), 0.0, 0.0, 1.52).unwrap();
+        let kind = ViewmodelKind::Ak102;
+        let pose = ViewmodelPose {
+            avatar: ViewmodelAvatar::BlackWolfDzek,
+            ..Default::default()
+        };
+        let transform = |motion: DzekMotion| {
+            bodycam_viewmodel_transform_for(camera, 0.0, 0.0, kind, pose, motion.offsets()).unwrap()
+        };
+        let mut motion = DzekMotion::default();
+        let rest = transform(motion);
+        let mut max_pitch = 0.0_f32;
+        let mut max_rearward = 0.0_f32;
+        let mut max_lift = 0.0_f32;
+        for frame in 0..510 {
+            if frame < 360 && frame % 12 == 0 {
+                motion.shot(kind);
+            }
+            motion.advance(0.0, 0.0, DT, 0.0, false).unwrap();
+            let offset = motion.offsets();
+            max_pitch = max_pitch.max(offset.pitch);
+            max_rearward = max_rearward.max(offset.rearward);
+            max_lift = max_lift.max(transform(motion).muzzle_position.z - rest.muzzle_position.z);
+        }
+        assert!((0.04..=0.10).contains(&max_pitch), "{max_pitch}");
+        assert!((0.08..=0.20).contains(&max_rearward), "{max_rearward}");
+        assert!((0.04..=0.24).contains(&max_lift), "{max_lift}");
+        assert!(motion.offsets().pitch.abs() < 0.0001);
+        assert!(motion.offsets().rearward < 0.0001);
     }
 
     #[test]
