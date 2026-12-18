@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lab_photo_title">Clean screenshot</string>
+    <string name="lab_photo_details">PNG · %1$d × %2$d</string>
+    <string name="lab_photo_share">Share</string>
+    <string name="lab_photo_save">Save</string>
+    <string name="lab_photo_saved">Screenshot saved</string>
+    <string name="lab_photo_saved_downloads">Screenshot saved to Downloads</string>
+    <string name="lab_photo_failed">Could not capture or export the screenshot</string>
+</resources>

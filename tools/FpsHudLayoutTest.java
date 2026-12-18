@@ -18,6 +18,7 @@ final class FpsHudLayoutTest {
         checkClaw(1536, 691);
         checkIndependentTouches();
         checkPocketWheel();
+        checkLabPhoto();
         for (int width : new int[]{480, 1536, 2400}) {
             FpsHudLayout.Rect[] dev = new FpsHudLayout.Rect[17];
             dev[0] = FpsHudLayout.DEV_POTIONS;
@@ -37,6 +38,24 @@ final class FpsHudLayoutTest {
         check(1280, 720);
         check(480, 360); // compact 4:3 landscape
         System.out.println("FPS HUD layout and touch mapping OK for 20:9, 16:9 and 4:3");
+    }
+
+    private static void checkLabPhoto() {
+        FpsHudLayout.Rect camera = FpsHudLayout.LAB_PHOTO;
+        FpsHudLayout.Controls blade = FpsHudLayout.onFoot(true);
+        for (int[] dimensions : new int[][]{
+                {480, 360}, {1280, 720}, {2048, 921}, {2400, 1080}, {3840, 2160}, {4000, 3000}}) {
+            int w = dimensions[0], h = dimensions[1];
+            int photoW = LabPhotoSize.width(w, h), photoH = LabPhotoSize.height(photoW, w, h);
+            expect(photoW <= 2560 && photoH <= 1440, "capture memory bound");
+            expect(Math.abs(photoH - photoW * (double)h / w) <= .501, "capture changed framing");
+            checkSeparated(new FpsHudLayout.Rect[]{camera, blade.exit}, w, h);
+            checkSeparated(new FpsHudLayout.Rect[]{camera, blade.parry, blade.primary,
+                    blade.secondary, blade.swap, blade.jump, blade.light}, w, h);
+            expect(camera.top > .875f, "capture button overlaps the ending dialogue");
+        }
+        expect(LabPhotoSize.width(2048, 921) == 2048, "phone native capture");
+        expect(LabPhotoSize.width(1280, 720) == 1920, "small screen should still capture at HD");
     }
 
     private static void checkPocketWheel() {

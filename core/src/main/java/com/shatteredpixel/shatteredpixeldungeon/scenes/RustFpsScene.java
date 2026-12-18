@@ -169,6 +169,11 @@ public final class RustFpsScene extends PixelScene {
     private static FpsLevelSnapshot pendingLevelSnapshot;
     private static boolean pendingRedMoon;
     private boolean redMoon;
+    private boolean labPhotoRequested;
+
+    private boolean labPhotoAvailable() {
+        return redMoon && Game.platform != null && Game.platform.supportsLabPhoto();
+    }
     private RedMoonHud moonHud;
     private final FpsScore score = new FpsScore();
     private boolean openingAlchemy;
@@ -5672,6 +5677,12 @@ public final class RustFpsScene extends PixelScene {
                 if (FpsHudLayout.EXIT.contains(screenX, screenY, width, height)) leaveMode();
                 return true;
             }
+            if (labPhotoAvailable() && !chasmFalling()
+                    && FpsHudLayout.LAB_PHOTO.contains(screenX, screenY, width, height)) {
+                consumePointer(pointer);
+                labPhotoRequested = true;
+                return true;
+            }
             if (moonHud != null && moonHud.visible && bridge.state()[RustFpsBridge.PLAYER_ALIVE] > 0) {
                 int choice = moonHud.choiceAt(screenX, screenY, width, height);
                 if (choice != 0) {
@@ -6301,6 +6312,9 @@ public final class RustFpsScene extends PixelScene {
                     // nativeStep already produced the camera snapshot and animated
                     // model-space AK + attached wolf-paw vertex stream together.
                     markEarlyFrame("GPU render begin");
+                    boolean photograph = labPhotoRequested;
+                    labPhotoRequested = false;
+                    if (photograph) gpuRenderer.requestLabPhoto();
                     gpuRenderer.render(bridge, inCabin, state,
                             bridge.ak47GpuVertices(),
                             bridge.doorPanelData(), bridge.fractureMeshData(), bridge.fractureDebris(),
@@ -6308,6 +6322,7 @@ public final class RustFpsScene extends PixelScene {
                             activeLevelSnapshot == null ? 0 : activeLevelSnapshot.width,
                             activeLevelSnapshot == null ? null : activeLevelSnapshot.wallTexturePath,
                             activeLevelSnapshot == null ? null : activeLevelSnapshot.waterTexturePath, stats);
+                    if (photograph) Game.platform.presentLabPhoto(gpuRenderer.takeLabPhoto());
                     markEarlyFrame("GPU render complete; HUD begin");
                 } catch (RuntimeException error) {
                     runtimeFailure = error;
@@ -6399,6 +6414,7 @@ public final class RustFpsScene extends PixelScene {
                     if (devAvailable() && !tacticalWheelOpen) drawDevButton(width, height);
                     showDevProfile = !tacticalWheelOpen && bridge.profileLine() != null;
                 }
+                if (labPhotoAvailable() && !chasmFalling()) drawLabPhotoButton(width, height);
                 if (stats != null) {
                     long hudEnd = System.nanoTime();
                     if (showDevProfile) drawDevProfile(width, height, uiScale);
@@ -6607,6 +6623,23 @@ public final class RustFpsScene extends PixelScene {
             Gdx.gl.glEnable(GL20.GL_BLEND);
             Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
             renderer.begin(ShapeRenderer.ShapeType.Filled);
+        }
+
+        private void drawLabPhotoButton(float width, float height) {
+            FpsHudLayout.Rect button = FpsHudLayout.LAB_PHOTO;
+            beginHudShapes(shapes);
+            drawFieldButton(shapes, button, width, height, false, false);
+            float x = button.x(width) + button.w(width) * .5f;
+            float y = button.bottom(height) + button.h(height) * .48f;
+            float r = button.h(height) * .23f;
+            shapes.setColor(.73f, .94f, .89f, 1f);
+            shapes.rect(x - 1.5f * r, y - r, 3f * r, 2f * r);
+            shapes.rect(x - .6f * r, y + r, 1.2f * r, .36f * r);
+            shapes.setColor(.07f, .12f, .13f, 1f);
+            shapes.circle(x, y, .70f * r, 20);
+            shapes.setColor(.73f, .94f, .89f, 1f);
+            shapes.circle(x, y, .37f * r, 20);
+            shapes.end();
         }
 
         private void drawMenuButtons(float width, float height) {

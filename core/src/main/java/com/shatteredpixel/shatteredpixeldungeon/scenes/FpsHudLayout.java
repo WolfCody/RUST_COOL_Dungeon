@@ -3,6 +3,7 @@ package com.shatteredpixel.shatteredpixeldungeon.scenes;
 /** Screen-space layout shared by the FPS renderer and its touch handler. */
 final class FpsHudLayout {
     static final String HEALTH_ICON_ASSET = "ui/wolf_health_icon.png";
+    static final Rect LAB_PHOTO = new Rect(.45f, .885f, .10f, .095f);
     static final Rect STATUS = new Rect(0.024f, 0.250f, 0.270f, 0.145f);
     static final Rect ALPHA_CREDIT = new Rect(0.310f, 0.021f, 0.405f, 0.046f);
     static final Rect CONTACTS = new Rect(0.310f, 0.025f, 0.405f, 0.052f);

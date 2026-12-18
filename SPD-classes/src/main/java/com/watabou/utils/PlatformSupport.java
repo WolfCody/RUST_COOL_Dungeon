@@ -137,6 +137,13 @@ public abstract class PlatformSupport {
 		return null;
 	}
 
+    public boolean supportsLabPhoto() { return false; }
+
+    /** Takes ownership of an upside-down RGBA framebuffer, or null on capture failure. */
+    public void presentLabPhoto(com.badlogic.gdx.graphics.Pixmap image) {
+        if (image != null) image.dispose();
+    }
+
 	public interface FolderCreationCallback {
 		//foldername is null if creation failed
 		void call(String foldername);

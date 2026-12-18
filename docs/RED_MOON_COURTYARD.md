@@ -31,3 +31,12 @@ Carry the unused King's Crown in the backpack to the first greeting. Choose **Sh
 Run the workspace Cargo checks and `tools/test_fps_consumables.sh`. The latter includes `FpsRedMoonTest` and `FpsRedMoonFloorTest` for live JNI, cinematic packet, LAB isolation, enforced sword-only combat, actual inventory disarm, stairs, save restoration and legacy Amulet saves. FpsRedMoonHudTest checks localizations and layouts. Rust tests exercise a complete perfect-guard duel, defeat of an idle player, immune opening, aim evasion, instant counters, magic contacts and debuffs, regeneration, checkpoint replay, bounded FX and skinning.
 
 On Android, enter LAB, inspect the dialogue and the sword grip, aim at the wolf while moving, defeat him using timed guards, exit and verify the campaign save. In a new campaign, progress from 25 to 26, save during combat, resume, win and descend to 27.
+
+### Clean screenshots in LAB
+
+Tap the camera button at the bottom of the Red Moon LAB screen. The game
+renders a one-off high-resolution PNG of the current 3D frame before any HUD,
+dialogue, credits or developer overlay. The bodycam look and visible 3D models
+remain. Choose **Share** to open the Android sharesheet, or **Save** for
+Downloads on Android 10+, or the system file picker on older Android.
+No storage permission or campaign save is needed.

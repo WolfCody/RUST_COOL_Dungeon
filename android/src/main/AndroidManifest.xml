@@ -30,6 +30,15 @@
 		android:allowBackup="true"
 		android:fullBackupOnly="true"
 		android:backupAgent=".AndroidBackupHandler">
+		<provider
+			android:name="androidx.core.content.FileProvider"
+			android:authorities="${applicationId}.labphotos"
+			android:exported="false"
+			android:grantUriPermissions="true">
+			<meta-data
+				android:name="android.support.FILE_PROVIDER_PATHS"
+				android:resource="@xml/lab_photo_paths" />
+		</provider>
 		<activity
 			android:name=".AndroidLauncher"
 			android:screenOrientation="sensorLandscape"
