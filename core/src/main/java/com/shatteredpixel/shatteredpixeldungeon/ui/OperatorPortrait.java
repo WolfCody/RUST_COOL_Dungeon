@@ -19,7 +19,11 @@ public final class OperatorPortrait {
     }
 
     public static Image badge(HeroClass hero) {
-        if (hero == HeroClass.WOLF_OPERATOR) return new Image(hero.spritesheet(), 0, 90, 12, 15);
+        if (hero == HeroClass.WOLF_OPERATOR) {
+            Image wolf = new Image(hero.splashArt(), 670, 0, 550, 550);
+            wolf.scale.set(16f/550);
+            return wolf;
+        }
         int cell = hero.operatorId - 1;
         Image portrait = new Image(hero.splashArt(), cell % 2 * W + FACE_X[cell] - 125,
                 cell / 2 * H + 6, 250, 250);
