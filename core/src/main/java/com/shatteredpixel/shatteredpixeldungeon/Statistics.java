@@ -74,6 +74,7 @@ public class Statistics {
 	public static boolean vaultInjureWarned = false;
 	
 	public static boolean amuletObtained = false;
+	public static boolean dzekFreed = false;
 	public static boolean gameWon = false;
 	public static boolean ascended = false;
 	
@@ -119,6 +120,7 @@ public class Statistics {
 		vaultInjureWarned = false;
 		
 		amuletObtained = false;
+		dzekFreed = false;
 		gameWon = false;
 		ascended = false;
 		
@@ -209,6 +211,7 @@ public class Statistics {
 		bundle.put(RANDOM_VICTORY_QUALIFIED, qualifiedForRandomVictoryBadge);
 		
 		bundle.put( AMULET,		amuletObtained );
+		bundle.put("red_moon_dzek_freed", dzekFreed);
 		bundle.put( WON,        gameWon );
 		bundle.put( ASCENDED,   ascended );
 	}
@@ -264,6 +267,7 @@ public class Statistics {
 		qualifiedForRandomVictoryBadge = bundle.getBoolean( RANDOM_VICTORY_QUALIFIED );
 		
 		amuletObtained	= bundle.getBoolean( AMULET );
+		dzekFreed = bundle.getBoolean("red_moon_dzek_freed");
 		gameWon         = bundle.getBoolean( WON );
 		ascended        = bundle.getBoolean( ASCENDED );
 	}

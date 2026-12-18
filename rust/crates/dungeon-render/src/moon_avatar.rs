@@ -884,6 +884,15 @@ fn pose(action: i32, t: f32, clock: f32) -> Pose {
             },
             smooth(t * 1.15),
         ),
+        40 => Pose {
+            // A peaceful knight at rest, no weapon raised or curse posture.
+            hand: [0.34, 0.02, 0.92 + 0.012 * breath],
+            free: [-0.32, 0.04, 0.94 + 0.012 * breath],
+            spine: [0., 0.015, 0.],
+            stride: 0.,
+            nod: 0.025 * breath,
+            ..ready
+        },
         37..=39 => {
             let kneel = Pose {
                 drop: 0.37,
@@ -1000,7 +1009,7 @@ pub fn write_palette(
             .into_iter()
             .chain([yaw, phase, time])
             .all(f32::is_finite)
-        || !(0..=39).contains(&action)
+        || !(0..=40).contains(&action)
     {
         return false;
     }
@@ -1071,10 +1080,20 @@ pub fn write_palette(
     joints[9] = joints[8]
         .then_local(Frame::translation(palm))
         .then_local(blade);
+    if action == 40 {
+        // The sword has been put away. All sword-only triangles collapse,
+        // while the independently skinned paws and armor stay intact.
+        joints[9] = joints[9].scaled(0.);
+    }
     for (matrix, chunk) in joints.into_iter().zip(out.chunks_exact_mut(16)) {
         matrix.write(chunk);
     }
     true
+}
+
+/// Town idle pose; face the open plaza to the north.
+pub fn write_free_dzek(position: V, time: f32, out: &mut [f32]) -> bool {
+    write_palette(position, -FRAC_PI_2, 40, 0., time, out)
 }
 
 #[cfg(test)]
@@ -1086,6 +1105,19 @@ mod tests {
         std::array::from_fn(|i| {
             m[12 + i] + point[0] * m[i] + point[1] * m[4 + i] + point[2] * m[8 + i]
         })
+    }
+
+    #[test]
+    fn free_knight_idle_has_no_sword_and_keeps_animated_body() {
+        let mut a = [0.; PALETTE_FLOATS];
+        let mut b = a;
+        assert!(write_free_dzek([15.5, 15.5, 0.], 0., &mut a));
+        assert!(write_free_dzek([15.5, 15.5, 0.], 1., &mut b));
+        assert_ne!(a, b);
+        assert!(a.iter().chain(b.iter()).all(|v| v.is_finite()));
+        assert_eq!(world(&a, 9, [0., 0., 0.]), world(&a, 9, [0., 1.59, 0.]));
+        assert!(world(&a, 1, [0., 0., 1.59])[2] > 1.0);
+        assert!(!write_free_dzek([f32::NAN, 0., 0.], 1., &mut a));
     }
 
     #[test]
@@ -1174,7 +1206,7 @@ mod tests {
         let emitter = world(&p, 5, [-0.617, 0.033, 0.97]);
         let brow = world(&p, 1, [0., 0.08, 1.59]);
         assert!(emitter[2] > brow[2]);
-        assert!(!write_palette([0.; 3], 0., 40, 0., 1., &mut p));
+        assert!(!write_palette([0.; 3], 0., 41, 0., 1., &mut p));
     }
 
     #[test]

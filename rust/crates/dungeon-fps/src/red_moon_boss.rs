@@ -261,6 +261,11 @@ impl RedMoonBoss {
             && matches!(self.action, DEATH | RELEASE | HANDOVER)
             && self.elapsed >= self.duration
     }
+    /// Only a fully completed cleansing, not merely a zero-HP checkpoint.
+    pub fn freed(&self) -> bool {
+        self.action == RELEASE && self.defeated()
+    }
+
     pub fn visible(&self) -> bool {
         !self.defeated()
     }
@@ -1039,6 +1044,7 @@ mod tests {
             assert!(b.sealed() && b.cinematic() && !b.defeated());
             b.choose(choice);
             assert_eq!(b.action, if choice == 1 { HANDOVER } else { RELEASE });
+            assert!(!b.freed());
             for _ in 0..240 {
                 let mut restored = RedMoonBoss::restore(&b.save()).unwrap();
                 b.tick(DT, SPAWN);
@@ -1046,6 +1052,11 @@ mod tests {
                 assert_eq!(b, restored);
             }
             assert!(b.defeated() && !b.sealed() && !b.cinematic());
+            assert_eq!(b.freed(), choice == 2);
+            assert_eq!(
+                RedMoonBoss::restore(&b.save()).unwrap().freed(),
+                choice == 2
+            );
         }
     }
 

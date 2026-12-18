@@ -470,6 +470,22 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
             if release {
                 // Gold-white light removes three floor seals and rises from
                 // the armor as the wolf stands, before the camera returns.
+                // A second, personal spell opens a sunlit gate after the
+                // Amulet leaves his hand. The closing ring survives his fade.
+                let gate =
+                    smooth((progress - 0.52) / 0.23) * (1. - smooth((progress - 0.92) / 0.08));
+                let portal = Plane {
+                    center: offset(root, UP, 0.83),
+                    x: side,
+                    y: mul(UP, 1.30),
+                };
+                fx.ring(portal, 0.83, 0.055, 48, fade([1., 0.83, 0.42, 1.], gate));
+                fx.ring(portal, 0.92, 0.018, 48, fade([1., 0.97, 0.78, 1.], gate));
+                for i in 0..40 {
+                    let a = TAU * hash(i + 201) + time * 2.;
+                    let p = portal.radial(a, 0.85 + 0.22 * hash(i + 311));
+                    fx.spark(p, 0.015 + 0.023 * hash(i), fade([1., 0.91, 0.62, 1.], gate));
+                }
                 let power = (PI * progress).sin().max(0.);
                 for j in 0..3 {
                     fx.ring(
@@ -488,6 +504,21 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
                         0.15 + 2.5 * progress * hash(i + 12),
                     );
                     fx.spark(p, 0.028, fade([0.94, 0.82, 0.48, 1.], power));
+                }
+            } else if action == 39 {
+                // Without cleansing his oath consumes the remaining cursed
+                // form. There is no portal, only a slow fall of crimson ash.
+                let q = smooth((progress - 0.68) / 0.32);
+                let power = q * (1. - smooth((progress - 0.94) / 0.06));
+                for i in 0..84 {
+                    let h = hash(i + 78);
+                    let a = TAU * hash(i + 151) + q;
+                    let p = offset(
+                        floor.radial(a, 0.12 + q * (0.25 + h * 0.8)),
+                        UP,
+                        1.23 * hash(i + 23) * (1. - q * 0.8),
+                    );
+                    fx.spark(p, 0.012 + 0.021 * h, fade([0.74, 0.12, 0.08, 1.], power));
                 }
             }
         }

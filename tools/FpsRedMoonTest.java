@@ -15,6 +15,10 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.RedMoonLevel;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 
 import java.util.Arrays;
+import com.watabou.utils.Bundle;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident;
+import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
+import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import static com.shatteredpixel.shatteredpixeldungeon.scenes.FpsCampaignDialogueTest.*;
 import static com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.*;
 
@@ -166,12 +170,12 @@ public final class FpsRedMoonTest {
             check(scroll.quantity()==1 && ending.moonBossFrame()[MOON_ACTION]==38,
                     "cleanse did not debit exactly one");
             for (int i=0;i<30;i++) tick(ending);
-            check(!court.defeated() && !Statistics.amuletObtained, "early victory/reward");
+            check(!court.defeated() && !Statistics.amuletObtained && !Statistics.dzekFreed, "early victory/reward");
         }
         try (RustFpsBridge ending = new RustFpsBridge(floor)) {
             check(ending.moonBossFrame()[MOON_ACTION]==38,"release checkpoint lost");
             for (int i=0;i<240;i++) tick(ending);
-            check(court.defeated() && Statistics.amuletObtained
+            check(court.defeated() && Statistics.dzekFreed && Statistics.amuletObtained
                     && Dungeon.hero.belongings.getItem(Amulet.class)!=null, "real Amulet was not bestowed");
             check(Dungeon.hero.belongings.getItem(ScrollOfRemoveCurse.class).quantity()==1,"duplicate scroll debit");
         }
@@ -187,6 +191,39 @@ public final class FpsRedMoonTest {
             tick(cleared);
             check(!court.locked && cleared.moonBossPalette()==null
                     && cleared.moonBossFrame()[MOON_DEFEATED]==1,"cleared court respawned");
+        }
+        // The campaign's real ending survives a run bundle and spawns exactly
+        // one peaceful knight on the surface, including after disk reload.
+        Bundle run = new Bundle();
+        Statistics.storeInBundle(run);
+        Statistics.reset();
+        check(!Statistics.dzekFreed, "new game leaked epilogue");
+        Statistics.restoreFromBundle(run);
+        check(Statistics.dzekFreed, "freedom lost on restore");
+        Dungeon.depth = 0;
+        Dungeon.level = Dungeon.newLevel();
+        check(Dungeon.level instanceof SurfaceTownLevel, "surface missing");
+        for (int pass=0; pass<2; pass++) {
+            int count=0;
+            for (com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob mob : Dungeon.level.mobs) {
+                if (mob instanceof TownResident && ((TownResident)mob).role == TownResident.Role.DZEK_FREE) {
+                    count++;
+                    check(Dungeon.level.passable[mob.pos] && !Dungeon.level.solid[mob.pos], "knight in wall");
+                    float[] palette = new float[160];
+                    check(nativeFreeDzekPose(mob.pos % Dungeon.level.width()+.5f,
+                            mob.pos / Dungeon.level.width()+.5f, 0f, 1f, palette), "free knight pose");
+                    for (float v:palette) check(Float.isFinite(v), "nonfinite town pose");
+                    check(!((TownResident)mob).nextDialogue().isEmpty(), "missing epilogue dialogue");
+                }
+            }
+            check(count==1, "freed knight missing or duplicated");
+            Dungeon.saveLevel(GamesInProgress.curSlot);
+            Dungeon.level = Dungeon.loadLevel(GamesInProgress.curSlot);
+        }
+        initFloor(0,4960123L);
+        for (com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob mob : Dungeon.level.mobs) {
+            check(!(mob instanceof TownResident) || ((TownResident)mob).role != TownResident.Role.DZEK_FREE,
+                    "knight leaked into new campaign");
         }
         initFloor(27,4960123L);
         check(Dungeon.level instanceof LastLevel,"Amulet floor missing");

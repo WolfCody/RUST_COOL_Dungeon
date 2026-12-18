@@ -284,6 +284,27 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     n as jint
 }
 
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeFreeDzekPose(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    x: jfloat,
+    y: jfloat,
+    z: jfloat,
+    time: jfloat,
+    output: JFloatArray<'_>,
+) -> jboolean {
+    if env.get_array_length(&output).ok() != Some(HUD as i32) {
+        return 0;
+    }
+    let mut palette = [0.; HUD];
+    if !moon_avatar::write_free_dzek([x, y, z], time, &mut palette) {
+        return 0;
+    }
+    env.set_float_array_region(&output, 0, &palette).is_ok() as jboolean
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -39,7 +39,11 @@ public class TownResident extends NPC {
         BARKEEP(null, "Barkeep", "Welcome to the Howling Wolf.", "Ale and Green Wolf are available at the counter."),
         GUARD_REIN(HeroClass.WARRIOR, "Guard Rein", "Be careful down there, hero.", "We keep the monsters from reaching the town.", "Check your ammo and medicine before descending.", "The merchant is northwest of the fountain; the tavern is southeast."),
         GUARD_BROOK(HeroClass.WARRIOR, "Guard Brook", "As long as we stand here, Wolf Haven is safe.", "Strange sounds come from below at night.", "Return safely, adventurer.", "The archive is northeast of the fountain. Ask the librarian for advice."),
-        RETURNED_GHOST(HeroClass.WARRIOR, "The returned traveler", "I had forgotten what morning sounded like.");
+        RETURNED_GHOST(HeroClass.WARRIOR, "The returned traveler", "I had forgotten what morning sounded like."),
+        DZEK_FREE(HeroClass.WOLF_OPERATOR, "Dzek, the free knight",
+                "You kept your word. Look: the sun rises over Wolf Haven, and for the first time in centuries I feel its warmth.",
+                "The Amulet lent me power, but stole my will. My true magic opens roads instead of closing them.",
+                "I shall guard this city by choice, not by oath. May your blade rest, my friend.");
 
         public final HeroClass heroClass;
         public final String title;

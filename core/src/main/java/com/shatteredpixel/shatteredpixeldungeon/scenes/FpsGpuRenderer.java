@@ -96,6 +96,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform bool u_moonRig;",
             "uniform vec3 u_eye;",
             "uniform float u_charge;",
+            "uniform bool u_freedDzek;",
+            "uniform float u_departure;",
             "uniform float u_blindness;",
             "out vec4 fragColor;",
             "void main() {",
@@ -115,6 +117,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "    color += rim * rim * vec3(0.23,0.046,0.048);",
             "    color += u_charge * vec3(0.68,0.048,0.008) * (v_uv.x <= -1.0 ? 0.27*rim : 1.0);",
             "    color = mix(color,vec3(0.100,0.074,0.083),(1.0-exp(-dist*0.018))*0.68);",
+            "    if (u_freedDzek) color = texel * v_tint * (0.87 + 0.53 * key) + rim * rim * vec3(0.13,0.12,0.09);",
+            "    if (abs(u_departure) > 0.78) {",
+            "      float depart = smoothstep(0.78,0.99,abs(u_departure));",
+            "      float fragment = fract(sin(dot(floor(v_rigPos*43.0),vec3(12.9898,78.233,37.719))) * 43758.5453);",
+            "      if (fragment < depart) discard;",
+            "      color = mix(color,u_departure > 0.0 ? vec3(1.0,0.83,0.49) : vec3(0.48,0.065,0.035),depart * 0.86);",
+            "    }",
             "    color *= exp(-dist*u_blindness);",
             "  }",
             "  fragColor = vec4(color, 1.0);",
@@ -753,9 +762,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private FpsRenderStats stats;
 
     private final boolean redMoon;
+    private final float[] freeDzekPose;
+    private int freeDzekCell = -1;
 
     public FpsGpuRenderer(FpsLevelSnapshot snapshot, boolean redMoon, boolean blackWolfDzek) {
         this.redMoon = redMoon;
+        freeDzekPose = snapshot != null && snapshot.depth == 0
+                && com.shatteredpixel.shatteredpixeldungeon.Statistics.dzekFreed
+                ? new float[160] : null;
         // Same vertex format and capacity contract as dungeon_render::moon_fx.
         moonFxVertices = redMoon ? new float[3072 * BEAM_VERTEX_STRIDE] : null;
         levelSnapshot = snapshot;
@@ -770,7 +784,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         jackAtlas.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         bladeAtlas = new Texture(Gdx.files.internal("fps_models/jack_blade_texture.png"));
         bladeAtlas.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-        black_Wolf_Dzek = (blackWolfDzek || redMoon) ? loadDzekAtlas() : null;
+        black_Wolf_Dzek = (blackWolfDzek || redMoon || freeDzekPose != null) ? loadDzekAtlas() : null;
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: world shader created");
         beamShader = new ShaderProgram(BEAM_VERTEX, BEAM_FRAGMENT);
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: beam shader created");
@@ -1013,6 +1027,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     surfaceCarMesh.render(worldShader, GL20.GL_TRIANGLES, 0, surfaceCarVertexCount);
                 }
                 if (redMoon) drawMoonBoss(bridge, gl);
+                else if (freeDzekCell >= 0) drawFreeDzek(gl);
                 drawWorldMesh(enemyMesh, enemyVertexCount, worldCamera, worldLight, worldFlash,
                         flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
                 if (!inCabin && bridge.sceneFxVisible() && vehicleFrame == null) {
@@ -1714,8 +1729,23 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private void drawMoonBoss(RustFpsBridge bridge, GL30 gl) {
         float[] pose = bridge.moonBossPalette();
         if (pose == null) return;
+        drawDzekRig(gl, pose, pose[RustFpsBridge.MOON_GLOW], false,
+                pose[RustFpsBridge.MOON_ACTION] == 38 ? pose[RustFpsBridge.MOON_PROGRESS]
+                        : pose[RustFpsBridge.MOON_ACTION] == 39 ? -pose[RustFpsBridge.MOON_PROGRESS] : 0f);
+    }
+
+    private void drawFreeDzek(GL30 gl) {
+        int cell = freeDzekCell;
+        float x = cell % levelSnapshot.width + 0.5f, y = cell / levelSnapshot.width + 0.5f;
+        float z = levelSnapshot.floorHeights[cell];
+        if (!worldCamera.frustum.sphereInFrustum(x, y, z + 1f, 1.8f)) return;
+        if (RustFpsBridge.nativeFreeDzekPose(x, y, z, postTime, freeDzekPose))
+            drawDzekRig(gl, freeDzekPose, 0f, true, 0f);
+    }
+
+    private void drawDzekRig(GL30 gl, float[] pose, float glow, boolean freed, float departure) {
         if (moonBossMesh == null) {
-            float[] vertices = bridge.moonBossVertices();
+            float[] vertices = RustFpsBridge.freeDzekVertices();
             if (vertices == null || vertices.length == 0 || vertices.length % (STRIDE * 3) != 0
                     || vertices.length > 65535 * STRIDE) return;
             moonBossMesh = createWorldMesh(vertices.length / STRIDE);
@@ -1729,7 +1759,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
             jackShader.bind();
             jackShader.setUniformi("u_moonRig", 1);
             jackShader.setUniformf("u_eye", worldCamera.position);
-            jackShader.setUniformf("u_charge", pose[RustFpsBridge.MOON_GLOW]);
+            jackShader.setUniformf("u_charge", glow);
+            jackShader.setUniformi("u_freedDzek", freed ? 1 : 0);
+            jackShader.setUniformf("u_departure", departure);
             jackShader.setUniformf("u_blindness", blindnessFog);
             bindRig(bladeAtlas, worldCamera, identityMatrix, pose, 0);
             moonBossMesh.render(jackShader, GL20.GL_TRIANGLES);
@@ -2440,6 +2472,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     private void updateDynamicEnemies(float[] state) {
+        freeDzekCell = -1;
         FloatBuilder builder = enemyBuilder;
         builder.clear();
         ratBillboardVertexCount = 0;
@@ -2562,6 +2595,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 TownResident resident = residents.get(i);
                 int cell = resident.pos;
                 if (cell < 0 || cell >= levelSnapshot.floorHeights.length) continue;
+                if (resident.role == TownResident.Role.DZEK_FREE && freeDzekPose != null) {
+                    freeDzekCell = cell;
+                    continue;
+                }
                 float x = cell % levelSnapshot.width + 0.5f;
                 float y = cell / levelSnapshot.width + 0.5f;
                 float yaw = (float)Math.atan2(playerX - x, playerY - y);

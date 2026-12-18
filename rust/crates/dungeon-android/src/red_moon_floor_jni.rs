@@ -27,3 +27,20 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_RedM
     }
     out.into_raw()
 }
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_RedMoonLevel_nativeFreed(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    words: jni::objects::JIntArray<'_>,
+) -> jni::sys::jboolean {
+    let mut data = [0; 32];
+    if env.get_array_length(&words).ok() != Some(32)
+        || env.get_int_array_region(&words, 0, &mut data).is_err()
+    {
+        return 0;
+    }
+    dungeon_fps::red_moon_boss::RedMoonBoss::restore(&data).is_some_and(|boss| boss.freed())
+        as jni::sys::jboolean
+}

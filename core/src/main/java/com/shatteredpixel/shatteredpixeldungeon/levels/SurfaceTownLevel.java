@@ -17,6 +17,7 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RoseQuest;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
+import com.shatteredpixel.shatteredpixeldungeon.Statistics;
 import com.shatteredpixel.shatteredpixeldungeon.utils.TownJukebox;
 import com.watabou.noosa.Camera;
 import com.watabou.utils.Bundle;
@@ -45,6 +46,7 @@ public class SurfaceTownLevel extends Level {
     private static native int nativeSurfaceCarRow(int width, int height);
     private static native int nativeGrocerCell(boolean fallback);
     private static native int[] nativeInnCells();
+    private static native int[] nativeDzekCells();
     private static native float[] nativeInnElevations();
 
     // These are indices in the Rust layout descriptor, never Java map coordinates.
@@ -314,6 +316,17 @@ public class SurfaceTownLevel extends Level {
             }
         }
         ensureReturnedGhost(reservedCell, false);
+        if (Statistics.dzekFreed && width() == WIDTH
+                && residentWithRole(TownResident.Role.DZEK_FREE) == null) {
+            int[] candidates = nativeDzekCells();
+            if (candidates == null) return;
+            for (int cell : candidates) {
+                if (residentCellFree(cell, reservedCell)) {
+                    mobs.add(new TownResident(TownResident.Role.DZEK_FREE, cell));
+                    break;
+                }
+            }
+        }
     }
 
     private TownResident residentWithRole(TownResident.Role role) {

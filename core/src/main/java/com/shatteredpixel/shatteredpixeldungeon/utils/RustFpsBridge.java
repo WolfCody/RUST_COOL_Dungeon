@@ -421,6 +421,8 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native boolean nativeEnterMoon(long handle, boolean cleared, int[] saved);
     private static native boolean nativeMoonFrame(long handle, int choice, float[] frame, int[] saved);
     private static native float[] nativeMoonVertices();
+    public static native boolean nativeFreeDzekPose(float x, float y, float z, float time, float[] out);
+    public static float[] freeDzekVertices() { return nativeMoonVertices(); }
     private static native int nativeMoonFx(long handle, float x, float y, float z, float[] output);
 
     public boolean moonCinematic() {

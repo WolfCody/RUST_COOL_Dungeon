@@ -9,6 +9,15 @@ pub const LARGE_COURT_HEIGHT: usize = 51;
 pub const LEGACY_HEIGHT: usize = 19;
 pub const SMALL_COURT_HEIGHT: usize = 31;
 pub const GATE: usize = 12 + 17 * WIDTH;
+// A courtyard off the main route; do not obstruct the gate, doors or fountain.
+pub const DZEK_CELLS: [usize; 6] = [
+    15 + 15 * WIDTH,
+    9 + 15 * WIDTH,
+    15 + 14 * WIDTH,
+    9 + 14 * WIDTH,
+    15 + 13 * WIDTH,
+    9 + 13 * WIDTH,
+];
 
 // The FPS map has one interchangeable cell layer at each XY coordinate.
 // Keep the upper storey in a sealed map slice and link the two actual stairs.
@@ -301,6 +310,17 @@ mod tests {
         assert_eq!(surface_car_row(WIDTH, HEIGHT), Some(22));
         assert_eq!(surface_car_row(WIDTH, 50), None);
         assert_eq!(surface_car_row(WIDTH - 1, HEIGHT), None);
+    }
+
+    #[test]
+    fn free_knight_waits_on_ground_outside_gate_and_doorways() {
+        let t = tiles();
+        let map = new_town(t);
+        for cell in DZEK_CELLS {
+            assert_ne!(cell, GATE);
+            assert!(cell < WIDTH * LEGACY_HEIGHT);
+            assert_eq!(map[cell], t.ground);
+        }
     }
 
     #[test]

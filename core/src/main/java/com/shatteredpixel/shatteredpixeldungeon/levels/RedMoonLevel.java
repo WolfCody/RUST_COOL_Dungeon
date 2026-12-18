@@ -31,6 +31,7 @@ public final class RedMoonLevel extends Level {
     private boolean wandsRemoved;
 
     private static native int[] nativeTerrain();
+    private static native boolean nativeFreed(int[] words);
 
     @Override protected boolean build() {
         RustLibrary.ensureLoaded();
@@ -50,6 +51,11 @@ public final class RedMoonLevel extends Level {
     }
 
     public void onArrival(Hero hero) {
+        // Migrate a completed pre-epilogue checkpoint only in the active run.
+        if (cleared && state.length == WORDS && Dungeon.level == this) {
+            RustLibrary.ensureLoaded();
+            if (nativeFreed(state)) Statistics.dzekFreed = true;
+        }
         if (locked) {
             Buff.affect(hero, LockedFloor.class);
             if (ritualApplied) { RedMoonInventory.dissolve(hero); wandsRemoved = true; }
@@ -87,6 +93,7 @@ public final class RedMoonLevel extends Level {
         }
         if (defeated) {
             cleared = true;
+            if (Dungeon.level == this && nativeFreed(state)) Statistics.dzekFreed = true;
             if (Dungeon.level == this && Dungeon.hero != null) super.unseal();
             locked = false;
         }
