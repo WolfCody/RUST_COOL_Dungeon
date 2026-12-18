@@ -78,10 +78,6 @@ public class SPDSettings extends GameSettings {
 	public static void cycleWolfResolution() {
 		put("wolf_resolution", (getInt("wolf_resolution", 1, 0, WORLD_SIZES.length-1)+1) % WORLD_SIZES.length);
 	}
-	public static int wolfWorldHeight(int worldWidth, int screenWidth, int screenHeight) {
-		float aspect = Math.max(1f, screenWidth / (float)Math.max(1, screenHeight));
-		return Math.max(1, Math.round(worldWidth/aspect));
-	}
 	public static int wolfFilm() { return getInt("wolf_film", 100, 0, 100); }
 	public static void wolfFilm(int value) { put("wolf_film", value); }
 	public static int wolfLook() { return getInt("wolf_look", 100, 50, 150); }

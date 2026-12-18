@@ -4,6 +4,7 @@ package com.shatteredpixel.shatteredpixeldungeon.windows;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.LabPhotoSize;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Button;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Window;
@@ -54,7 +55,7 @@ final class WolfSettings extends Component {
             case 0:
                 int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
                 return SPDSettings.wolfWorldWidth() + "x"
-                        + SPDSettings.wolfWorldHeight(SPDSettings.wolfWorldWidth(), Math.max(w,h), Math.min(w,h));
+                        + LabPhotoSize.height(SPDSettings.wolfWorldWidth(), Math.max(w,h), Math.min(w,h));
             case 1: return msg(SPDSettings.wolfSmooth() ? "smooth" : "sharp");
             case 2: return SPDSettings.wolfFilm() + "%";
             case 3: return SPDSettings.wolfLook() + "%";

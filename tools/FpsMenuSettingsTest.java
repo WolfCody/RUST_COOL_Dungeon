@@ -117,7 +117,7 @@ public final class FpsMenuSettingsTest {
         boot(args[0]);
         for (int expected : new int[]{720,960,1280,480}) {
             check(SPDSettings.wolfWorldWidth()==expected, "3D resolution preset");
-            check(SPDSettings.wolfWorldHeight(expected,2048,921)==Math.round(expected*921f/2048f),
+            check(LabPhotoSize.height(expected,2048,921)==Math.round(expected*921f/2048f),
                     "ultrawide aspect");
             SPDSettings.cycleWolfResolution();
         }

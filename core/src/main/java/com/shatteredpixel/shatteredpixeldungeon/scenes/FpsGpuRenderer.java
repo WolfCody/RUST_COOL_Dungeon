@@ -42,7 +42,7 @@ import java.util.Map;
  */
 public final class FpsGpuRenderer implements AutoCloseable {
 
-    private final int worldWidth = SPDSettings.wolfWorldWidth();
+    private int worldWidth = SPDSettings.wolfWorldWidth();
     private final float film = SPDSettings.wolfFilm() / 100f;
     private final Texture.TextureFilter sampling = SPDSettings.wolfSmooth()
             ? Texture.TextureFilter.Linear : Texture.TextureFilter.Nearest;
@@ -792,6 +792,17 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final float[] moonFxVertices;
     private final Matrix4 dzekBodyMatrix = new Matrix4();
     private FrameBuffer sceneBuffer;
+    private boolean labPhotoRequested;
+    private Pixmap labPhoto;
+
+    void requestLabPhoto() { labPhotoRequested = true; }
+
+    Pixmap takeLabPhoto() {
+        Pixmap result = labPhoto;
+        labPhoto = null;
+        labPhotoRequested = false;
+        return result;
+    }
     private RustFpsBridge uploadedWorldBridge;
     private long uploadedWorldGeneration = -1;
     private int worldVertexCount;
@@ -1005,12 +1016,27 @@ public final class FpsGpuRenderer implements AutoCloseable {
             uploadedWeaponRevision = weaponRevision;
         }
 
-        int targetHeight = SPDSettings.wolfWorldHeight(worldWidth, screenWidth, screenHeight);
-        ensureSceneBuffer(worldWidth, targetHeight);
+        boolean capture = labPhotoRequested;
+        labPhotoRequested = false;
+        int targetWidth = capture ? LabPhotoSize.width(screenWidth, screenHeight) : worldWidth;
+        int targetHeight = LabPhotoSize.height(targetWidth, screenWidth, screenHeight);
+        try {
+            ensureSceneBuffer(targetWidth, targetHeight);
+        } catch (RuntimeException unavailable) {
+            // Back off for this renderer only. Repeated allocation failures
+            // must not interrupt the run or write a new user preference.
+            if (!capture && worldWidth == 480) throw unavailable;
+            Gdx.app.error("WolfFrame", "High-resolution framebuffer unavailable", unavailable);
+            if (!capture) worldWidth = 480;
+            capture = false;
+            targetWidth = worldWidth;
+            targetHeight = LabPhotoSize.height(targetWidth, screenWidth, screenHeight);
+            ensureSceneBuffer(targetWidth, targetHeight);
+        }
 
         float[] inspection = bridge.dzekInspectorFrame();
         yogGate = bridge.yogGateFrame();
-        updateCamera(state, yogGate != null ? yogGate : inspection, worldWidth, targetHeight);
+        updateCamera(state, yogGate != null ? yogGate : inspection, targetWidth, targetHeight);
         // Container billboards need the current camera-facing basis.
         updateItemSprites(state, itemSpriteIds);
         updateDynamicEnemies(state);
@@ -1038,7 +1064,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
                 // The exact GLB muzzle socket is appended after the Rust vertex stream.
                 // Transform it with the same matrix used for the selected firearm and wolf paws.
-                configureWeaponCamera(worldWidth, targetHeight, state);
+                configureWeaponCamera(targetWidth, targetHeight, state);
                 copyRustViewmodelMatrix(state);
                 int metadata = weaponFloatCount;
                 flashPosition.set(weaponVertices[metadata],
@@ -1149,6 +1175,28 @@ public final class FpsGpuRenderer implements AutoCloseable {
             sceneBuffer.end();
         }
 
+        postTime += Gdx.graphics.getDeltaTime();
+        if (capture) {
+            // Read the final post-processed world into its own target. No HUD,
+            // dialogue or Noosa child has drawn yet, including on cinematic frames.
+            FrameBuffer photoBuffer = null;
+            try {
+                photoBuffer = new FrameBuffer(Pixmap.Format.RGBA8888, targetWidth, targetHeight, false);
+                photoBuffer.begin();
+                try {
+                    drawRetroOutput(targetWidth, targetHeight, state);
+                    labPhoto = Pixmap.createFromFrameBuffer(0, 0, targetWidth, targetHeight);
+                    // The post shader currently writes alpha=1; keep the result lossless RGBA.
+                } finally {
+                    photoBuffer.end();
+                }
+            } catch (RuntimeException unavailable) {
+                Gdx.app.error("LabPhoto", "Clean render capture failed", unavailable);
+            } finally {
+                if (photoBuffer != null) photoBuffer.dispose();
+            }
+        }
+        Gdx.gl30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
         drawRetroOutput(screenWidth, screenHeight, state);
         if (stats != null) stats.worldDone(System.nanoTime(), worldVertexCount);
         if (firstFrame) {
@@ -1190,7 +1238,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     private void drawCabin(RustFpsBridge bridge, int height) {
         prepareSceneFx(bridge);
-        cabinCamera.viewportWidth = worldWidth;
+        cabinCamera.viewportWidth = sceneWidth;
         cabinCamera.viewportHeight = height;
         cabinCamera.fieldOfView = 74f;
         cabinCamera.near = 0.025f;
@@ -3695,7 +3743,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     private void drawRetroOutput(int width, int height, float[] state) {
         GL30 gl = Gdx.gl30;
-        gl.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
         gl.glViewport(0, 0, width, height);
         gl.glDisable(GL30.GL_DEPTH_TEST);
         gl.glDisable(GL30.GL_CULL_FACE);
@@ -3730,7 +3777,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 film * clamp(state[RustFpsBridge.SENSOR_GRAIN] * 0.85f, 0.0f, 0.12f));
         postShader.setUniformf("u_scanlines",
                 film * clamp(state[RustFpsBridge.SCANLINE_STRENGTH] * 0.60f, 0.0f, 0.08f));
-        postShader.setUniformf("u_time", postTime += Gdx.graphics.getDeltaTime());
+        postShader.setUniformf("u_time", postTime);
         fullscreenQuad.render(postShader, GL20.GL_TRIANGLES);
     }
 
@@ -3738,11 +3785,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (sceneBuffer != null && sceneWidth == width && sceneHeight == height) {
             return;
         }
-        if (sceneBuffer != null) {
-            sceneBuffer.dispose();
+        FrameBuffer next = new FrameBuffer(Pixmap.Format.RGBA8888, width, height, true);
+        try {
+            next.getColorBufferTexture().setFilter(sampling, sampling);
+        } catch (RuntimeException unavailable) {
+            next.dispose();
+            throw unavailable;
         }
-        sceneBuffer = new FrameBuffer(Pixmap.Format.RGBA8888, width, height, true);
-        sceneBuffer.getColorBufferTexture().setFilter(sampling, sampling);
+        if (sceneBuffer != null) sceneBuffer.dispose();
+        sceneBuffer = next;
         sceneWidth = width;
         sceneHeight = height;
     }
@@ -3845,6 +3896,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     @Override
     public void close() {
+        if (labPhoto != null) {
+            labPhoto.dispose();
+            labPhoto = null;
+        }
         uploadedWorldBridge = null;
         if (surfaceCarMesh != null) surfaceCarMesh.dispose();
         if (worldMesh != null) {
