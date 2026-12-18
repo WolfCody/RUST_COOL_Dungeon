@@ -342,28 +342,22 @@ impl RedMoonBoss {
         self.action == BLADE_LOCK
     }
 
-    /// Signed screen-space cut envelope. Only the physical contact frame
-    /// starts it; a deflected blade immediately changes to a different pose.
-    pub fn screen_cut(&self) -> f32 {
-        let Some(s) = strike(self.action) else {
-            return 0.;
+    /// Crossing a committed contact is an edge, not a level. A successful
+    /// parry has already replaced the strike with a stagger/lock by this point.
+    pub fn judgment(&self, previous: (i32, f32)) -> Option<(f32, usize)> {
+        let strike = strike(self.action)?;
+        let count = match strike.wind {
+            WIND_SLAM | WIND_SPIN | WIND_CRESCENT => 1,
+            WIND_DASH if self.phase >= 2 => 2,
+            WIND_FANG => 3,
+            _ => return None,
         };
-        if self.action == s.wind || self.magic_contact() {
-            return 0.;
-        }
-        let age = self.elapsed - s.contact * s.duration;
-        if age < 0. {
-            return 0.;
-        }
-        let direction = if matches!(s.wind, WIND_SPIN | WIND_CRESCENT | WIND_THRUST) {
-            -1.
-        } else {
-            1.
-        };
-        direction
-            * (1. - age / 0.18_f32.min(s.duration * (1. - s.contact)))
-                .max(0.)
-                .powi(2)
+        (previous.0 == self.action
+            && self.action == strike.wind + 1
+            && previous.1 < strike.contact
+            && self.progress() >= strike.contact
+            && self.contact(strike) > 0)
+            .then_some((strike.contact, count))
     }
 
     /// A ward never starts the weapon counter or increments the blade streak.
@@ -1814,6 +1808,25 @@ mod tests {
     }
 
     #[test]
+    fn judgment_only_fires_once_at_heavy_contact() {
+        let mut b = RedMoonBoss::new();
+        b.player = Vec2::new(b.pos.x + 1., b.pos.y);
+        b.yaw = 0.;
+        b.phase = 3;
+        for m in MOVES {
+            b.start(m.wind + 1, m.duration);
+            b.elapsed = (m.contact + 0.01) * m.duration;
+            let result = b.judgment((b.action, 0.));
+            if matches!(b.action, 11 | 19 | 30 | 35 | 51) {
+                assert!(result.is_some(), "{}", b.action);
+            } else {
+                assert!(result.is_none())
+            }
+            assert!(b.judgment((b.action, b.progress())).is_none());
+        }
+    }
+
+    #[test]
     fn fourth_close_parry_locks_then_releases_on_the_same_tick_after_restore() {
         let mut b = RedMoonBoss::new();
         b.phase = 2;
@@ -1823,10 +1836,10 @@ mod tests {
         b.player = Vec2::new(b.pos.x, b.pos.y - 1.4);
         b.start(WIND_SLASH + 1, 0.5);
         b.elapsed = 0.20;
-        assert!(b.screen_cut() > 0.);
+        assert!(b.judgment((b.action, 0.)).is_none());
         b.cross_blades();
         assert!(b.locked());
-        assert_eq!(b.screen_cut(), 0.);
+        assert!(b.judgment((b.action, 0.)).is_none());
         let mut copy = RedMoonBoss::restore(&b.save()).unwrap();
         for _ in 0..100 {
             assert_eq!(b.tick(DT, b.player), 0);

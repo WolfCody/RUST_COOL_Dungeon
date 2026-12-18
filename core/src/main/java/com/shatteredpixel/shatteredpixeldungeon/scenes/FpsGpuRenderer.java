@@ -619,7 +619,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "}");
 
     private float[] yogGate;
-    private float moonCut;
+    private final float[] cuts = new float[16];
     private static final String POST_FRAGMENT = String.join("\n",
             "#version 300 es",
             "precision highp float;",
@@ -628,7 +628,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform vec2 u_resolution;",
             "uniform float u_lens;",
             "uniform vec4 u_gate;",
-            "uniform float u_cut;", // signed blade impulse from Rust
+            "uniform vec4 u_cuts[4];",
             "uniform float u_chroma;",
             "uniform float u_vignette;",
             "uniform float u_critical;",
@@ -654,11 +654,28 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "    vec2 pull = warped + vec2(-warped.y, warped.x)*bend;",
             "    uv = 0.5 + pull*(1.0 + 0.6*u_gate.y)/vec2(aspect,1.0);",
             "  }",
-            "  float edge = centred.y - centred.x * sign(u_cut) * 0.49;",
-            "  float cut = abs(u_cut);",
-            "  uv += sign(edge)*cut*vec2(0.019*sign(u_cut)/aspect,0.011);",
+            "  vec4 power = u_cuts[3];",
+            "  vec2 invAspect = vec2(1.0/aspect,1.0);",
+            "  vec2 sampleUV = 0.5+(uv-0.5)*(1.0-0.047*power.w);",
+            "  uv = sampleUV;",
+            "  vec2 tear = vec2(0.0);",
+            "  float scar = 0.0, core = 0.0;",
+            "  if (any(greaterThan(power.xyz,vec3(0.0)))) {",
+            "    for (int i=0; i<3; ++i) {",
+            "      if (power[i]<=0.0) continue;",
+            "      vec4 line = u_cuts[i];",
+            "      vec2 n = normalize(line.zw);",
+            "      float d = dot((sampleUV-line.xy)*vec2(aspect,1.0),n);",
+            "      float k = power[i];",
+            "      uv += sign(d)*invAspect*line.zw*k*k;",
+            "      float glow = k*exp(-abs(d)*84.0);",
+            "      tear += invAspect*n*glow*0.009;",
+            "      scar += glow;",
+            "      core = max(core,k*(1.0-smoothstep(0.0008,0.0038,abs(d))));",
+            "    }",
+            "  }",
             "  vec2 radial = normalize(centred + vec2(0.00001));",
-            "  vec2 fringe = radial * (u_chroma * radius2) / vec2(aspect, 1.0);",
+            "  vec2 fringe = tear + radial * (u_chroma * radius2) / vec2(aspect, 1.0);",
             "  float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);",
             "  float red = texture(u_scene, clamp(uv + fringe, 0.0, 1.0)).r;",
             "  float green = texture(u_scene, clamp(uv, 0.0, 1.0)).g;",
@@ -677,11 +694,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  colour = mix(vec3(dot(colour, vec3(0.299, 0.587, 0.114))), colour, 0.85);",
             "  colour = clamp(colour, 0.0, 1.0);",
             "  colour *= inside;",
-            "  if (cut > 0.0) {",
-            "    float d = abs(edge);",
-            "    colour += vec3(1.0,0.025,0.045)*cut*exp(-d*68.0);",
-            "    colour = mix(colour,vec3(1.0,0.92,0.84),cut*(1.0-smoothstep(0.001,0.004,d)));",
-            "  }",
+            "  colour = mix(colour,vec3(1.0)-colour,power.w);",
+            "  colour += vec3(1.0,0.012,0.046)*scar;",
+            "  colour = mix(colour,vec3(1.0,0.96,0.89),smoothstep(0.0,0.55,core));",
             "  if (u_gate.x > 0.0) {",
             "    float t = u_gate.w;",
             "    float a = atan(centred.y, centred.x + 0.000001);",
@@ -1068,8 +1083,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
         float[] inspection = bridge.dzekInspectorFrame();
         yogGate = bridge.yogGateFrame();
-        float[] court = bridge.moonBossFrame();
-        moonCut = court == null ? 0f : court[RustFpsBridge.MOON_CUT];
+        java.util.Arrays.fill(cuts, 0f);
         updateCamera(state, yogGate != null ? yogGate : inspection, targetWidth, targetHeight);
         // Container billboards need the current camera-facing basis.
         updateItemSprites(state, itemSpriteIds);
@@ -2106,7 +2120,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     private void drawMoonFx(GL30 gl, RustFpsBridge bridge) {
         Vector3 eye = worldCamera.position;
-        int count = bridge.moonFx(eye.x, eye.y, eye.z, moonFxVertices);
+        int count = bridge.moonFx(eye.x, eye.y, eye.z, worldCamera.combined.val,
+                worldCamera.viewportWidth / worldCamera.viewportHeight, cuts, moonFxVertices);
         if (count <= 0 || count > moonFxVertices.length || count % (BEAM_VERTEX_STRIDE * 3) != 0) return;
         // This streaming VBO is reused by the subsequent flashlight and tracer
         // passes. No extra shader, texture or per-frame allocations.
@@ -3809,7 +3824,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         sceneTexture.bind(0);
         postShader.bind();
         postShader.setUniformi("u_scene", 0);
-        postShader.setUniformf("u_cut", moonCut);
+        postShader.setUniform4fv("u_cuts[0]", cuts, 0, 16);
         if (yogGate != null) postShader.setUniformf("u_gate", yogGate[5], yogGate[6], yogGate[7], yogGate[8]);
         else postShader.setUniformf("u_gate", 0f, 0f, 0f, 0f);
         postShader.setUniformf("u_resolution", (float)width, (float)height);

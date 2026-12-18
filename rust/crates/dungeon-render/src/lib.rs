@@ -14,6 +14,7 @@ pub mod fog;
 pub mod fracture_debris;
 pub mod moon_avatar;
 pub mod moon_fx;
+pub mod moon_slash;
 pub mod operator;
 pub mod projection;
 pub mod raycast;

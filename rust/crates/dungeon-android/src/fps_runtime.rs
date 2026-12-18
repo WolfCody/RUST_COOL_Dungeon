@@ -894,6 +894,7 @@ struct AndroidFpsSession {
     base_height_field: HeightField,
     height_field: HeightField,
     moon_court: bool,
+    judgment: dungeon_render::moon_slash::Judgment,
     yog_gate: Option<yog_gate::Gate>,
     hide_upper_inn: bool,
     world_mesh: WorldMesh,
@@ -1492,6 +1493,7 @@ impl AndroidFpsSession {
             height_field,
             world_mesh,
             moon_court: false,
+            judgment: Default::default(),
             yog_gate: None,
             hide_upper_inn,
             world_mesh_revision: 1,
@@ -3015,6 +3017,14 @@ impl AndroidFpsSession {
         let mut sense_scratch = [FpsEnemySense::default(); MAX_RENDERED_ENEMIES];
 
         for tick in 0..advance.fixed_steps {
+            if self.moon_court && self.judgment.advance(fixed_delta) {
+                // Consume wall-clock ticks without accumulating simulation debt.
+                self.last_step_count -= 1.;
+                self.previous_render_camera = None;
+                self.pending_look_x += look_x_per_step;
+                self.pending_look_y += look_y_per_step;
+                continue;
+            }
             self.town_arcade.tick();
             self.advance_throw()?;
             let asleep = self.runtime.incapacitated();
@@ -3178,7 +3188,10 @@ impl AndroidFpsSession {
             } else {
                 None
             };
-            let previous_moon_action = self.runtime.red_moon_boss().map(|b| b.action);
+            let previous_moon_action = self
+                .runtime
+                .red_moon_boss()
+                .map(|b| (b.action, b.progress()));
             let frame = self
                 .runtime
                 .step_with_pellet_query(
@@ -3341,7 +3354,20 @@ impl AndroidFpsSession {
                 None => 0,
             };
             if let Some(boss) = self.runtime.red_moon_boss() {
-                if Some(boss.action) != previous_moon_action {
+                if let Some((key, count)) =
+                    previous_moon_action.and_then(|prev| boss.judgment(prev))
+                {
+                    self.judgment.strike(
+                        [boss.pos.x, boss.pos.y, 0.],
+                        boss.yaw,
+                        boss.action,
+                        boss.time(),
+                        key,
+                        count,
+                    );
+                    self.previous_render_camera = None;
+                }
+                if Some(boss.action) != previous_moon_action.map(|v| v.0) {
                     self.extra_audio_flags |= moon::blade_cue(boss.action);
                 }
             }
@@ -3800,10 +3826,11 @@ impl AndroidFpsSession {
             camera_yaw_sway: self.camera_yaw_sway,
             viewmodel_lag: self.presentation_lag(),
         });
-        let render_camera = self
+        let mut render_camera = self
             .previous_render_camera
             .map(|previous| previous.interpolate(current_render_camera, self.interpolation_alpha))
             .unwrap_or(current_render_camera);
+        render_camera.roll_radians += self.judgment.recoil();
 
         let blade = self.active_weapon.blade();
         let mut event_flags = self.frame_event_flags;
