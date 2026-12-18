@@ -150,6 +150,18 @@ public final class FpsRedMoonTest {
             }
             check(court.bossState()[5]==action,"late-phase checkpoint lost");
         }
+        try (RustFpsBridge duel = new RustFpsBridge(floor)) {
+            check(RustFpsBridge.devGrant(true,true,0,1,1)==0, "DEV grant bypass");
+            duel.syncPotionVitals(1, Dungeon.hero.HT);
+            check(duel.useMedkit(1)==1 && duel.moonBossFrame()[MOON_HP]==100000, "duel protection");
+            check(duel.useMedkit(1)==1 && court.bossState()[30] >>> 16 == 2, "safe kit allowance");
+            boolean caught=false;
+            for (int i=0;i<20 && !caught;i++) {
+                duel.syncPotionVitals(1, Dungeon.hero.HT);
+                caught = duel.useMedkit(1)==-2;
+            }
+            check(caught && duel.state()[PLAYER_HP]==1 && court.bossState()[5]==42, "kit interception");
+        }
         // Save directly at the choice, and prove the release has an atomic
         // one-scroll debit, survives scene recreation, and grants the real Amulet.
         int[] offer = court.bossState();

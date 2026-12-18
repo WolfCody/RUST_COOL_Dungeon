@@ -7789,7 +7789,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     // The legacy grant API is process-wide. Deny issuance during a live duel.
     if sessions()
         .values_mut()
-        .any(|s| s.live && s.runtime.reject_duel_grant())
+        .any(|s| s.runtime.reject_duel_grant())
     {
         return 0;
     }
