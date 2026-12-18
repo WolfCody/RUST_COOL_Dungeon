@@ -8011,7 +8011,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 fn dzek_inspection_origin(session: &AndroidFpsSession) -> Option<([f32; 3], f32)> {
     let controller = session.runtime.player_controller();
     if !session.live
-        || session.avatar != ViewmodelAvatar::BlackWolfDzek
+        || (session.operator.is_none() && session.avatar != ViewmodelAvatar::BlackWolfDzek)
         || !controller.grounded()
         || !session.runtime.player_health().vitals().is_alive()
     {
@@ -8102,10 +8102,18 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let Ok(session) = get_session_mut(&mut guard, handle) else {
         return std::ptr::null_mut();
     };
-    if session.avatar != ViewmodelAvatar::BlackWolfDzek || session.dzek_inspector.is_none() {
+    if (session.operator.is_none() && session.avatar != ViewmodelAvatar::BlackWolfDzek)
+        || session.dzek_inspector.is_none()
+    {
         return std::ptr::null_mut();
     }
-    let data = dzek_inspector::body_vertices();
+    let field_body = session
+        .operator
+        .map(|op| dungeon_render::operator::body(op.species));
+    let data = match field_body.as_deref() {
+        Some(vertices) => vertices,
+        None => dzek_inspector::body_vertices(),
+    };
     let Ok(output) = env.new_float_array(data.len() as i32) else {
         return std::ptr::null_mut();
     };

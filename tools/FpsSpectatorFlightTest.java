@@ -110,6 +110,19 @@ public final class FpsSpectatorFlightTest {
             check(bridge.dzekInspectorFrame() == null && Arrays.equals(gameplay, bridge.state()),
                     "closing spectator changed the paused gameplay frame");
         }
+        var hashes = new java.util.HashSet<Integer>();
+        for (HeroClass hero : HeroClass.values()) {
+            try (var bridge = new RustFpsBridge(snapshot, false, hero == HeroClass.WOLF_OPERATOR)) {
+                bridge.bindOperator(hero.operatorId, null);
+                bridge.step(.05f, 0f, 0f, 0f, 0f, 0f, false, false, false,
+                        false, false, 5, 1f, new float[0]);
+                check(bridge.dzekInspect(0, 0, 0), "orbit unavailable for " + hero);
+                float[] mesh = bridge.dzekBodyVertices();
+                check(mesh != null && mesh.length > 0 && mesh.length <= 8192 * 36 &&
+                        mesh.length % 36 == 0 && hashes.add(Arrays.hashCode(mesh)), "body " + hero);
+                check(bridge.dzekInspect(-1, 0, 0) && bridge.dzekBodyVertices() == null, "close " + hero);
+            }
+        }
         System.out.println("PASS DEV spectator three-finger flight, touch release, recenter and mode switching");
     }
 }

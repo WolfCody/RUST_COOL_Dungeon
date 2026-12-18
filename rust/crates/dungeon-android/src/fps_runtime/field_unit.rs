@@ -5,6 +5,7 @@ use super::*;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Operator {
+    pub(super) species: dungeon_render::operator::Species,
     pub(super) specialty: ViewmodelKind,
     pub(super) gloves: [f32; 3],
 }
@@ -22,7 +23,11 @@ impl Operator {
             7 => (Ak102, [1.; 3]),
             _ => return None,
         };
-        Some(Self { specialty, gloves })
+        Some(Self {
+            species: dungeon_render::operator::Species::from_id(id)?,
+            specialty,
+            gloves,
+        })
     }
 
     pub(super) fn kick(self, equipped: ViewmodelKind, speed: f32) -> f32 {

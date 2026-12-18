@@ -547,10 +547,13 @@ public final class RustFpsBridge implements AutoCloseable {
     // model-only and flight flags. Normal gameplay frame ABI remains unchanged.
     public static final int DZEK_INSPECTOR_FLIGHT = 22;
     private final float[] dzekInspectorFrame = new float[DZEK_INSPECTOR_FLIGHT + 1];
-    private boolean dzekInspecting;
+    private boolean dzekInspecting, fieldOperator;
+
+    public boolean hasFieldOperator() { return fieldOperator; }
+    public boolean canInspectOperator() { return blackWolfDzek || fieldOperator; }
 
     public boolean dzekInspect(int action, float dx, float dy) {
-        if (handle == 0L || !blackWolfDzek) return false;
+        if (handle == 0L || !canInspectOperator()) return false;
         boolean ok = nativeDzekInspect(handle, action, dx, dy, dzekInspectorFrame);
         if (ok) dzekInspecting = action >= 0;
         return ok;
@@ -586,6 +589,7 @@ public final class RustFpsBridge implements AutoCloseable {
         if (handle == 0 || !nativeOperator(handle, operatorId, snapshot == null)) {
             throw new IllegalStateException("Invalid campaign operator " + operatorId);
         }
+        fieldOperator = true;
         restoreCampaignLoadout(snapshot);
     }
 
