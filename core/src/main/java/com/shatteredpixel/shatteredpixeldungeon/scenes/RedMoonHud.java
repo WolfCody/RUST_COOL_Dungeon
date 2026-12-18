@@ -33,7 +33,7 @@ final class RedMoonHud extends Group {
     private final RenderedTextBlock first = label(7, 0x95F8ED);
     private final RenderedTextBlock second = label(7, 0xFFB5AC);
     private final String[] phases = new String[4], shortPhases = new String[4];
-    private final String[] lines = new String[26], cues = new String[40], replies = new String[6];
+    private final String[] lines = new String[30], cues = new String[40], replies = new String[6];
     private final String returnHint = msg("lab"), descendHint = msg("descend"), withAmulet = msg("return_amulet"), noScroll = msg("no_scroll");
     private int width, height, lastHp = -1, lastLine = -1, lastPhase = -1, lastCue = -1;
     private FpsHudLayout.Controls lastControls;

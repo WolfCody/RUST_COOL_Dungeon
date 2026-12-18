@@ -901,6 +901,14 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     /** Heal Rust-owned player HP without reviving a dead operator. */
+    public int useMedkit(int amount) {
+        requireOpen();
+        int result = nativeUseMedkit(handle, amount);
+        if (result > 0) state[PLAYER_HP] += result;
+        if (moonFrame != null && result != 0) readMoon(0);
+        return result;
+    }
+
     public int healPlayer(int amount) {
         requireOpen();
         int healed = nativeHealPlayer(handle, Math.max(0, amount));
@@ -1697,6 +1705,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native int nativeRestoreShelves(long handle, int mask, int[] cleared);
     private static native int nativeFacingCell(long handle);
     private static native int nativeAddReserveAmmo(long handle, int amount);
+    private static native int nativeUseMedkit(long handle, int amount);
     private static native int nativeHealPlayer(long handle, int amount);
     private static native boolean nativeRealtimeStatus(long handle, long[] words, boolean restore);
     private static native long nativeTacticalDrink(long handle, int[] potions, int[] scrolls,

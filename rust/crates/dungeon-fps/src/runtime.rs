@@ -1903,7 +1903,7 @@ impl FpsRuntime {
             pending.hero_level,
         ) {
             Ok(consumed) => {
-                if consumed.identity.code == 1 {
+                if !consumed.stolen && consumed.identity.code == 1 {
                     if let Some(fx) = &mut self.drink_fx {
                         fx.reveal_smash();
                     }
@@ -1989,23 +1989,29 @@ impl FpsRuntime {
             .book
             .identify(appearance)
             .map_err(|_| UseError::InvalidBinding)?;
-        *self.player_health.status_effects_mut() = effects;
-        self.player_status_effects = campaign_effects;
-        if healing {
-            self.player_blindness_remaining = 0.0;
-        }
-        if heal_amount > 0 {
-            self.heal_player(heal_amount);
-        }
-        if let DrinkEffect::Timer(timer, duration) = effect {
-            if timer != PotionTimer::Paralysis || self.potion_remaining(PotionTimer::Purity) <= 0.0
-            {
-                self.apply_potion_timer(timer, duration);
+        let stolen =
+            healing && !no_healing && self.red_moon.as_mut().is_some_and(|b| b.intercept(false));
+        if !stolen {
+            *self.player_health.status_effects_mut() = effects;
+            self.player_status_effects = campaign_effects;
+            if healing {
+                self.player_blindness_remaining = 0.0;
+            }
+            if heal_amount > 0 {
+                self.heal_player(heal_amount);
+            }
+            if let DrinkEffect::Timer(timer, duration) = effect {
+                if timer != PotionTimer::Paralysis
+                    || self.potion_remaining(PotionTimer::Purity) <= 0.0
+                {
+                    self.apply_potion_timer(timer, duration);
+                }
             }
         }
         self.tactical_slot = slot;
         self.consumable_catalog = Some(catalog);
         Ok(Receipt {
+            stolen,
             item_id: item.id,
             remaining_count: item.count,
             revealed: appearance,
@@ -2652,6 +2658,7 @@ impl FpsRuntime {
         self.scroll_receipt = Some(ScrollReceipt {
             token: pending.reservation.token,
             consumed: Receipt {
+                stolen: false,
                 item_id: item.id,
                 remaining_count: item.count,
                 revealed: pending.source,
@@ -2990,6 +2997,26 @@ impl FpsRuntime {
         self.player_health.set_campaign_max_hp(max_hp);
         self.player_health.sync_campaign_health(hp, true);
         true
+    }
+
+    pub fn reject_duel_grant(&mut self) -> bool {
+        self.red_moon.as_mut().is_some_and(|b| b.reject_grant())
+    }
+
+    pub fn use_medkit(&mut self, amount: i32) -> i32 {
+        let v = self.player_health.vitals();
+        if self.red_moon_cinematic()
+            || amount <= 0
+            || !v.is_alive()
+            || v.hp() <= 0
+            || v.hp() >= v.max_hp()
+        {
+            return 0;
+        }
+        if self.red_moon.as_mut().is_some_and(|b| b.intercept(true)) {
+            return -2;
+        }
+        self.heal_player(amount)
     }
 
     pub fn heal_player(&mut self, amount: i32) -> i32 {
@@ -6603,6 +6630,53 @@ mod tests {
             .health
             .status_effects()
             .is_active(StatusKind::Burning));
+    }
+
+    #[test]
+    fn moon_mixed_heals_charge_once_and_stolen_potion_does_not_cure() {
+        use crate::red_moon_boss::RedMoonBoss;
+        use crate::tactical_slot::{Item, ItemKind};
+        let mut game = runtime(Vec2::new(18., 18.));
+        let mut state = RedMoonBoss::new().save();
+        state[5] = 2;
+        state[14] = 0;
+        state[1] = 50000;
+        game.red_moon = Some(RedMoonBoss::restore(&state).unwrap());
+        assert_eq!(game.use_medkit(10), 0);
+        game.player_health.sync_campaign_health(10, true);
+        assert_eq!(game.use_medkit(10), 10);
+        assert_eq!(game.use_medkit(10), 10);
+        assert_eq!(game.red_moon.unwrap().save()[30] >> 16, 2);
+        let book = IdentificationBook::seeded(12);
+        let appearance = book
+            .appearance(Identity {
+                family: Family::Potion,
+                code: 1,
+            })
+            .unwrap();
+        let entry = Entry {
+            item: Item {
+                id: 36,
+                kind: ItemKind::Potion,
+                count: 20,
+            },
+            appearance,
+        };
+        game.bind_consumables(book, &[entry]).unwrap();
+        for i in 1..=20 {
+            game.player_health.sync_campaign_health(10, true);
+            game.apply_status_effect(1, StatusKind::Poison, 5., 2, 7)
+                .unwrap();
+            let receipt = game.drink_selected_consumable().unwrap();
+            assert_eq!(receipt.remaining_count, 20 - i);
+            if receipt.stolen {
+                assert_eq!(game.player_health.vitals().hp(), 10);
+                assert!(game.player_realtime_status().is_active(StatusKind::Poison));
+                assert_eq!(game.red_moon.unwrap().save()[1], 52500);
+                return;
+            }
+        }
+        panic!("no intercepted bottle");
     }
 
     #[test]

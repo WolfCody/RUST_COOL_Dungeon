@@ -884,6 +884,22 @@ fn pose(action: i32, t: f32, clock: f32) -> Pose {
             },
             smooth(t * 1.15),
         ),
+        41 | 42 => {
+            let reach = Pose {
+                free: [-0.28, 0.65, 1.29],
+                spine: [0., 0.19, 0.],
+                ..ready
+            };
+            let bite = Pose {
+                free: [-0.09, 0.32, 1.54],
+                nod: if action == 41 { -0.33 } else { 0.23 },
+                ..ready
+            };
+            ready
+                .mix(reach, smooth(t / 0.24))
+                .mix(bite, smooth((t - 0.24) / 0.34))
+                .mix(ready, smooth((t - 0.72) / 0.28))
+        }
         40 => Pose {
             // A peaceful knight at rest, no weapon raised or curse posture.
             hand: [0.34, 0.02, 0.92 + 0.012 * breath],
@@ -1009,7 +1025,7 @@ pub fn write_palette(
             .into_iter()
             .chain([yaw, phase, time])
             .all(f32::is_finite)
-        || !(0..=40).contains(&action)
+        || !(0..=42).contains(&action)
     {
         return false;
     }
@@ -1206,7 +1222,7 @@ mod tests {
         let emitter = world(&p, 5, [-0.617, 0.033, 0.97]);
         let brow = world(&p, 1, [0., 0.08, 1.59]);
         assert!(emitter[2] > brow[2]);
-        assert!(!write_palette([0.; 3], 0., 41, 0., 1., &mut p));
+        assert!(!write_palette([0.; 3], 0., 43, 0., 1., &mut p));
     }
 
     #[test]

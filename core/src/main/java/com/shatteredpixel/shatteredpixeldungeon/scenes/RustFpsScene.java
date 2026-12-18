@@ -585,13 +585,13 @@ public final class RustFpsScene extends PixelScene {
             radioShopStatus = "MEDKIT REQUIRES AN ACTIVE FPS CAMPAIGN";
             return;
         }
-        if (medkit.quantity() <= 0) {
+        if (medkit.quantity() <= 0 || !isCampaignItemOwned(medkit)) {
             radioShopStatus = "FIELD MEDKIT EMPTY";
             return;
         }
 
-        int healed = bridge.healPlayer(RadioMedkit.HEAL_AMOUNT);
-        if (healed <= 0) {
+        int healed = bridge.useMedkit(RadioMedkit.HEAL_AMOUNT);
+        if (healed <= 0 && healed != -2) {
             radioShopStatus = "MEDKIT NOT USED / HP FULL OR OPERATOR DOWN";
             return;
         }
@@ -606,7 +606,7 @@ public final class RustFpsScene extends PixelScene {
             medkit.detach(Dungeon.hero.belongings.backpack);
         }
         medkit.updateQuickslot();
-        radioShopStatus = "FIELD MEDKIT USED / +" + healed + " HP";
+        radioShopStatus = healed == -2 ? Messages.get(RedMoonHud.class, "line27") : "FIELD MEDKIT USED / +" + healed + " HP";
     }
 
     private static String townText(String key, Object... args) {
@@ -2873,6 +2873,11 @@ public final class RustFpsScene extends PixelScene {
                 bridge.confirmCampaignCleanse(tacticalScrollToken);
             } else {
                 bridge.tacticalScroll(tacticalScrollToken, 1);
+            }
+            if (drink && identity == 127) {
+                showFpsHudFeedback(Messages.get(RedMoonHud.class, "line26"));
+                clearTacticalScroll();
+                return;
             }
             if (drink) FpsPotionCampaignReceipt.apply(identity, Dungeon.hero, bridge);
             showFpsHudFeedback(drink ? "POTION USED"

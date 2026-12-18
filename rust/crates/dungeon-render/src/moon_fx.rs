@@ -250,7 +250,7 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
     if frame.len() < 174
         || frame[165] != 0.
         || out.len() < MAX_FLOATS
-        || !(18..=39).contains(&(frame[163] as i32))
+        || !matches!(frame[163] as i32, 18..=39 | 41 | 42)
         || !frame[..174]
             .iter()
             .chain(&camera)
@@ -434,6 +434,37 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
             }
             fx.orb(hand, time, power);
         }
+        41 | 42 => {
+            let flight = smooth(progress / 0.32);
+            let origin = offset(offset(camera, unit(sub(hand, camera)), 0.65), UP, -0.18);
+            let p = offset(mix(origin, hand, flight), UP, 0.32 * (PI * flight).sin());
+            let size = 0.09 * (1. - smooth((progress - 0.56) / 0.14));
+            for i in 0..12 {
+                let q = (flight - i as f32 * 0.022).max(0.);
+                fx.spark(
+                    offset(mix(origin, hand, q), UP, 0.32 * (PI * q).sin()),
+                    size * 0.38,
+                    fade(RED, 1. - i as f32 / 12.),
+                );
+            }
+            if action == 42 {
+                fx.strip(
+                    offset(p, right, -size),
+                    offset(p, right, size),
+                    mul(UP, size * 0.3),
+                    HOT,
+                );
+                fx.strip(
+                    offset(p, UP, -size),
+                    offset(p, UP, size),
+                    mul(right, size * 0.3),
+                    HOT,
+                );
+            } else {
+                fx.spark(p, size, RED);
+                fx.strip(p, offset(p, UP, size * 1.3), mul(right, size * 0.25), HOT);
+            }
+        }
         36..=39 => {
             // The Amulet is a faceted crimson gem suspended in a golden
             // frame. On a chosen ending it glides to the player, not a gun.
@@ -594,7 +625,7 @@ mod tests {
     fn packet_is_bounded_and_reproducible_across_restore() {
         let mut a = vec![-9.; MAX_FLOATS + 1];
         let mut b = vec![0.; MAX_FLOATS];
-        for action in 18..=39 {
+        for action in (18..=39).chain([41, 42]) {
             for i in 0..=20 {
                 let f = frame(action, i as f32 / 20.);
                 let n = write(&f, [16., 12., 1.5], [16., 10., 0.], &mut a);

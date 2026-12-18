@@ -126,14 +126,15 @@ public final class FpsRedMoonTest {
         // Restore each new pose through the production native handle, not a mock.
         int[] checkpoint = court.bossState();
         float[] durations = {.92f, .58f, .62f, .54f};
-        for (int action=32; action<=35; action++) {
+        for (int action : new int[]{32,33,34,35,41,42}) {
+            float duration = action >= 41 ? .85f : durations[action-32];
             int[] words = checkpoint.clone();
             words[1] = action < 34 ? 50_000 : 20_000;
             words[5] = action;
-            words[6] = Float.floatToIntBits(durations[action-32]*.45f);
-            words[7] = Float.floatToIntBits(durations[action-32]);
+            words[6] = Float.floatToIntBits(duration*.45f);
+            words[7] = Float.floatToIntBits(duration);
             words[13] = action < 34 ? 2 : 3;
-            words[14] = action < 34 ? 21 : 22;
+            words[14] = action >= 41 ? action-15 : action < 34 ? 21 : 22;
             words[21] = action < 34 ? 32 : 34;
             words[25] = Float.floatToIntBits(1f);
             court.syncBossState(words,false);

@@ -6762,7 +6762,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     };
     (jlong::from(session.runtime.player_health().vitals().hp().max(0)) << 8)
-        | jlong::from(receipt.identity.code + 1)
+        | jlong::from(if receipt.stolen {
+            127
+        } else {
+            receipt.identity.code + 1
+        })
 }
 
 /// One command at start, then poll only while a campaign waterskin is reserved.
@@ -7495,7 +7499,13 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
                             dungeon_fps::identification::Family::Scroll
                         }
             })
-            .map_or(-1, |receipt| jint::from(receipt.consumed.identity.code) + 1),
+            .map_or(-1, |receipt| {
+                if receipt.consumed.stolen {
+                    127
+                } else {
+                    jint::from(receipt.consumed.identity.code) + 1
+                }
+            }),
         _ => -1,
     }
 }
@@ -7771,8 +7781,19 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     code: jint,
     count: jint,
 ) -> jint {
-    dungeon_fps::dev_console::grant(enabled != 0, alive != 0, family, code, count)
-        .map_or(0, |grant| jint::from(grant.count))
+    let Some(grant) =
+        dungeon_fps::dev_console::grant(enabled != 0, alive != 0, family, code, count)
+    else {
+        return 0;
+    };
+    // The legacy grant API is process-wide. Deny issuance during a live duel.
+    if sessions()
+        .values_mut()
+        .any(|s| s.live && s.runtime.reject_duel_grant())
+    {
+        return 0;
+    }
+    jint::from(grant.count)
 }
 
 /// Preview an atlas sprite without spending an inventory item or casting magic.
@@ -8333,6 +8354,17 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             -1
         }
     }
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeUseMedkit(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    amount: jint,
+) -> jint {
+    get_session_mut(&mut sessions(), handle).map_or(0, |s| s.runtime.use_medkit(amount))
 }
 
 /// Bind the actual campaign class once at session creation. No per-frame JNI call.

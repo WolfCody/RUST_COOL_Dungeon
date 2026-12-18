@@ -17,7 +17,8 @@ pub const MAX_HP: i32 = 100_000;
 const LEGACY_TAG: i32 = 0x524d_0001;
 const V2_TAG: i32 = 0x524d_0002;
 const V3_TAG: i32 = 0x524d_0003;
-const SAVE_TAG: i32 = 0x524d_0004;
+const V4_TAG: i32 = 0x524d_0004;
+const SAVE_TAG: i32 = 0x524d_0005;
 const TALK: i32 = 1;
 const RUN: i32 = 2;
 const LEFT: i32 = 3;
@@ -201,6 +202,7 @@ pub struct RedMoonBoss {
     counter_cd: f32,
     magic_cd: f32,
     spoken: u32,
+    heal_uses: u16,
     parries: u32,
 }
 
@@ -240,6 +242,7 @@ impl RedMoonBoss {
             counter_cd: 0.,
             magic_cd: 0.,
             spoken: 0,
+            heal_uses: 0,
             parries: 0,
         }
     }
@@ -318,6 +321,46 @@ impl RedMoonBoss {
         self.action = action;
         self.duration = duration;
         self.elapsed = 0.;
+    }
+
+    pub(crate) fn reject_grant(&mut self) -> bool {
+        if !self.sealed() {
+            return false;
+        }
+        if self.action != TALK && !self.cinematic() && self.hp > 0 {
+            self.hp = MAX_HP;
+            self.line = 28;
+            self.speech = 2.6;
+        }
+        true
+    }
+
+    // Only committed, usable healing items reach this roll. Mix the saved
+    // simulation clock and sequence so loading a checkpoint cannot reroll it.
+    pub(crate) fn intercept(&mut self, kit: bool) -> bool {
+        if self.hp <= 0 || self.action == TALK || self.cinematic() {
+            return false;
+        }
+        self.heal_uses = self.heal_uses.saturating_add(1);
+        if self.heal_uses <= 2 {
+            if self.heal_uses == 2 {
+                self.line = 29;
+                self.speech = 2.4;
+            }
+            return false;
+        }
+        let mut x =
+            self.time.to_bits() ^ self.decisions.rotate_left(13) ^ u32::from(self.heal_uses);
+        x = (x ^ (x >> 16)).wrapping_mul(0x7feb352d);
+        x = (x ^ (x >> 15)).wrapping_mul(0x846ca68b);
+        if x >> 31 == 0 {
+            return false;
+        }
+        self.hp = MAX_HP.min(self.hp + if kit { 1500 } else { 2500 });
+        self.line = if kit { 27 } else { 26 };
+        self.speech = 2.3;
+        self.start(if kit { 42 } else { 41 }, 0.85);
+        true
     }
 
     fn engage(&mut self) {
@@ -886,16 +929,21 @@ impl RedMoonBoss {
             bits(self.evade_cd),
             bits(self.counter_cd),
             bits(self.magic_cd),
-            self.spoken as i32,
+            (self.spoken | (u32::from(self.heal_uses) << 16)) as i32,
             self.parries as i32,
         ]
     }
 
     pub fn restore(words: &[i32]) -> Option<Self> {
-        if words.len() != 32 || !matches!(words[0], LEGACY_TAG | V2_TAG | V3_TAG | SAVE_TAG) {
+        if words.len() != 32
+            || !matches!(words[0], LEGACY_TAG | V2_TAG | V3_TAG | V4_TAG | SAVE_TAG)
+        {
             return None;
         }
         let f = |i: usize| f32::from_bits(words[i] as u32);
+        if words[0] != SAVE_TAG && (words[5] > 39 || words[14] > 25 || words[30] as u32 > 0x3ff) {
+            return None;
+        }
         let legacy = words[0] == LEGACY_TAG;
         if legacy && (!(0..=10_000).contains(&words[1]) || words[5] > 19 || words[14] > 9) {
             return None;
@@ -933,14 +981,15 @@ impl RedMoonBoss {
             evade_cd: f(27),
             counter_cd: f(28),
             magic_cd: f(29),
-            spoken: words[30] as u32,
+            spoken: words[30] as u32 & 0xffff,
+            heal_uses: (words[30] as u32 >> 16) as u16,
             parries: words[31] as u32,
         };
         let valid = (0..=MAX_HP).contains(&b.hp)
             && (1.5..=30.5).contains(&b.pos.x)
             && (1.5..=28.5).contains(&b.pos.y)
             && b.yaw.is_finite()
-            && (1..=39).contains(&b.action)
+            && matches!(b.action, 1..=39 | 41 | 42)
             && (b.hp == 0) == matches!(b.action, DEATH | KNEEL | OFFER | RELEASE | HANDOVER)
             && (b.action != OFFER || b.line == 23)
             && (b.action != RELEASE || matches!(b.line, 0 | 25))
@@ -955,7 +1004,7 @@ impl RedMoonBoss {
             && b.velocity.x.abs() <= 6.01
             && b.velocity.y.abs() <= 6.01
             && (1..=3).contains(&b.phase)
-            && (0..=25).contains(&b.line)
+            && (0..=29).contains(&b.line)
             && (0..=2).contains(&b.route)
             && [
                 b.delay,
@@ -1019,6 +1068,42 @@ mod tests {
             },
             body,
         );
+    }
+
+    #[test]
+    fn theft_sequence_restores_and_respects_duel_boundaries() {
+        let mut b = RedMoonBoss::new();
+        assert!(!b.intercept(true));
+        assert_eq!(b.heal_uses, 0);
+        b.start(RUN, 1.);
+        b.line = 0;
+        let mut old = b.save();
+        old[0] = V4_TAG;
+        b = RedMoonBoss::restore(&old).unwrap();
+        assert!(!b.intercept(false));
+        assert!(!b.intercept(true));
+        let mut hits = 0;
+        for i in 0..1000 {
+            b.hp = 90000;
+            b.time = i as f32;
+            let mut copy = RedMoonBoss::restore(&b.save()).unwrap();
+            let kit = i % 2 == 0;
+            let hit = b.intercept(kit);
+            assert_eq!(copy.intercept(kit), hit);
+            assert_eq!(copy.save(), b.save());
+            if hit {
+                hits += 1;
+                assert_eq!(b.hp, if kit { 91500 } else { 92500 });
+            }
+        }
+        assert!((440..560).contains(&hits));
+        assert!(b.reject_grant());
+        assert_eq!(b.hp, MAX_HP);
+        b.hp = 0;
+        b.start(OFFER, 1.);
+        assert!(!b.intercept(true));
+        assert!(b.reject_grant());
+        assert_eq!(b.hp, 0);
     }
 
     #[test]

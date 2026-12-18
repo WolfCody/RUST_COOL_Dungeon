@@ -14,6 +14,7 @@ pub struct Entry {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Receipt {
+    pub stolen: bool,
     pub item_id: u64,
     pub remaining_count: u16,
     pub revealed: Appearance,
