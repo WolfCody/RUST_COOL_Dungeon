@@ -233,3 +233,28 @@ fn hud_tracks_guard_and_uninterrupted_counter_on_the_simulation_clock() {
     game.equip_berserk(false);
     assert_eq!(game.blade_action_progress(), 0.);
 }
+
+#[test]
+fn katana_cross_cut_and_precise_thrust_preserve_stowed_ammo() {
+    let (mut game, senses) = arena(&[(0., 1.7), (0.85, 2.)]);
+    let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
+    game.equip_blade(true, true);
+    let ammo = game.weapon();
+    let mut hits = vec![];
+    for _ in 0..140 {
+        let frame = game.step(tick(&senses, true), grid).unwrap();
+        for hit in frame.damage {
+            hits.push((hit.event.target_id, hit.event.damage, game.rising_cut()));
+        }
+    }
+    assert_eq!(hits, [(2, 19, true), (2, 19, false)]);
+    game.press_heavy_strike();
+    let mut targets = vec![];
+    for _ in 0..130 {
+        for hit in game.step(tick(&senses, false), grid).unwrap().damage {
+            targets.push(hit.event.target_id);
+        }
+    }
+    assert_eq!(targets, [2]);
+    assert_eq!(game.weapon(), ammo);
+}

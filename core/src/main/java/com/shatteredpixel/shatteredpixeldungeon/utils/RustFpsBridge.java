@@ -41,7 +41,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int BACKPACK_ITEM_STRIDE = 3;
     public static final int MAX_BACKPACK_ITEMS = 32;
     public static final int JACK_THE_RIPPER = 5;
-    public static final int BERSERK = 6;
+    public static final int BERSERK = 6, KATANA = 7;
+    public static boolean blade(int slot) { return slot == BERSERK || slot == KATANA; }
     public static final int ACTIVE_WEAPON = BACKPACK_DATA_START + MAX_BACKPACK_ITEMS * BACKPACK_ITEM_STRIDE;
     /** Smoothed player foot elevation; the GLES camera adds the calibrated 0.55 bodycam height. */
     public static final int PLAYER_FLOOR_HEIGHT = ACTIVE_WEAPON + 1;

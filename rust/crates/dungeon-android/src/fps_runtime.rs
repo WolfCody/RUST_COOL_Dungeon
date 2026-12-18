@@ -41,9 +41,9 @@ use dungeon_render::viewmodel::scroll::{Ash, PaperCell, ScrollVisual};
 use dungeon_render::viewmodel::{
     bodycam_viewmodel_transform_for, fps_viewmodel_triangle_count, render_drink_viewmodel_gpu,
     render_scroll_viewmodel_gpu, render_selected_viewmodel_gpu, update_berserk_palette,
-    update_jack_palette, BodycamViewmodelLag, DzekMotion, ViewmodelAvatar, ViewmodelKind,
-    ViewmodelLagOffsets, ViewmodelPose, GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE,
-    MAX_VIEWMODEL_TRIANGLES,
+    update_jack_palette, update_katana_palette, BodycamViewmodelLag, DzekMotion, ViewmodelAvatar,
+    ViewmodelKind, ViewmodelLagOffsets, ViewmodelPose, GPU_VIEWMODEL_METADATA_FLOATS,
+    GPU_VIEWMODEL_VERTEX_STRIDE, MAX_VIEWMODEL_TRIANGLES,
 };
 use dungeon_render::world_mesh::{build_campaign_grid_mesh_for_storey, DoorPanel, WorldMesh};
 use jni::objects::{
@@ -1556,8 +1556,8 @@ impl AndroidFpsSession {
             && self.gpu_rune_key == rune
             && self.gpu_drink_key == drink
         {
-            if rune.is_none() && drink.is_none() && self.active_weapon == ViewmodelKind::Berserk {
-                update_berserk_palette(self.runtime.blade_frame(), &mut self.gpu_weapon_vertices)?;
+            if rune.is_none() && drink.is_none() && self.active_weapon.blade() {
+                self.update_blade_pose()?;
             } else if rune.is_none() && drink.is_none() && skinned {
                 update_jack_palette(pose, &mut self.gpu_weapon_vertices)?;
             }
@@ -1606,8 +1606,8 @@ impl AndroidFpsSession {
         } else {
             render_selected_viewmodel_gpu(self.active_weapon, pose, &mut self.gpu_weapon_vertices)?;
         }
-        if rune.is_none() && drink.is_none() && self.active_weapon == ViewmodelKind::Berserk {
-            update_berserk_palette(self.runtime.blade_frame(), &mut self.gpu_weapon_vertices)?;
+        if rune.is_none() && drink.is_none() && self.active_weapon.blade() {
+            self.update_blade_pose()?;
         }
         self.gpu_weapon_key = Some(key);
         self.gpu_rune_key = rune;
@@ -1668,8 +1668,13 @@ impl AndroidFpsSession {
         if self.runtime.red_moon_sealed() {
             // A restore must not temporarily select a gun while the seal owns
             // the player's hands (including during a guard or healing clip).
-            self.active_weapon = ViewmodelKind::Berserk;
-            self.runtime.equip_berserk(true);
+            self.active_weapon = if kind.blade() {
+                kind
+            } else {
+                ViewmodelKind::Berserk
+            };
+            self.runtime
+                .equip_blade(true, self.active_weapon == ViewmodelKind::Katana);
             self.runtime.replace_weapon(slots[0]);
             self.runtime.set_weapon_damage(18);
             return true;
@@ -1686,8 +1691,24 @@ impl AndroidFpsSession {
         true
     }
 
+    fn update_blade_pose(&mut self) -> Result<(), dungeon_render::viewmodel::ViewmodelError> {
+        let frame = self.runtime.blade_frame();
+        if self.active_weapon == ViewmodelKind::Katana {
+            update_katana_palette(
+                frame,
+                self.runtime.rising_cut(),
+                &mut self.gpu_weapon_vertices,
+            )
+        } else {
+            update_berserk_palette(frame, &mut self.gpu_weapon_vertices)
+        }
+    }
+
     fn switch_weapon(&mut self) {
-        if self.runtime.red_moon_sealed() || self.runtime.hands_busy() {
+        if self.runtime.red_moon_cinematic()
+            || self.runtime.hands_busy()
+            || (self.runtime.red_moon_sealed() && self.runtime.blade_action_busy())
+        {
             return;
         }
         let previous_events = self.frame_event_flags;
@@ -1698,7 +1719,7 @@ impl AndroidFpsSession {
     }
 
     fn select_weapon(&mut self, kind: ViewmodelKind) {
-        let kind = if self.runtime.red_moon_sealed() {
+        let kind = if self.runtime.red_moon_sealed() && !kind.blade() {
             ViewmodelKind::Berserk
         } else {
             kind
@@ -1718,8 +1739,9 @@ impl AndroidFpsSession {
                 _ => 18,
             });
         }
-        let blade = kind == ViewmodelKind::Berserk;
-        self.runtime.equip_berserk(blade);
+        let blade = kind.blade();
+        self.runtime
+            .equip_blade(blade, kind == ViewmodelKind::Katana);
         if blade {
             self.muzzle_flash_remaining = 0.;
             self.bolt_cycle_remaining = 0.;
@@ -2917,7 +2939,7 @@ impl AndroidFpsSession {
                 self.ride = dungeon_core::lift_lab::RoofRide::board(p.x, p.y);
             }
         }
-        let blade = self.active_weapon == ViewmodelKind::Berserk;
+        let blade = self.active_weapon.blade();
         if (self.live || blade) && vertical_input & 4 != 0 && self.ride.is_none() {
             self.runtime.press_parry();
         }
@@ -3751,7 +3773,7 @@ impl AndroidFpsSession {
             .map(|previous| previous.interpolate(current_render_camera, self.interpolation_alpha))
             .unwrap_or(current_render_camera);
 
-        let blade = self.active_weapon == ViewmodelKind::Berserk;
+        let blade = self.active_weapon.blade();
         let mut event_flags = self.frame_event_flags;
         if !blade && frame.is_some_and(|value| value.weapon.jammed) {
             event_flags |= EVENT_WEAPON_JAMMED;
@@ -5780,7 +5802,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         bob_phase: snapshot[19],
         camera_pitch: snapshot[RENDER_CAMERA_PITCH_INDEX],
         camera_yaw_sway: snapshot[23],
-        reload_progress: if session.active_weapon == ViewmodelKind::Berserk {
+        reload_progress: if session.active_weapon.blade() {
             0.
         } else {
             snapshot[29]
@@ -11254,7 +11276,7 @@ mod tests {
             );
         }
         let before = next_floor.campaign_loadout();
-        for (index, value) in [(0, 2), (1, -1), (1, 7), (4, 999), (7, -1), (13, 65535)] {
+        for (index, value) in [(0, 2), (1, -1), (1, 8), (4, 999), (7, -1), (13, 65535)] {
             let mut invalid = saved;
             invalid[index] = value;
             assert!(!next_floor.restore_campaign_loadout(invalid));
@@ -11272,6 +11294,7 @@ mod tests {
             (ViewmodelKind::Mk14, 20),
             (ViewmodelKind::JackTheRipper, 6),
             (ViewmodelKind::Berserk, 0),
+            (ViewmodelKind::Katana, 0),
             (ViewmodelKind::Ak102, 30),
         ] {
             session.switch_weapon();
@@ -11424,6 +11447,8 @@ mod tests {
         assert_eq!(session.active_weapon, ViewmodelKind::Berserk);
         assert_eq!(session.extra_audio_flags, BladeSound::Draw as u32);
         assert_eq!(session.runtime.add_reserve_ammo(8), 0);
+        session.switch_weapon();
+        assert_eq!(session.active_weapon, ViewmodelKind::Katana);
         session.switch_weapon();
         assert_eq!(session.active_weapon, ViewmodelKind::Ak102);
         session.select_weapon(ViewmodelKind::JackTheRipper);

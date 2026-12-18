@@ -52,6 +52,7 @@ pub(super) struct Berserk {
     event: Option<BladeEvent>,
     hit_sounded: bool,
     swept_moon: bool,
+    rising: bool,
 }
 
 impl Berserk {
@@ -145,14 +146,29 @@ impl FpsRuntime {
     /// Swapping out cancels the clip, buffered input and any outstanding counter.
     /// Leave the stowed firearm's magazine and timers untouched.
     pub fn equip_berserk(&mut self, equipped: bool) {
+        self.equip_blade(equipped, false);
+    }
+
+    pub fn equip_blade(&mut self, equipped: bool, katana: bool) {
         let equipped = equipped || self.red_moon_sealed();
+        if self.katana != (equipped && katana) {
+            self.katana = equipped && katana;
+            self.berserk = None;
+        }
         if self.berserk.is_some() != equipped {
             self.berserk = equipped.then(Berserk::default);
             self.parry = parry::Parry::default();
         }
     }
 
-    pub(super) fn blade_action_busy(&self) -> bool {
+    pub fn rising_cut(&self) -> bool {
+        self.katana
+            && self
+                .berserk
+                .is_some_and(|b| b.action == Action::Sweep && b.rising)
+    }
+
+    pub fn blade_action_busy(&self) -> bool {
         self.berserk
             .is_some_and(|blade| blade.action != Action::Idle)
     }
@@ -222,6 +238,7 @@ impl FpsRuntime {
             } else if heavy {
                 blade.start(Heavy);
             } else if input.weapon.trigger_held {
+                blade.rising = !blade.rising;
                 blade.start(Sweep);
                 for enemy in &mut self.enemies {
                     enemy.swept = false;
@@ -229,7 +246,17 @@ impl FpsRuntime {
             }
         }
         let old = blade.frame;
-        blade.frame += f64::from(dt) * FPS;
+        // Keep the contact markers and the skin on one clock. Guard retains
+        // its familiar real-time window even between faster katana cuts.
+        let rate = match (self.katana, blade.action) {
+            (true, Sweep) => 2.4,
+            (true, Heavy) => 1.85,
+            (true, Deflect | Riposte) => 1.5,
+            _ => 1.,
+        };
+        let sweep_damage = if self.katana { 19 } else { 26 };
+        let sweep_reach = if self.katana { 2.0 } else { 2.15 };
+        blade.frame += f64::from(dt) * FPS * rate;
         let now = blade.frame;
         let crossed = |key: f64| old < key && now >= key;
         let aim = self.player.aim_ray().map_err(FpsRuntimeError::Controller)?;
@@ -300,12 +327,12 @@ impl FpsRuntime {
                     if !blade.swept_moon
                         && self
                             .moon_hitbox()
-                            .and_then(|body| hitbox_contact(body, aim, collision, 2.15))
+                            .and_then(|body| hitbox_contact(body, aim, collision, sweep_reach))
                             .is_some_and(|(_, a)| arc.contains(&a))
                     {
                         blade.swept_moon = true;
                         if self.strike_moon(
-                            self.player_status_effects.outgoing_damage(26),
+                            self.player_status_effects.outgoing_damage(sweep_damage),
                             FpsDamageKind::PlayerMelee,
                             damage,
                         ) {
@@ -318,11 +345,11 @@ impl FpsRuntime {
                         if enemy.swept || !visible(i, enemy.id()) {
                             continue;
                         }
-                        if contact(enemy, aim, collision, 2.15)
+                        if contact(enemy, aim, collision, sweep_reach)
                             .is_some_and(|(_, a)| arc.contains(&a))
                         {
                             self.enemies[i].swept = true;
-                            self.blade_hit(i, 26, None, damage)?;
+                            self.blade_hit(i, sweep_damage, None, damage)?;
                             if !blade.hit_sounded {
                                 blade.hit_sounded = true;
                                 blade.event = Some(BladeEvent::Hit);
@@ -345,21 +372,37 @@ impl FpsRuntime {
                             }
                             let (distance, angle) =
                                 contact(enemy, aim, collision, BERSERK_HEAVY_REACH)?;
-                            let arc = if counter.is_some() { 1.18 } else { 0.45 };
+                            let arc = if counter.is_some() {
+                                1.18
+                            } else if self.katana {
+                                0.29
+                            } else {
+                                0.45
+                            };
                             (angle.abs() <= arc).then_some((i, distance, enemy.id()))
                         })
                         .min_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)));
                     let perfect = counter.map(|(_, perfect)| perfect);
-                    let strength = match perfect {
-                        Some(true) => 64,
-                        Some(false) => 48,
-                        None => 55,
+                    let strength = match (self.katana, perfect) {
+                        (true, Some(true)) => 82,
+                        (true, Some(false)) => 44,
+                        (true, None) => 46,
+                        (false, Some(true)) => 64,
+                        (false, Some(false)) => 48,
+                        (false, None) => 55,
                     };
                     if self
                         .moon_hitbox()
                         .and_then(|body| hitbox_contact(body, aim, collision, BERSERK_HEAVY_REACH))
                         .is_some_and(|(d, angle)| {
-                            angle.abs() <= if counter.is_some() { 1.18 } else { 0.45 }
+                            angle.abs()
+                                <= if counter.is_some() {
+                                    1.18
+                                } else if self.katana {
+                                    0.29
+                                } else {
+                                    0.45
+                                }
                                 && !counter.is_some_and(|(id, _)| id != red_moon::ID)
                                 && !target.is_some_and(|(_, distance, _)| distance <= d)
                         })

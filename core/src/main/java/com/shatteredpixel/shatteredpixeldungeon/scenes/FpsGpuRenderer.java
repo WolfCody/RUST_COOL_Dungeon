@@ -1106,10 +1106,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
                         int slot = (int)state[RustFpsBridge.ACTIVE_WEAPON];
                         // During a potion or scroll animation Rust sends the ordinary paw rig,
                         // whose skin matrices are zero; the equipped slot stays unchanged.
-                        if ((slot == RustFpsBridge.JACK_THE_RIPPER || slot == RustFpsBridge.BERSERK)
+                        if ((slot == RustFpsBridge.JACK_THE_RIPPER || RustFpsBridge.blade(slot))
                                 && weaponVertices[metadata + 3 + 15] != 0f) {
                             drawSkinned(gl, weaponVertexCount, weaponVertices, metadata + 3,
-                                    slot == RustFpsBridge.BERSERK ? bladeAtlas : jackAtlas);
+                                    RustFpsBridge.blade(slot) ? bladeAtlas : jackAtlas);
                         } else {
                             drawWeaponMesh(weaponVertexCount, flashPosition, flash,
                                     flashlightPosition, flashlightDirection, flashlightIntensity);

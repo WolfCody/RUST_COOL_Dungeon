@@ -305,7 +305,11 @@ public final class RustFpsScene extends PixelScene {
     private boolean parryPressed;
     private String[] parryLabels;
     private String[] bladeParryLabels;
-    private String bladeName, bladeSweep, bladeHeavy;
+    private String bladeName, bladeSweep, bladeHeavy, katanaName, katanaCut, katanaThrust;
+
+    private boolean katanaEquipped() {
+        return (int)bridge.state()[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.KATANA;
+    }
     private boolean live;
     private final java.util.BitSet clearedShelves = new java.util.BitSet();
     private int lastCleared;
@@ -351,7 +355,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private FpsHudLayout.Controls controls() {
-        return bridge != null && (int)bridge.state()[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.BERSERK
+        return bridge != null && RustFpsBridge.blade((int)bridge.state()[RustFpsBridge.ACTIVE_WEAPON])
                 ? fieldHudBlade : fieldHudStandard;
     }
 
@@ -975,6 +979,9 @@ public final class RustFpsScene extends PixelScene {
                     townText("perfect"), counter, counter, townText("cooldown") };
         }
         bladeName = townText("blade_name");
+        katanaName = townText("katana_name");
+        katanaCut = townText("katana_cut");
+        katanaThrust = townText("katana_thrust");
         bladeSweep = townText("blade_sweep");
         bladeHeavy = townText("blade_heavy");
         bladeParryLabels = new String[] { townText("parry"), townText("blade_raise"),
@@ -5006,6 +5013,10 @@ public final class RustFpsScene extends PixelScene {
                 throwStack = null;
                 refreshTacticalItems();
             }
+            if (katanaEquipped() && ((int)bridge.state()[RustFpsBridge.EVENT_FLAGS]
+                    & RustFpsBridge.EVENT_WEAPON_SWITCH) != 0) {
+                showFpsHudFeedback(townText("katana_alloy"));
+            }
             int fixedSteps = (int)bridge.state()[RustFpsBridge.FIXED_STEPS];
             collectDartResult();
             updateArcadeReels();
@@ -5924,7 +5935,7 @@ public final class RustFpsScene extends PixelScene {
                 consumePointer(pointer);
                 return true;
             }
-            if (!bridge.moonSealed() && (claw ? route == 5 : pads.swap.contains(screenX, screenY, width, height))) {
+            if (!bridge.moonCinematic() && (claw ? route == 5 : pads.swap.contains(screenX, screenY, width, height))) {
                 weaponSwitchPressed = true;
                 consumePointer(pointer);
                 return true;
@@ -6645,7 +6656,7 @@ public final class RustFpsScene extends PixelScene {
                     .append((int)Math.ceil(remainingSeconds)).append('s');
         }
 
-        private boolean lastBlade;
+        private boolean lastBlade, lastKatana;
         private int lastMagazine = -1, lastReserve = -1;
         private float lastReadoutWidth;
 
@@ -6655,13 +6666,14 @@ public final class RustFpsScene extends PixelScene {
                                   float availableWidth, float lineHeight) {
             float w = Camera.main.width;
             float h = Camera.main.height;
-            if (blade != lastBlade || magazine != lastMagazine || reserve != lastReserve
+            if (blade != lastBlade || lastKatana != katanaEquipped() || magazine != lastMagazine || reserve != lastReserve
                     || lastReadoutWidth != w * availableWidth) {
                 lastBlade = blade;
+                lastKatana = katanaEquipped();
                 lastMagazine = magazine;
                 lastReserve = reserve;
                 lastReadoutWidth = w * availableWidth;
-                weaponReadout.text(blade ? bladeName : "Джек Потрошитель  " + magazine + "/" + reserve);
+                weaponReadout.text(blade ? (lastKatana ? katanaName : bladeName) : "Джек Потрошитель  " + magazine + "/" + reserve);
                 weaponReadout.zoom(1f);
                 float scale = Math.min(lastReadoutWidth / Math.max(1f, weaponReadout.width()),
                         lineHeight * h / Math.max(1f, weaponReadout.height()));
@@ -6786,7 +6798,7 @@ public final class RustFpsScene extends PixelScene {
                 drawFieldButton(shapes, pads.leanLeft, width, height, false, leanLeftHeld);
                 drawFieldButton(shapes, pads.leanRight, width, height, false, leanRightHeld);
             }
-            if (!bridge.moonSealed()) drawFieldButton(shapes, pads.swap, width, height, false, weaponSwitchPressed);
+            if (!bridge.moonCinematic()) drawFieldButton(shapes, pads.swap, width, height, false, weaponSwitchPressed);
             drawFieldButton(shapes, pads.light, width, height, false, light);
             if (blade) {
                 FpsBladeHud.draw(shapes, pads, width, height, parryState,
@@ -6796,8 +6808,8 @@ public final class RustFpsScene extends PixelScene {
                 captionHeight = Camera.main.height;
                 int cue = parryState >= 0 && parryState < bladeParryLabels.length ? parryState : 0;
                 bladeCaption(0, pads.parry, bladeParryLabels[cue], resized);
-                bladeCaption(1, pads.secondary, bladeHeavy, resized);
-                bladeCaption(2, pads.primary, bladeSweep, resized);
+                bladeCaption(1, pads.secondary, katanaEquipped() ? katanaThrust : bladeHeavy, resized);
+                bladeCaption(2, pads.primary, katanaEquipped() ? katanaCut : bladeSweep, resized);
             } else {
                 drawFieldButton(shapes, pads.secondary, width, height, jammed || magazine <= 5, reloading);
                 drawFieldButton(shapes, pads.primary, width, height, true, fireInput.touchHeld());
@@ -6955,7 +6967,7 @@ public final class RustFpsScene extends PixelScene {
                 drawLabel(batch, font, hudText.begin().append("F-1 ").append(throwStack == null ? 0 : throwStack.quantity()),
                         pads.grenade, width, height);
             }
-            if (readouts == null && pads.bladeStick == null && !bridge.moonSealed())
+            if (readouts == null && pads.bladeStick == null && !bridge.moonCinematic())
                 drawLabel(batch, font, "SWAP", pads.swap, width, height);
             drawLabel(batch, font, light ? "LIGHT ON" : "LIGHT",
                     pads.light, width, height);

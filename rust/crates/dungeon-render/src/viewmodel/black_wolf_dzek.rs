@@ -153,7 +153,9 @@ pub(super) fn mesh_for(
 pub(super) fn triangle_count(kind: ViewmodelKind) -> Result<usize, ViewmodelError> {
     Ok(match kind {
         ViewmodelKind::JackTheRipper => super::jack_the_ripper::TRIANGLES - 3_076 + TRIANGLES,
-        ViewmodelKind::Berserk => super::berserk::TRIANGLES - 840 + TRIANGLES,
+        ViewmodelKind::Berserk | ViewmodelKind::Katana => {
+            super::berserk::TRIANGLES - 840 + TRIANGLES
+        }
         _ => mesh_for(kind, ViewmodelAvatar::BlackWolfDzek)?
             .triangles
             .len(),
@@ -207,7 +209,7 @@ pub(super) fn replace_skinned_arms(
             0.43,
             0.068,
         ),
-        ViewmodelKind::Berserk => (
+        ViewmodelKind::Berserk | ViewmodelKind::Katana => (
             [1, 2],
             [[0.53, -0.14, 0.25], [0.34, -0.27, -0.12]],
             0.52,
@@ -245,9 +247,9 @@ pub(super) fn replace_skinned_arms(
         let uv = triangle.uv.ok_or(ViewmodelError::InvalidWolfArmAsset)?;
         for (i, point) in triangle.points.iter().enumerate() {
             let [x, y, z] = std::array::from_fn(|axis| anchor[axis] + point[axis] * scale);
-            let position = if kind == ViewmodelKind::Berserk && hand == 0 {
+            let position = if kind.blade() && hand == 0 {
                 berserk_grip_point(*point)
-            } else if kind == ViewmodelKind::Berserk {
+            } else if kind.blade() {
                 // Free off-hand stays lower; the authored parry/strike palette
                 // still raises it when necessary.
                 let [x, y, z] = std::array::from_fn(|axis| anchor[axis] + point[axis] * 0.39);
@@ -307,7 +309,7 @@ impl DzekMotion {
             ViewmodelKind::Mk14 => (3.4, 4.0),
             ViewmodelKind::Ak102 => (2.9, 3.7),
             ViewmodelKind::JackTheRipper => (1.1, 1.4),
-            ViewmodelKind::Berserk => return,
+            ViewmodelKind::Berserk | ViewmodelKind::Katana => return,
         };
         self.rearward.velocity = (self.rearward.velocity + rearward).min(6.0);
         self.kick_pitch.velocity = (self.kick_pitch.velocity + pitch).min(7.0);
@@ -527,7 +529,7 @@ mod tests {
             motion.advance(0.0, 0.0, dt, 0.0, false).unwrap();
             let lag = motion.offsets();
             let fired = bodycam_viewmodel_transform_for(camera, 0.0, 0.0, kind, pose, lag).unwrap();
-            if kind == ViewmodelKind::Berserk {
+            if kind.blade() {
                 assert_eq!(fired, rest);
             } else {
                 assert!(lag.rearward > 0.0 && lag.pitch > 0.0, "{kind:?}");
