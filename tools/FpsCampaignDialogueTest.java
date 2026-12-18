@@ -13,6 +13,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.*;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.shatteredpixel.shatteredpixeldungeon.items.*;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
+import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Window;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
@@ -730,9 +731,75 @@ public final class FpsCampaignDialogueTest {
         }
     }
 
+    private static int elevatedInnDoors(RustFpsBridge bridge) {
+        int count = 0;
+        float[] panels = bridge.doorPanelData();
+        for (int i = 0; i < panels.length; i += RustFpsBridge.DOOR_PANEL_FLOAT_STRIDE) {
+            if (panels[i + 2] > 2.8f) count++;
+        }
+        return count;
+    }
+
+    private static void surfaceInnVisibility() throws Exception {
+        initFloor(0, 4960123L);
+        SPDSettings.wolfLive(true);
+        check(Dungeon.level instanceof SurfaceTownLevel, "expected Wolf Haven");
+        var town = (SurfaceTownLevel)Dungeon.level;
+        check(town.hasInn(), "town fixture is missing linked stairs");
+        var hero = Dungeon.hero;
+        hero.pos = town.innGroundStair();
+        FpsLevelSnapshot ground = FpsLevelSnapshot.captureCurrentFloor();
+        var innkeeper = town.residentWithRole(TownResident.Role.INNKEEPER);
+        check(innkeeper != null, "town fixture is missing the innkeeper");
+        var npcs = new ArrayList<NPC>();
+        var residents = new ArrayList<TownResident>();
+        ground.collectFrameNpcs(npcs, residents);
+        check(!residents.contains(innkeeper), "street rendered the upper innkeeper");
+        var activate = method(RustFpsScene.class, "activateCampaignTransition", int.class);
+        var pending = field(RustFpsScene.class, "pendingLevelSnapshot");
+        try (RustFpsBridge street = new RustFpsBridge(ground)) {
+            var fps = attachFps(ground, street);
+            field(RustFpsScene.class, "live").setBoolean(fps, true);
+            check(elevatedInnDoors(street) == 0, "upstairs doors leaked into street renderer");
+            check((Boolean)activate.invoke(fps, town.innGroundStair()), "real stairs stopped working");
+        }
+        try {
+            var upper = (FpsLevelSnapshot)pending.get(null);
+            check(upper != null && upper.isCurrentFloor() && Dungeon.hero == hero,
+                    "stairs left Wolf Haven or lost campaign ownership");
+            check(upper.floorHeights[hero.pos] > 2.8f, "stair failed to move to upper landing");
+            upper.collectFrameNpcs(npcs, residents);
+            check(residents.contains(innkeeper), "innkeeper vanished upstairs");
+            try (RustFpsBridge rooms = new RustFpsBridge(upper)) {
+                check(elevatedInnDoors(rooms) == 2, "one of the upstairs doors vanished inside");
+                field(Game.class, "requestedReset").setBoolean(game(), false);
+                pending.set(null, null);
+                hero.pos = town.innUpperStair();
+                upper = FpsLevelSnapshot.captureCurrentFloor();
+            }
+            try (RustFpsBridge rooms = new RustFpsBridge(upper)) {
+                var fps = attachFps(upper, rooms);
+                field(RustFpsScene.class, "live").setBoolean(fps, true);
+                check((Boolean)activate.invoke(fps, town.innUpperStair()), "downstairs exit stopped working");
+                var returned = (FpsLevelSnapshot)pending.get(null);
+                check(returned != null && returned.floorHeights[hero.pos] < 0.5f,
+                        "return downstairs did not start a ground session");
+                try (RustFpsBridge street = new RustFpsBridge(returned)) {
+                    check(elevatedInnDoors(street) == 0, "upper doors leaked back after descending");
+                }
+            }
+        } finally {
+            pending.set(null, null);
+            field(RustFpsScene.class, "activeCampaignScene").set(null, null);
+            field(Game.class, "requestedReset").setBoolean(game(), false);
+        }
+        System.out.println("PASS Wolf Haven keeps both hotel doors indoors across the real stair round trip");
+    }
+
     public static void main(String[] args)throws Exception {
         boot(args[0]);
         try {
+            surfaceInnVisibility();
             crippleStairHandoff(true);
             crippleStairHandoff(false);
             crippleFromLegacyTrap();

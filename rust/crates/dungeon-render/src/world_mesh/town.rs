@@ -122,6 +122,7 @@ pub(super) fn append_details(
     tiles: &[i32],
     floors: &[f32],
     walls: &[bool],
+    show_upper_inn: bool,
 ) -> Draw {
     for [x, y, z, fire] in town_lights(height) {
         if fire > 0.0 || z > 3.0 {
@@ -164,7 +165,8 @@ pub(super) fn append_details(
         }
         facade(v, x, y, title, tint)?;
     }
-    if tiles.get(59 * WIDTH + 18) == Some(&14)
+    if show_upper_inn
+        && tiles.get(59 * WIDTH + 18) == Some(&14)
         && walls[58 * WIDTH + 18]
         && floors[59 * WIDTH + 18] == dungeon_core::surface_town::INN_FLOOR
     {

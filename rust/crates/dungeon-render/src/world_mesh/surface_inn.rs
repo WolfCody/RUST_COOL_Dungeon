@@ -198,7 +198,10 @@ fn append_room_number(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world_mesh::{build_campaign_grid_mesh, cross, dot, subtract, WORLD_VERTEX_STRIDE};
+    use crate::world_mesh::{
+        build_campaign_grid_mesh, build_campaign_grid_mesh_for_storey, cross, dot, subtract,
+        WORLD_VERTEX_STRIDE,
+    };
     use dungeon_core::{
         surface_town::{
             new_town, upper_inn_cells, TownTiles, HEIGHT, INN_CEILING, INN_FIRST_ROW, INN_FLOOR,
@@ -253,6 +256,47 @@ mod tests {
         let mesh =
             build_campaign_grid_mesh(WIDTH, HEIGHT, &solid, &map, &floor, &ceiling, &stairs, 0)
                 .unwrap();
+        let exterior = build_campaign_grid_mesh_for_storey(
+            WIDTH, HEIGHT, &solid, &map, &floor, &ceiling, &stairs, 0, false, false,
+        )
+        .unwrap();
+        assert!(exterior.vertex_count() < mesh.vertex_count());
+        let has_floating_inn = |vertices: &[f32]| {
+            vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|v| {
+                (13.0..=24.0).contains(&v[0])
+                    && (52.0..=62.0).contains(&v[1])
+                    && v[2] >= INN_FLOOR - 0.31
+            })
+        };
+        assert!(has_floating_inn(&mesh.vertices));
+        assert!(
+            !has_floating_inn(&exterior.vertices),
+            "offstage inn leaked into exterior"
+        );
+        assert!(exterior
+            .door_panels
+            .iter()
+            .all(|door| !upper_inn_cells().any(|cell| cell == door.cell)));
+        // The last original car suffix, entrance facade, and downstairs stairs
+        // are still in the outdoor draw, with no extra session geometry.
+        assert!(exterior
+            .door_panels
+            .iter()
+            .any(|door| door.cell == 19 + 11 * WIDTH));
+        assert!(exterior
+            .door_panels
+            .iter()
+            .any(|door| door.cell == 20 + 162 * WIDTH));
+        let car_vertices = |mesh: &[f32]| {
+            mesh.chunks_exact(WORLD_VERTEX_STRIDE)
+                .filter(|v| v[11] == 0.74)
+                .count()
+        };
+        assert!(car_vertices(&exterior.vertices) > 0);
+        assert_eq!(
+            car_vertices(&exterior.vertices),
+            car_vertices(&mesh.vertices)
+        );
         // Budget covers the entire 155-row city, its streetlights, car and store.
         assert!(mesh.vertex_count() < 120_000, "{}", mesh.vertex_count());
         let upper_doors: Vec<_> = mesh

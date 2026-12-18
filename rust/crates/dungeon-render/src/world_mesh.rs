@@ -11,7 +11,7 @@ use dungeon_core::terrain_height::StairProfile;
 #[cfg(test)]
 use dungeon_core::terrain_height::StairDirection;
 
-use dungeon_core::surface_town::surface_car_row;
+use dungeon_core::surface_town::{is_upper_inn_cell, surface_car_row};
 
 mod chunks;
 pub mod throwable;
@@ -198,6 +198,35 @@ pub fn build_campaign_grid_mesh_with_roof(
     depth: i32,
     rooftop_enabled: bool,
 ) -> Result<WorldMesh, WorldMeshError> {
+    build_campaign_grid_mesh_for_storey(
+        width,
+        height,
+        solid,
+        tile_types,
+        floor_heights,
+        ceiling_heights,
+        stair_profiles,
+        depth,
+        rooftop_enabled,
+        true,
+    )
+}
+
+/// Ground sessions omit the hidden hotel room slice at build time. Keep
+/// movement and save arrays unchanged; a staircase arrival builds its own view.
+#[allow(clippy::too_many_arguments)]
+pub fn build_campaign_grid_mesh_for_storey(
+    width: usize,
+    height: usize,
+    solid: &[bool],
+    tile_types: &[i32],
+    floor_heights: &[f32],
+    ceiling_heights: &[f32],
+    stair_profiles: &[Option<StairProfile>],
+    depth: i32,
+    rooftop_enabled: bool,
+    show_upper_inn: bool,
+) -> Result<WorldMesh, WorldMeshError> {
     if width == 0 || height == 0 {
         return Err(WorldMeshError::EmptyMap);
     }
@@ -236,17 +265,23 @@ pub fn build_campaign_grid_mesh_with_roof(
         }
     }
 
+    let surface_town = depth == 0 && surface_car_row(width, height).is_some();
+    let surface_inn = surface_town && height >= dungeon_core::surface_town::LEGACY_INN_HEIGHT;
+    let hide_upper_inn = surface_inn && !show_upper_inn;
+
     // A door cell is always a real opening in wall topology. Whether it blocks
     // the player is collision state; the reusable panel alone represents the leaf.
     let full_walls = (0..area)
         .map(|index| {
-            solid[index] && tile_types[index] != 5 && is_full_height_wall(tile_types[index])
+            (hide_upper_inn && is_upper_inn_cell(index))
+                || (solid[index]
+                    && tile_types[index] != 5
+                    && is_full_height_wall(tile_types[index]))
         })
         .collect::<Vec<_>>();
     let pits = tile_types.iter().map(|tile| *tile == 0).collect::<Vec<_>>();
     let mut vertices = Vec::with_capacity(area.min(8_192) * 24 * WORLD_VERTEX_STRIDE);
     let mut door_panels = Vec::with_capacity(area.min(64));
-    let surface_town = depth == 0 && surface_car_row(width, height).is_some();
     let car_row = surface_car_row(width, height).filter(|&row| {
         depth == 0
             && (row..row + 2).all(|y| {
@@ -264,7 +299,6 @@ pub fn build_campaign_grid_mesh_with_roof(
         && height == dungeon_core::surface_town::HEIGHT
         && full_walls[156 * width + 17]
         && full_walls[162 * width + 23];
-    let surface_inn = surface_town && height >= dungeon_core::surface_town::LEGACY_INN_HEIGHT;
     for y in 0..height {
         let mut ceiling_end = 0;
         for x in 0..width {
@@ -541,6 +575,7 @@ pub fn build_campaign_grid_mesh_with_roof(
             tile_types,
             floor_heights,
             &full_walls,
+            !hide_upper_inn,
         )?;
         gallery::hang(&mut vertices, floor_heights, solid, &full_walls)?;
     }

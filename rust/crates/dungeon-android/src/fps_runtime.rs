@@ -45,7 +45,7 @@ use dungeon_render::viewmodel::{
     ViewmodelLagOffsets, ViewmodelPose, GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE,
     MAX_VIEWMODEL_TRIANGLES,
 };
-use dungeon_render::world_mesh::{build_campaign_grid_mesh_with_roof, DoorPanel, WorldMesh};
+use dungeon_render::world_mesh::{build_campaign_grid_mesh_for_storey, DoorPanel, WorldMesh};
 use jni::objects::{
     JBooleanArray, JByteBuffer, JClass, JFloatArray, JIntArray, JLongArray, JString,
 };
@@ -891,6 +891,7 @@ struct AndroidFpsSession {
     base_height_field: HeightField,
     height_field: HeightField,
     moon_court: bool,
+    hide_upper_inn: bool,
     world_mesh: WorldMesh,
     world_mesh_revision: u64,
     surface_vehicle: Option<surface_vehicle::SurfaceVehicle>,
@@ -1342,9 +1343,18 @@ impl AndroidFpsSession {
             runtime.set_enemy_terror_vulnerable(index, terror_vulnerable_kind(kind));
         }
 
+        // The stored campaign layout contains both storeys, but the visible
+        // slice is selected once by the real linked stair (new FPS session).
+        let hide_upper_inn = depth == 0
+            && width == dungeon_core::surface_town::WIDTH
+            && height_field
+                .floor_heights()
+                .get(dungeon_core::surface_town::INN_UPPER_ARRIVAL)
+                == Some(&dungeon_core::surface_town::INN_FLOOR)
+            && !dungeon_core::surface_town::is_upper_inn_cell(spawn_cell);
         // Build immutable GPU-ready geometry from the exact same validated
         // height/stair profile consumed by movement collision.
-        let world_mesh = build_campaign_grid_mesh_with_roof(
+        let world_mesh = build_campaign_grid_mesh_for_storey(
             width,
             height,
             &solid,
@@ -1354,6 +1364,7 @@ impl AndroidFpsSession {
             height_field.stair_profiles(),
             depth,
             live && branch == 0,
+            !hide_upper_inn,
         )
         .map_err(|error| error.to_string())?;
         let mut door_progress = vec![0.0_f32; area];
@@ -1476,6 +1487,7 @@ impl AndroidFpsSession {
             height_field,
             world_mesh,
             moon_court: false,
+            hide_upper_inn,
             world_mesh_revision: 1,
             surface_vehicle: None,
             gpu_weapon_vertices: vec![0.0; gpu_weapon_floats],
@@ -2088,6 +2100,9 @@ impl AndroidFpsSession {
         mut visit: impl FnMut(&[f32]) -> Option<()>,
     ) -> Option<()> {
         for &cell in cells {
+            if self.hide_upper_inn && dungeon_core::surface_town::is_upper_inn_cell(cell) {
+                continue;
+            }
             let panel = self.fractured_doors.get_mut(&cell)?;
             let vertices = panel.vertices();
             let mut header = [0.0; 12];
@@ -2165,7 +2180,7 @@ impl AndroidFpsSession {
         } else {
             &self.solid
         };
-        self.world_mesh = build_campaign_grid_mesh_with_roof(
+        self.world_mesh = build_campaign_grid_mesh_for_storey(
             self.width,
             self.height,
             mesh_solid,
@@ -2175,6 +2190,7 @@ impl AndroidFpsSession {
             self.height_field.stair_profiles(),
             self.depth,
             self.live && self.branch == 0,
+            !self.hide_upper_inn,
         )
         .map_err(|error| error.to_string())?;
         self.world_mesh_revision = self.world_mesh_revision.wrapping_add(1).max(1);
@@ -3657,6 +3673,10 @@ impl AndroidFpsSession {
         Some([origin.x, origin.y, origin.z, range])
     }
 
+    fn occluded_inn_visual(&self, x: usize, y: usize) -> bool {
+        self.hide_upper_inn && dungeon_core::surface_town::is_upper_inn_cell(x + y * self.width)
+    }
+
     fn state_snapshot(&self) -> [jfloat; OUTPUT_FLOATS] {
         let _world_identity = (self.world_seed, self.depth, self.branch);
         let controller = self.runtime.player_controller();
@@ -3980,6 +4000,12 @@ impl AndroidFpsSession {
             snapshot[base + 4] = visual_kind as f32;
 
             let render_base = ENEMY_RENDER_DATA_START + index * ENEMY_RENDER_DATA_STRIDE;
+            if self.occluded_inn_visual(position.x as usize, position.y as usize) {
+                // Visual suppression only: keep HP, position, alive and the
+                // stable actor slots used by campaign reconciliation.
+                snapshot[render_base + 3] = -1.0;
+                continue;
+            }
             let enemy_frame = frame.and_then(|value| value.enemies.get(index));
             let facing = enemy_frame
                 .map(|value| {
@@ -4070,6 +4096,10 @@ impl AndroidFpsSession {
             snapshot[base + 2] = item.kind as f32;
             snapshot[base + 3] = item.count as f32;
             let render_base = ITEM_RENDER_DATA_START + index * ITEM_RENDER_DATA_STRIDE;
+            if self.occluded_inn_visual(item.cell_x as usize, item.cell_y as usize) {
+                snapshot[render_base + 1] = -1.0;
+                continue;
+            }
             let floor_z = self
                 .height_field
                 .floor_at(item.cell_x as f32 + 0.5, item.cell_y as f32 + 0.5)
@@ -10337,6 +10367,75 @@ mod tests {
             player_hp: 100,
             player_max_hp: 100,
         }
+    }
+
+    #[test]
+    fn inn_storey_scopes_rendering_without_changing_actor_or_heap_slots() {
+        use surface_town::{
+            is_upper_inn_cell, upper_inn_cells, HEIGHT, INN_CEILING, INN_FLOOR, INN_GUEST_DOOR,
+            INN_UPPER_ARRIVAL, WIDTH,
+        };
+        let position = |cell| Vec2::new((cell % WIDTH) as f32 + 0.5, (cell / WIDTH) as f32 + 0.5);
+        let config = |cell| {
+            let mut cfg = town_config(position(cell));
+            let mut floor = vec![0.; WIDTH * HEIGHT];
+            let mut ceiling = vec![2.8; WIDTH * HEIGHT];
+            for index in upper_inn_cells() {
+                floor[index] = INN_FLOOR;
+                ceiling[index] = INN_CEILING;
+            }
+            cfg.height_field =
+                HeightField::new(WIDTH, HEIGHT, floor, ceiling, vec![None; WIDTH * HEIGHT])
+                    .unwrap();
+            cfg.enemy_spawns
+                .push((42, position(15 + 54 * WIDTH), 20, EnemyConfig::default()));
+            cfg.enemy_visual_kinds.push(1);
+            cfg.item_snapshots.push(FpsItemSnapshot {
+                cell_x: 16,
+                cell_y: 55,
+                kind: 0,
+                count: 1,
+                visual: 2,
+            });
+            cfg
+        };
+        let mut ground = AndroidFpsSession::new_with_live(config(12 + 15 * WIDTH), true).unwrap();
+        let upper = AndroidFpsSession::new_with_live(config(INN_UPPER_ARRIVAL), true).unwrap();
+        assert!(ground.hide_upper_inn && !upper.hide_upper_inn);
+        assert_eq!(ground.solid, upper.solid);
+        assert_eq!(ground.tile_types, upper.tile_types);
+        assert_eq!(
+            ground.height_field.floor_heights(),
+            upper.height_field.floor_heights()
+        );
+        let has_room_door = |world: &WorldMesh| {
+            world
+                .door_panels
+                .iter()
+                .any(|door| door.cell == INN_GUEST_DOOR)
+        };
+        assert!(!has_room_door(&ground.world_mesh));
+        assert!(has_room_door(&upper.world_mesh));
+        let a = ground.state_snapshot();
+        let b = upper.state_snapshot();
+        assert_eq!(
+            a[ENEMY_DATA_START..ENEMY_DATA_START + ENEMY_DATA_STRIDE],
+            b[ENEMY_DATA_START..ENEMY_DATA_START + ENEMY_DATA_STRIDE]
+        );
+        assert_eq!(
+            a[ITEM_DATA_START..ITEM_DATA_START + ITEM_DATA_STRIDE],
+            b[ITEM_DATA_START..ITEM_DATA_START + ITEM_DATA_STRIDE]
+        );
+        assert_eq!(a[ENEMY_RENDER_DATA_START + 3], -1.);
+        assert!(b[ENEMY_RENDER_DATA_START + 3] >= 0.);
+        assert_eq!(a[ITEM_RENDER_DATA_START + 1], -1.);
+        assert_eq!(b[ITEM_RENDER_DATA_START + 1], 2.);
+        ground.rebuild_world_mesh().unwrap();
+        assert!(ground
+            .world_mesh
+            .door_panels
+            .iter()
+            .all(|door| !is_upper_inn_cell(door.cell)));
     }
 
     pub(super) fn input(s: &mut AndroidFpsSession, bits: i32, dt: f64) {
