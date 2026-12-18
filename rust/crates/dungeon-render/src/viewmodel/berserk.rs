@@ -71,9 +71,122 @@ pub(super) fn render(out: &mut [f32]) -> Result<usize, ViewmodelError> {
     Ok(TRIANGLES)
 }
 
+// The two blades share the JackBlade bind pose, hilt, scratch atlas and
+// cloth weights. Shape the steel once per mesh upload, in sword coordinates.
+pub(super) fn forge_katana(out: &mut [f32], count: usize) {
+    let axis = [-0.29680, 0.55806, -0.77491];
+    let edge = [-0.33484, -0.82077, -0.46284];
+    let flat = [-0.89431, 0.12210, 0.43046];
+    for v in out
+        .chunks_exact_mut(GPU_VIEWMODEL_VERTEX_STRIDE)
+        .take(count * 3)
+    {
+        // Joint nine is free on JackBlade. Anchor the upper sleeve to
+        // the operator, leaving both wrists on their original animation.
+        if v[3] == 1. || v[3] == 2. {
+            v[4] = 9.;
+            let arm = ((0.34 + v[2]) / 0.34).clamp(0., 1.);
+            v[5] = arm * arm * (3. - 2. * arm);
+        }
+        if v[3] != 0. {
+            continue;
+        }
+        let dot = |n: [f32; 3]| n[0] * v[0] + n[1] * v[1] + n[2] * v[2];
+        let length = dot(axis);
+        if length < 0.45 {
+            continue;
+        }
+        let w = dot(edge) - 0.358;
+        let depth = dot(flat) + 0.417;
+        let t = ((length - 0.53) / 1.415).clamp(0., 1.);
+        let tip = ((t - 0.84) / 0.16).clamp(0., 1.);
+        // Broad black tsuba, silver cutting bevel, swept single point.
+        let steel = length > 0.57;
+        let bend = if steel {
+            -0.68 * w - 0.135 * t * t - 0.038 * tip * tip
+        } else {
+            -0.38 * w
+        };
+        for i in 0..3 {
+            v[i] += bend * edge[i] - depth * flat[i] * if steel { 0.57 } else { 0.22 };
+        }
+        if steel && v[8] > 0. {
+            if w > 0.13 {
+                v[6] = 0.31;
+                v[7] = 0.31;
+                v[8..11].copy_from_slice(&[1.65, 1.72, 1.9]);
+            } else if w < -0.116 {
+                v[6] = 0.19;
+                v[7] = 0.19;
+            }
+        }
+    }
+}
+
+// Apply a shared wrist pivot to all nine skinned joints. The second cut
+// crosses the first. The thrust draws back before the authored contact.
+pub fn update_katana_palette(
+    key: f32,
+    rising: bool,
+    out: &mut [f32],
+) -> Result<(), ViewmodelError> {
+    let thrust = (91.0..=151.).contains(&key);
+    update_berserk_palette(if thrust { 0. } else { key }, out)?;
+    let pulse = |center: f32, before: f32, after: f32| {
+        let t =
+            (1. - (key - center).abs() / if key < center { before } else { after }).clamp(0., 1.);
+        t * t * (3. - 2. * t)
+    };
+    let cut = pulse(171., 19., 23.);
+    let draw = pulse(116., 25., 8.);
+    let stab = pulse(124., 8., 27.);
+    let counter = pulse(252., 9., 19.);
+    let (sr, cr) =
+        (0.19 + cut * if rising { -0.73 } else { 0.48 } - draw * 0.7 + counter * 0.55).sin_cos();
+    let (sp, cp) = (-0.47 * stab - 0.34 * draw).sin_cos();
+    let tail = out.len() - GPU_VIEWMODEL_METADATA_FLOATS;
+    // Inverse glTF axes with shoulder pullback in camera space.
+    out[tail + 3 + JOINTS * 16..tail + 3 + (JOINTS + 1) * 16].copy_from_slice(&[
+        0., 0., 1., 0., 0., 1., 0., 0., -1., 0., 0., 0., -0.11, -0.08, 0., 1.,
+    ]);
+    for matrix in out[tail + 3..].chunks_exact_mut(16).take(JOINTS) {
+        for col in matrix.chunks_exact_mut(4) {
+            let w = col[3];
+            let x = col[0] - 0.55 * w;
+            let y = col[1] + 0.24 * w;
+            let z = col[2] - 0.17 * w;
+            let height = sp * x + cp * y;
+            col[0] = cp * x - sp * y + (0.55 - 0.21 * draw + 0.46 * stab) * w;
+            col[1] = cr * height - sr * z + (-0.24 + 0.16 * stab - 0.07 * draw) * w;
+            col[2] = sr * height + cr * z + (0.17 - 0.18 * stab) * w;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn katana_sleeves_stay_anchored_and_crosscuts_use_distinct_poses() {
+        let size = TRIANGLES * 3 * GPU_VIEWMODEL_VERTEX_STRIDE;
+        let mut out = vec![0.; size + GPU_VIEWMODEL_METADATA_FLOATS];
+        render(&mut out).unwrap();
+        forge_katana(&mut out, TRIANGLES);
+        let (vertices, tail) = out.split_at_mut(size);
+        assert!(vertices
+            .chunks_exact(GPU_VIEWMODEL_VERTEX_STRIDE)
+            .any(|v| v[4] == 9. && v[5] == 1.));
+        update_katana_palette(171., false, tail).unwrap();
+        let first = tail.to_vec();
+        for (key, rising) in [(171., true), (124., false), (252., false)] {
+            update_katana_palette(key, rising, tail).unwrap();
+            assert_ne!(first[..19], tail[..19]);
+            assert_eq!(first[3 + JOINTS * 16..], tail[3 + JOINTS * 16..]);
+            assert!(tail.iter().all(|v| v.is_finite()));
+        }
+    }
 
     #[test]
     fn blade_skin_fits_existing_shader_and_only_palette_changes() {

@@ -3,7 +3,8 @@
 //! fixed-step pose yields identical particles after pause, resize or restore.
 //! Triangle layout is shared with the GLES additive beam pass (XYZ + RGBA).
 use dungeon_core::red_moon_floor::{
-    CROWN_CONTACT, CROWN_INNER_RADIUS, CROWN_OUTER_RADIUS, SPIN_CONTACT, SPIN_RADIUS,
+    CLAW_CONTACT, CLAW_HALF_WIDTH, CLAW_LANES, CLAW_REACH, CROWN_CONTACT, CROWN_INNER_RADIUS,
+    CROWN_OUTER_RADIUS, FALL_CONTACT, FALL_RADIUS, SPIN_CONTACT, SPIN_RADIUS,
 };
 use std::f32::consts::{PI, TAU};
 
@@ -250,7 +251,7 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
     if frame.len() < 174
         || frame[165] != 0.
         || out.len() < MAX_FLOATS
-        || !matches!(frame[163] as i32, 18..=39 | 41 | 42)
+        || !matches!(frame[163] as i32, 18..=39 | 41..=49)
         || !frame[..174]
             .iter()
             .chain(&camera)
@@ -553,6 +554,152 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
                 }
             }
         }
+        47..=49 => {
+            // A solid band of light with eight triangular points travels
+            // from the operator to the open paw, then rises above the ears.
+            let gold = [1., 0.67, 0.20, 1.];
+            let palm = offset(hand, UP, 0.14);
+            let brow = offset(root, UP, 1.98);
+            let center = match action {
+                47 => mix(
+                    offset(offset(camera, front, -0.88), UP, -0.24),
+                    palm,
+                    smooth(progress),
+                ),
+                48 => mix(palm, brow, smooth(progress)),
+                _ => brow,
+            };
+            let power = if action == 49 {
+                1. - smooth(progress)
+            } else {
+                1.
+            };
+            let circle = Plane { center, x: X, y: Y };
+            for i in 0..16 {
+                let angle = i as f32 * PI / 8. + time * 0.65;
+                let a = circle.radial(angle, 0.19);
+                let b = circle.radial(angle + PI / 8., 0.19);
+                let peak = if i % 2 == 0 { 0.17 } else { 0.055 };
+                fx.quad(
+                    [a, b, offset(b, UP, 0.225 - peak), offset(a, UP, peak)],
+                    fade(gold, power),
+                    fade([1., 0.94, 0.67, 1.], power * 0.8),
+                );
+                if i % 2 == 0 {
+                    fx.spark(offset(a, UP, peak), 0.024, fade(HOT, power));
+                }
+            }
+            let light = if action == 47 {
+                smooth(progress)
+            } else if action == 48 {
+                1.
+            } else {
+                power
+            };
+            fx.ring(floor, 0.92 + 0.18 * light, 0.05, 48, fade(gold, light));
+            for i in 0..48 {
+                let p = floor.radial(TAU * hash(i), 0.48 + hash(i + 10));
+                fx.spark(
+                    offset(p, UP, (hash(i + 75) * 2. + time * 0.65) % 2.),
+                    0.015,
+                    fade(gold, light),
+                );
+            }
+            if action == 49 {
+                let q = smooth((progress - 0.32) / 0.53);
+                let jewel = mix(palm, offset(camera, front, -0.7), q);
+                let color = fade(
+                    gold,
+                    smooth(progress * 4.) * (1. - smooth((progress - 0.75) * 4.)),
+                );
+                for sign in [-1., 1.] {
+                    let corner = offset(jewel, right, 0.092 * sign);
+                    for z in [-0.14, 0.14] {
+                        fx.strip(corner, offset(jewel, UP, z), mul(right, 0.018), color);
+                    }
+                }
+                fx.spark(jewel, 0.065, color);
+            }
+        }
+        43 | 44 => {
+            let flash = if action == 43 {
+                0.
+            } else {
+                1. - ((progress - CLAW_CONTACT) * 3.).abs().min(1.)
+            };
+            let fadeout = if action == 43 {
+                1.
+            } else {
+                1. - smooth((progress - CLAW_CONTACT) / (1. - CLAW_CONTACT))
+            };
+            for lane in CLAW_LANES {
+                let base = offset(floor.center, side, lane);
+                let end = offset(base, front, CLAW_REACH);
+                fx.strip(
+                    base,
+                    end,
+                    mul(side, CLAW_HALF_WIDTH),
+                    fade(BLOOD, 0.24 * fadeout),
+                );
+                for sign in [-1., 1.] {
+                    let edge = mul(side, sign * CLAW_HALF_WIDTH);
+                    fx.strip(
+                        add(base, edge),
+                        add(end, edge),
+                        mul(side, 0.025),
+                        fade(RED, fadeout),
+                    );
+                }
+                // Three high, tapering claw marks like the owner's sketch.
+                let mut prev = offset(base, UP, 1.7);
+                for i in 1..=24 {
+                    let t = i as f32 / 24.;
+                    let p = offset(
+                        mix(base, end, t),
+                        UP,
+                        0.04 + 1.66 * (1. - t).powi(3) + flash * t,
+                    );
+                    fx.strip(
+                        prev,
+                        p,
+                        mul(UP, 0.008 + 0.085 * flash * (1. - t)),
+                        fade(HOT, fadeout * (0.42 + 0.58 * flash)),
+                    );
+                    prev = p;
+                }
+            }
+            fx.orb(hand, time, fadeout);
+        }
+        45 | 46 => {
+            let q = if action == 45 {
+                0.
+            } else {
+                smooth((progress - FALL_CONTACT) / (1. - FALL_CONTACT))
+            };
+            let charge = if action == 45 {
+                progress * 0.67
+            } else {
+                0.67 + 0.33 * (progress / FALL_CONTACT).min(1.)
+            };
+            fx.ring(floor, FALL_RADIUS, 0.09, 64, fade(RED, 1. - q));
+            fx.ring(floor, FALL_RADIUS * charge, 0.16, 64, fade(HOT, 1. - q));
+            fx.sigil(floor, 1.25, time, 1. - q);
+            for i in 0..24 {
+                let p = floor.radial(TAU * i as f32 / 24., FALL_RADIUS);
+                fx.strip(
+                    p,
+                    offset(p, UP, 0.22 + 0.9 * (PI * q).sin()),
+                    mul(right, 0.024),
+                    fade(RED, 1. - q),
+                );
+            }
+            fx.strip(
+                anchor(frame, 9, [0.; 3]),
+                tip,
+                mul(right, 0.048),
+                fade(HOT, charge * (1. - q)),
+            );
+        }
         34 | 35 => {
             // An elegant crescent along the live sword, with a short streak
             // instead of a misleading second damage volume.
@@ -625,7 +772,7 @@ mod tests {
     fn packet_is_bounded_and_reproducible_across_restore() {
         let mut a = vec![-9.; MAX_FLOATS + 1];
         let mut b = vec![0.; MAX_FLOATS];
-        for action in (18..=39).chain([41, 42]) {
+        for action in (18..=39).chain(41..=49) {
             for i in 0..=20 {
                 let f = frame(action, i as f32 / 20.);
                 let n = write(&f, [16., 12., 1.5], [16., 10., 0.], &mut a);

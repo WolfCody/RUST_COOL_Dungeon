@@ -447,8 +447,13 @@ public final class WolfJniTest {
         check(nativeStepV2(session, 0f, 0f, 0f, 0f, 0f, 0f,
                 false, false, false, false, true, 0, 5, 1f,
                 modifiers, state, model, out) >= 0);
-        check(state[ACTIVE_WEAPON] == 0 && model[0] != 123f);
-        System.out.println("Seven JNI slots, Jack contacts, Berserk skin, sweep and heavy cues OK");
+        check(state[ACTIVE_WEAPON] == KATANA && model[0] != 123f);
+        check(state[MAGAZINE] == 0 && state[RESERVE_AMMO] == 0 && !java.util.Arrays.equals(model, rest));
+        check(nativeStepV2(session, 0f, 0f, 0f, 0f, 0f, 0f,
+                false, false, false, false, true, 0, 5, 1f,
+                modifiers, state, model, out) >= 0);
+        check(state[ACTIVE_WEAPON] == 0);
+        System.out.println("Eight JNI slots, Jack contacts, Berserk skin, sweep and heavy cues OK");
     }
 
     private static void fractureRoundTrip() {
@@ -683,7 +688,7 @@ public final class WolfJniTest {
             float[] normal = avatar.clone();
             float[] state = new float[STATE_FLOATS], otherState = new float[STATE_FLOATS];
             float[] profile = new FpsRenderStats().buffer, modifiers = new float[0];
-            for (int slot = 0; slot <= BERSERK; slot++) {
+            for (int slot = 0; slot <= KATANA; slot++) {
                 check(nativeStepV2(wolf, 0f, 0f, 0f, 0f, 0f, 0f,
                         false, false, false, false, slot != 0, 0, 5, 1f,
                         modifiers, state, avatar, profile) >= 0);

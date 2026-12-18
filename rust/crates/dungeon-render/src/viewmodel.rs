@@ -13,7 +13,7 @@ pub mod dart;
 pub mod drink;
 mod jack_the_ripper;
 pub mod scroll;
-pub use berserk::update_berserk_palette;
+pub use berserk::{update_berserk_palette, update_katana_palette};
 
 use std::sync::OnceLock;
 
@@ -158,10 +158,11 @@ pub enum ViewmodelKind {
     Mk14 = 4,
     JackTheRipper = 5,
     Berserk = 6,
+    Katana = 7,
 }
 
 impl ViewmodelKind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Ak102,
         Self::Saiga12,
         Self::Makarov,
@@ -169,16 +170,21 @@ impl ViewmodelKind {
         Self::Mk14,
         Self::JackTheRipper,
         Self::Berserk,
+        Self::Katana,
     ];
 
+    pub const fn blade(self) -> bool {
+        matches!(self, Self::Berserk | Self::Katana)
+    }
+
     pub const fn skinned(self) -> bool {
-        matches!(self, Self::JackTheRipper | Self::Berserk)
+        self.blade() || matches!(self, Self::JackTheRipper)
     }
 
     fn triangle_count(self) -> Result<usize, ViewmodelError> {
         match self {
             Self::JackTheRipper => Ok(jack_the_ripper::TRIANGLES),
-            Self::Berserk => Ok(berserk::TRIANGLES),
+            Self::Berserk | Self::Katana => Ok(berserk::TRIANGLES),
             _ => Ok(selected_mesh(self)?.triangles.len()),
         }
     }
@@ -214,7 +220,7 @@ fn saiga12_mesh() -> Result<&'static ViewmodelMesh, ViewmodelError> {
 fn selected_mesh(kind: ViewmodelKind) -> Result<&'static ViewmodelMesh, ViewmodelError> {
     let (cache, obj, mtl) = match kind {
         // The skinned model uses its own packed vertices, not an OBJ.
-        ViewmodelKind::JackTheRipper | ViewmodelKind::Berserk => {
+        ViewmodelKind::JackTheRipper | ViewmodelKind::Berserk | ViewmodelKind::Katana => {
             return Err(ViewmodelError::InvalidObjAsset)
         }
         ViewmodelKind::Ak102 => return ak47_mesh(),
@@ -2764,17 +2770,22 @@ pub fn render_selected_viewmodel_gpu(
     output: &mut [f32],
 ) -> Result<usize, ViewmodelError> {
     match kind {
-        ViewmodelKind::JackTheRipper | ViewmodelKind::Berserk => {
+        ViewmodelKind::JackTheRipper | ViewmodelKind::Berserk | ViewmodelKind::Katana => {
             let count = if kind == ViewmodelKind::JackTheRipper {
                 jack_the_ripper::render(pose, output)?
             } else {
                 berserk::render(output)?
             };
-            if pose.avatar == ViewmodelAvatar::BlackWolfDzek {
-                black_wolf_dzek::replace_skinned_arms(kind, count, output)
+            let count = if pose.avatar == ViewmodelAvatar::BlackWolfDzek {
+                black_wolf_dzek::replace_skinned_arms(kind, count, output)?
             } else {
-                Ok(count)
+                count
+            };
+            if kind == ViewmodelKind::Katana {
+                berserk::forge_katana(output, count);
+                update_katana_palette(0., false, output)?;
             }
+            Ok(count)
         }
         _ => render_mesh_viewmodel_gpu(black_wolf_dzek::mesh_for(kind, pose.avatar)?, pose, output),
     }
@@ -3032,7 +3043,7 @@ pub fn bodycam_viewmodel_transform_for(
 ) -> Result<BodycamViewmodelTransform, ViewmodelError> {
     let active_saiga12 = kind == ViewmodelKind::Saiga12;
     let jack = kind == ViewmodelKind::JackTheRipper;
-    let blade = kind == ViewmodelKind::Berserk;
+    let blade = kind.blade();
     let load = if jack && pose.shot_elapsed.is_none() {
         (pose.reload_progress.clamp(0.0, 1.0) * std::f32::consts::PI).sin()
     } else {
@@ -3094,7 +3105,7 @@ pub fn bodycam_viewmodel_transform_for(
         ViewmodelKind::Makarov | ViewmodelKind::DesertEagle => 0.78,
         ViewmodelKind::Mk14 => 0.62,
         ViewmodelKind::JackTheRipper => 1.84,
-        ViewmodelKind::Berserk => 1.35,
+        ViewmodelKind::Berserk | ViewmodelKind::Katana => 1.35,
         ViewmodelKind::Ak102 => 0.78,
     };
 

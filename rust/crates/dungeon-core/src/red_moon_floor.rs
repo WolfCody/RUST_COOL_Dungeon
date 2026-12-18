@@ -16,6 +16,12 @@ pub const CROWN_OUTER_RADIUS: f32 = 5.6;
 pub const CROWN_CONTACT: f32 = 0.55;
 pub const CRESCENT_CONTACT: f32 = 0.62;
 /// Radial blade-and-magic reprisal, shared by combat and its red ground tell.
+pub const CLAW_REACH: f32 = 13.;
+pub const CLAW_LANES: [f32; 3] = [-1.8, 0., 1.8];
+pub const CLAW_HALF_WIDTH: f32 = 0.46;
+pub const CLAW_CONTACT: f32 = 0.40;
+pub const FALL_RADIUS: f32 = 3.65;
+pub const FALL_CONTACT: f32 = 0.50;
 pub const SPIN_RADIUS: f32 = 3.15;
 pub const SPIN_CONTACT: f32 = 0.50;
 

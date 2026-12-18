@@ -5,7 +5,7 @@ use dungeon_render::{moon_avatar, world_mesh::red_moon as court};
 
 const SAVE: usize = 32;
 const HUD: usize = moon_avatar::PALETTE_FLOATS;
-const FRAME: usize = HUD + 16;
+const FRAME: usize = HUD + 17;
 
 // Cinematic presentation follows only the saved boss clock, not wall time.
 // Ease in/out on the first/last beats of the ritual so resuming a save
@@ -19,6 +19,9 @@ fn cinematic_weight(action: i32, progress: f32) -> f32 {
         20 => smooth(progress * 2.),
         21 => 1.,
         22 => smooth((1. - progress) * 2.),
+        47 => smooth(progress * 2.),
+        48 => 1.,
+        49 => smooth((1. - progress) * 2.5),
         36 => smooth(progress * 2.),
         37 => 1.,
         38 | 39 => smooth((1. - progress) * 3.),
@@ -36,18 +39,33 @@ pub(super) fn blade_cue(action: i32) -> u32 {
         13 => BladeSound::Fast,
         14 => BladeSound::Draw,
         15 => BladeSound::Clang,
-        17 | 26 | 33 => BladeSound::Slam,
-        20 | 23 | 32 => BladeSound::Raise,
+        17 | 26 | 33 | 46 => BladeSound::Slam,
+        20 | 23 | 32 | 43 => BladeSound::Raise,
         21 | 24 => BladeSound::Draw,
         22 | 28 => BladeSound::Clang,
-        30 | 35 => BladeSound::Fast,
-        34 => BladeSound::Draw,
+        30 | 35 | 44 => BladeSound::Fast,
+        34 | 45 | 48 => BladeSound::Draw,
         _ => return 0,
     };
     sound as u32
 }
 
 impl AndroidFpsSession {
+    /// Select a streamed asset using the committed simulation state. No
+    /// second combat clock, including after restoring a phase-III save.
+    fn score(&self) -> jint {
+        if !self.runtime.player_health().vitals().is_alive() {
+            return 0;
+        }
+        match self.runtime.red_moon_boss() {
+            Some(boss) if boss.action == 1 || boss.hp == 0 => 1,
+            Some(boss) if boss.phase() == 3 => 3,
+            Some(_) => 2,
+            None if self.depth > 0 || self.moon_court => 1,
+            _ => 0, // Keep Wolf Haven's spatial jukebox and equipment labs independent.
+        }
+    }
+
     fn enter_moon(&mut self, cleared: bool, words: &[i32]) -> bool {
         // A pre-expansion Amulet save can also have depth 26.
         if self.depth != 26
@@ -91,12 +109,18 @@ impl AndroidFpsSession {
             + match boss.action {
                 20 => -0.16 + 0.10 * boss.progress(),
                 21 => -0.06 + 0.20 * boss.progress(),
+                47 => -0.42 + 0.24 * boss.progress(),
+                48 => -0.18 + 0.36 * boss.progress(),
+                49 => 0.18 + 0.22 * boss.progress(),
                 36..=39 => 0.24,
                 _ => 0.14 + 0.08 * boss.progress(),
             };
         let radius = match boss.action {
             20 => 5.15 - 0.45 * boss.progress(),
             21 => 4.7,
+            47 => 4.4 - 1.7 * boss.progress(),
+            48 => 2.7 - 0.65 * boss.progress(),
+            49 => 2.05 + 2.8 * boss.progress(),
             36..=39 => 3.5,
             _ => 4.7 + 0.5 * boss.progress(),
         };
@@ -161,6 +185,7 @@ impl AndroidFpsSession {
             boss.time(),
             u8::from(boss.sealed()) as f32,
             cinematic_weight(boss.action, boss.progress()),
+            boss.gold_reward() as f32,
         ]);
         Some(boss.save())
     }
@@ -211,7 +236,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         let Ok(session) = get_session_mut(&mut guard, handle) else {
             return 0;
         };
-        if matches!(choice, 1 | 2) {
+        if matches!(choice, 1..=3) {
             session.runtime.choose_red_moon(choice);
         }
         let Some(words) = session.moon_frame(&mut frame) else {
@@ -239,6 +264,17 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return std::ptr::null_mut();
     }
     output.into_raw()
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeScore(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jint {
+    let mut guard = sessions();
+    get_session_mut(&mut guard, handle).map_or(0, |session| session.score())
 }
 
 /// Effects are bounded, deterministic triangles; Java only uploads the live prefix.
@@ -308,6 +344,23 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sealed_swap_cycles_only_the_two_blades_and_restores_the_selected_one() {
+        let mut lab = red_moon_session().unwrap();
+        lab.switch_weapon();
+        assert_eq!(lab.active_weapon, ViewmodelKind::Katana);
+        let saved = lab.campaign_loadout();
+        lab.switch_weapon();
+        assert_eq!(lab.active_weapon, ViewmodelKind::Berserk);
+        assert!(lab.restore_campaign_loadout(saved));
+        assert_eq!(lab.active_weapon, ViewmodelKind::Katana);
+        assert_eq!(lab.campaign_loadout(), saved);
+        assert!(lab.runtime.choose_red_moon(2));
+        assert!(lab.runtime.choose_red_moon(2));
+        lab.switch_weapon();
+        assert_eq!(lab.active_weapon, ViewmodelKind::Katana);
+    }
+
     #[test]
     fn court_frame_and_resume_do_not_allocate_enemy_slots() {
         let mut lab = red_moon_session().unwrap();

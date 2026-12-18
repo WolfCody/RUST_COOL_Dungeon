@@ -884,6 +884,102 @@ fn pose(action: i32, t: f32, clock: f32) -> Pose {
             },
             smooth(t * 1.15),
         ),
+        47..=49 => {
+            let receive = Pose {
+                hand: [0.43, 0., 1.01],
+                angles: [1.19, 0.04, 0.72],
+                free: [-0.38, 0.61, 1.22],
+                spine: [-0.23, 0.17, 0.],
+                nod: -0.28,
+                ..ready
+            };
+            let salute = Pose {
+                free: [-0.16, 0.29, 1.29],
+                hand: [0.34, 0.22, 1.28],
+                angles: [0.78, 1.34, 0.44],
+                spine: [0.04, 0.21, 0.],
+                nod: -0.38,
+                ..ready
+            };
+            let offer = Pose {
+                hand: [0.58, 0.11, 1.04],
+                angles: [1.08, -0.13, 0.74],
+                free: [-0.24, 0.64, 1.23],
+                nod: 0.11,
+                ..ready
+            };
+            match action {
+                47 => ready.mix(receive, smooth(t * 1.4)),
+                48 => receive.mix(salute, smooth(t * 1.4)),
+                _ => salute
+                    .mix(offer, smooth(t * 2.5))
+                    .mix(ready, smooth((t - 0.68) / 0.32)),
+            }
+        }
+        43..=46 => {
+            use dungeon_core::red_moon_floor::{CLAW_CONTACT, FALL_CONTACT};
+            let claws = action <= 44;
+            let wind = if claws {
+                Pose {
+                    free: [-0.67, 0.02, 1.65],
+                    spine: [-0.46, 0.17, -0.11],
+                    hand: [0.48, -0.12, 0.84],
+                    angles: [1.7, -0.3, 0.7],
+                    nod: -0.15,
+                    drop: 0.12,
+                    ..ready
+                }
+            } else {
+                Pose {
+                    hand: [0.3, 0.09, 1.67],
+                    angles: [0.21, 1.69, 0.9],
+                    free: [-0.54, 0.26, 1.45],
+                    stride: 0.71,
+                    spine: [0.24, -0.17, 0.05],
+                    nod: -0.28,
+                    ..ready
+                }
+            };
+            let hit = if claws {
+                Pose {
+                    free: [0.15, 0.62, 0.94],
+                    spine: [0.53, 0.36, 0.09],
+                    stride: 0.51,
+                    drop: 0.15,
+                    ..ready
+                }
+            } else {
+                Pose {
+                    hand: [0.13, 0.59, 0.69],
+                    angles: [0.08, -0.27, 0.42],
+                    free: [-0.39, 0.36, 0.72],
+                    spine: [-0.13, 0.61, 0.1],
+                    stride: 0.83,
+                    drop: 0.34,
+                    nod: -0.29,
+                    ..ready
+                }
+            };
+            let contact = if claws { CLAW_CONTACT } else { FALL_CONTACT };
+            if action % 2 == 1 {
+                let crouch = Pose {
+                    drop: 0.26,
+                    spine: [0., 0.46, 0.],
+                    ..ready
+                };
+                if claws {
+                    ready.mix(wind, smooth(t * 1.65))
+                } else if t < 0.5 {
+                    ready.mix(crouch, smooth(t * 2.))
+                } else {
+                    crouch.mix(wind, smooth(2. * t - 1.))
+                }
+            } else if t < contact {
+                wind.mix(hit, smooth(t / contact))
+            } else {
+                hit.mix(ready, smooth((t - contact) / (1. - contact)))
+            }
+        }
         41 | 42 => {
             let reach = Pose {
                 free: [-0.28, 0.65, 1.29],
@@ -1025,12 +1121,22 @@ pub fn write_palette(
             .into_iter()
             .chain([yaw, phase, time])
             .all(f32::is_finite)
-        || !(0..=42).contains(&action)
+        || !(0..=49).contains(&action)
     {
         return false;
     }
     let p = pose(action, phase.clamp(0., 1.), time.rem_euclid(10000.));
-    let root = Frame::translation(position)
+    // Ballistic ascent and descent about the wind/strike boundary.
+    let lift = match action {
+        45 => 1. - ((1. - phase.clamp(0.5, 1.)) * 2.).powi(2),
+        46 => {
+            1. - (phase / dungeon_core::red_moon_floor::FALL_CONTACT)
+                .clamp(0., 1.)
+                .powi(2)
+        }
+        _ => 0.,
+    };
+    let root = Frame::translation(add(position, mul(Z, 0.92 * lift)))
         .then_local(Frame::z(yaw - FRAC_PI_2))
         .scaled(SCALE);
     let mut joints = [root; 10];
@@ -1170,12 +1276,17 @@ mod tests {
     fn blade_grip_tracks_palm_and_root_stays_on_floor() {
         let pos = [12., 15., 0.25];
         let mut p = [0.; PALETTE_FLOATS + 2];
-        for action in 0..=39 {
+        for action in 0..=49 {
             for step in 0..=64 {
                 let phase = step as f32 / 64.;
                 assert!(write_palette(pos, 1.65, action, phase, phase * 3., &mut p));
                 assert!(p.iter().all(|x| x.is_finite()));
-                assert_eq!(&p[12..15], &pos);
+                if (action == 45 && phase > 0.5) || (action == 46 && phase < 0.5) {
+                    assert_eq!(&p[12..14], &pos[..2]);
+                    assert!(p[14] > pos[2] && p[14] <= pos[2] + 0.921);
+                } else {
+                    assert_eq!(&p[12..15], &pos);
+                }
                 assert_eq!(&p[PALETTE_FLOATS..], &[0., 0.]);
                 let tip = world(&p, 9, [0., 1.59, 0.]);
                 assert!(tip[2] > pos[2], "floor clip at {action} {phase}");
@@ -1209,6 +1320,13 @@ mod tests {
             (36, 37),
             (37, 38),
             (37, 39),
+            (43, 44),
+            (44, 0),
+            (45, 46),
+            (46, 0),
+            (47, 48),
+            (48, 49),
+            (49, 0),
         ] {
             assert!(write_palette([0.; 3], 0., a, 1., 1., &mut p));
             let end = p;
@@ -1222,7 +1340,7 @@ mod tests {
         let emitter = world(&p, 5, [-0.617, 0.033, 0.97]);
         let brow = world(&p, 1, [0., 0.08, 1.59]);
         assert!(emitter[2] > brow[2]);
-        assert!(!write_palette([0.; 3], 0., 43, 0., 1., &mut p));
+        assert!(!write_palette([0.; 3], 0., 50, 0., 1., &mut p));
     }
 
     #[test]

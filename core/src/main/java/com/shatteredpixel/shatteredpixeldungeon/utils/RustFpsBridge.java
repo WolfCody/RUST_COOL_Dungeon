@@ -4,6 +4,7 @@ import com.badlogic.gdx.Gdx;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.levels.RedMoonLevel;
+import com.shatteredpixel.shatteredpixeldungeon.items.KingsCrown;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfRemoveCurse;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
@@ -41,7 +42,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int BACKPACK_ITEM_STRIDE = 3;
     public static final int MAX_BACKPACK_ITEMS = 32;
     public static final int JACK_THE_RIPPER = 5;
-    public static final int BERSERK = 6;
+    public static final int BERSERK = 6, KATANA = 7;
+    public static boolean blade(int slot) { return slot == BERSERK || slot == KATANA; }
     public static final int ACTIVE_WEAPON = BACKPACK_DATA_START + MAX_BACKPACK_ITEMS * BACKPACK_ITEM_STRIDE;
     /** Smoothed player foot elevation; the GLES camera adds the calibrated 0.55 bodycam height. */
     public static final int PLAYER_FLOOR_HEIGHT = ACTIVE_WEAPON + 1;
@@ -379,7 +381,7 @@ public final class RustFpsBridge implements AutoCloseable {
             if (!moonLevel.defeated()) moonSave = new int[32];
         }
         if (moonLevel != null || (level == null && redMoon)) {
-            moonFrame = new float[MOON_LETTERBOX + 1];
+            moonFrame = new float[MOON_GOLD + 1];
             try {
                 readMoon(0);
             } catch (RuntimeException error) {
@@ -419,11 +421,14 @@ public final class RustFpsBridge implements AutoCloseable {
             MOON_ACTION = 163, MOON_PROGRESS = 164, MOON_DEFEATED = 165, MOON_GLOW = 166,
             MOON_CINEMATIC = 167, MOON_DUST = 168, MOON_X = 169,
             MOON_Y = 170, MOON_Z = 171, MOON_YAW = 172, MOON_TIME = 173,
-            MOON_SEALED = 174, MOON_LETTERBOX = 175;
+            MOON_SEALED = 174, MOON_LETTERBOX = 175, MOON_GOLD = 176;
     public static final int MOON_FX_FLOATS = 3072 * 7;
     private RedMoonLevel moonLevel;
     private int[] moonSave;
     private float[] moonFrame;
+
+    private static native int nativeScore(long handle);
+    public int score() { return handle == 0 ? 0 : nativeScore(handle); }
 
     private static native boolean nativeEnterMoon(long handle, boolean cleared, int[] saved);
     private static native boolean nativeMoonFrame(long handle, int choice, float[] frame, int[] saved);
@@ -457,7 +462,15 @@ public final class RustFpsBridge implements AutoCloseable {
             if (cleared) {
                 moonSave = null;
                 int action = (int)moonFrame[MOON_ACTION];
-                if (action == 38 || action == 39) moonLevel.receiveAmulet(Dungeon.hero);
+                if (action == 38 || action == 39 || action == 49) {
+                    int gold = (int)moonFrame[MOON_GOLD];
+                    if (gold > 0) {
+                        Dungeon.gold += gold;
+                        com.shatteredpixel.shatteredpixeldungeon.Statistics.goldCollected += gold;
+                        com.shatteredpixel.shatteredpixeldungeon.Badges.validateGoldCollected();
+                    }
+                    moonLevel.receiveAmulet(Dungeon.hero);
+                }
             }
         }
     }
@@ -467,8 +480,31 @@ public final class RustFpsBridge implements AutoCloseable {
                 && Dungeon.hero.belongings.getItem(ScrollOfRemoveCurse.class) != null));
     }
 
+    private KingsCrown carriedCrown() {
+        if (moonLevel == null || moonSave == null || !level.isCurrentFloor()
+                || Dungeon.hero == null || !Dungeon.hero.isAlive()) return null;
+        KingsCrown crown = Dungeon.hero.belongings.getItem(KingsCrown.class);
+        return crown != null && crown.quantity() > 0 && Dungeon.hero.belongings.backpack.contains(crown)
+                ? crown : null;
+    }
+
+    public boolean hasMoonCrown() {
+        return moonFrame != null && moonFrame[MOON_ACTION] == 1
+                && (moonLevel == null || carriedCrown() != null);
+    }
+
     public void chooseMoonReply(int choice) {
         if (moonFrame == null || handle == 0) return;
+        if (choice == 3) {
+            if (!hasMoonCrown()) return;
+            KingsCrown crown = carriedCrown();
+            readMoon(choice);
+            if (crown != null && moonFrame[MOON_ACTION] == 47) {
+                crown.detachAll(Dungeon.hero.belongings.backpack);
+                Item.updateQuickslot();
+            }
+            return;
+        }
         // The Rust offer is held until a choice is committed. LAB has one
         // virtual scroll; the real campaign must debit a real carried item.
         if (choice == 2 && moonFrame[MOON_ACTION] == 37 && moonLevel != null) {

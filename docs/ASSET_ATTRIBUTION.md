@@ -77,3 +77,9 @@ abf4698da437a82317e89161c6ad9acb0b970c0e36b10863661519e36d194d4d  1000008147.jpg
 11b88e883a1eb19c46096605b91f20f0eb76c6ccfb11dae92cb3f78fa336d69a  1000010889.webp
 1073719400037a981deadc3ca1b2b7c3260462723604e17aecaf63c7b2f8d6f7  1000008849.webp
 ```
+
+## Red Moon music and Eclipse Fang
+
+- **Saiga Requiem** by [BaddySpring on Yandex Music](https://share.google/7pVshyd8mbwNUsBZP), supplied by the project owner with permission from the artist to use the music with a credit link. The Android asset is an Ogg Vorbis transcode of the supplied recording. The artist retains rights to the recording.
+- **Under the Stone** and **Blood Meridian** are original synthesized loops for this project. Rebuild with `python3 tools/render_moon_score.py` using NumPy, SciPy and FFmpeg. Pass the authorized source MP3 as the optional first argument to also transcode Saiga Requiem.
+- **Eclipse Fang** is a runtime variation of the project's JackBlade rig and atlas based on the owner's blade and wolf references. No private chat screenshots or source archives ship with the game.
