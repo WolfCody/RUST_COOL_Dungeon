@@ -8496,7 +8496,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let mut guard = sessions();
     match get_session_mut(&mut guard, handle) {
         Ok(session) => {
-            session.tavern_strength = strength.clamp(0, 2) as u8;
+            session.tavern_strength =
+                strength.clamp(0, i32::from(FpsRuntime::MAX_TAVERN_IMPAIRMENT)) as u8;
             session
                 .runtime
                 .set_tavern_impairment(session.tavern_strength);

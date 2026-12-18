@@ -15,6 +15,7 @@ public abstract class TavernBottle extends Item {
     static { RustLibrary.ensureLoaded(); }
     private static native int nativePrice(int strength);
     private static native int nativeBalance(int strength, int gold, int stored);
+    public static native int nativeStackDrink(int incoming, int strength, int ticks);
     public static native int nativeDrinkTicks(int strength, int remaining);
     public static native int nativeRemaining(int strength, int ticks, int steps);
     private static final int ALE_PRICE = nativePrice(1);

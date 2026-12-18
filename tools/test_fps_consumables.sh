@@ -31,6 +31,7 @@ tests=(
     FpsTownArcadeTest
     FpsDreadScrollTest
     FpsCorrosiveGasPotionTest
+    FpsTavernWheelTest
 )
 find core/src/main/java SPD-classes/src/main/java services \
     -path '*/src/main/java/*' -name '*.java' \
