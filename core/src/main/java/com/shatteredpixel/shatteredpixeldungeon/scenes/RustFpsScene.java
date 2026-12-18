@@ -6293,7 +6293,8 @@ public final class RustFpsScene extends PixelScene {
                 // The procedural Rust mesh is independent of the historical fallback icon.
             }
             wolfHealthIcon = healthIcon;
-            wolfHealthVertices = RustFpsBridge.wolfHealthMesh(wolfHealthMesh);
+            wolfHealthVertices = bridge == null ? RustFpsBridge.wolfHealthMesh(wolfHealthMesh)
+                    : bridge.operatorHealthMesh(wolfHealthMesh);
             com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.FpsFrameLayer: constructing FpsGpuRenderer");
             gpuRenderer = new FpsGpuRenderer(activeLevelSnapshot, bridge != null && bridge.moonBossFrame() != null, bridge != null && bridge.usesBlackWolfDzek());
             com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.FpsFrameLayer: FpsGpuRenderer ready");

@@ -7821,6 +7821,18 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     i64::from(r) | (i64::from(f) << 16) | (i64::from(sprint) << 32)
 }
 
+/// One static health silhouette per scene. ID is the campaign HeroClass operatorId.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeOperatorHealthMesh(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    id: jint,
+    output: JFloatArray<'_>,
+) -> jint {
+    upload_health_mesh(env, id, output)
+}
+
 /// Cold-path immutable paper-doll triangle stream.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -7829,11 +7841,15 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     _class: JClass<'_>,
     output: JFloatArray<'_>,
 ) -> jint {
-    use dungeon_fps::wolf_health::{mesh, MESH_CAPACITY};
+    upload_health_mesh(env, 7, output)
+}
+
+fn upload_health_mesh(env: JNIEnv<'_>, id: i32, output: JFloatArray<'_>) -> jint {
+    use dungeon_fps::wolf_health::{operator_mesh, MESH_CAPACITY};
     if env.get_array_length(&output).ok() != Some(MESH_CAPACITY as i32) {
         return 0;
     }
-    let mesh = mesh();
+    let mesh = operator_mesh(id);
     if mesh.len() > MESH_CAPACITY || env.set_float_array_region(&output, 0, &mesh).is_err() {
         return 0;
     }

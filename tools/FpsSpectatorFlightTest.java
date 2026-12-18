@@ -111,11 +111,15 @@ public final class FpsSpectatorFlightTest {
                     "closing spectator changed the paused gameplay frame");
         }
         var hashes = new java.util.HashSet<Integer>();
+        var icons = new java.util.HashSet<Integer>();
         for (HeroClass hero : HeroClass.values()) {
             try (var bridge = new RustFpsBridge(snapshot, false, hero == HeroClass.WOLF_OPERATOR)) {
                 bridge.bindOperator(hero.operatorId, null);
                 bridge.step(.05f, 0f, 0f, 0f, 0f, 0f, false, false, false,
                         false, false, 5, 1f, new float[0]);
+                float[] icon = new float[4096];
+                int count = bridge.operatorHealthMesh(icon);
+                check(count>0 && count%7==0 && icons.add(Arrays.hashCode(icon)), "HUD icon " + hero);
                 check(bridge.dzekInspect(0, 0, 0), "orbit unavailable for " + hero);
                 float[] mesh = bridge.dzekBodyVertices();
                 check(mesh != null && mesh.length > 0 && mesh.length <= 8192 * 36 &&
