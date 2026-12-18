@@ -1168,6 +1168,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 // world, so masonry blocks the beam instead of letting it shine through.
                 drawChallengeBoundary(gl, bridge.challengeMesh());
                 if (redMoon) drawMoonFx(gl, bridge);
+                else drawWaygate(gl, bridge);
                 if (flashlightIntensity > 0.01f) {
                     drawFlashlightBeam(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
                 }
@@ -2084,6 +2085,23 @@ public final class FpsGpuRenderer implements AutoCloseable {
             }
         }
         if (challengeMesh != null) drawAdditive(gl, challengeMesh, vertices.length);
+    }
+
+    private float[] gateVertices;
+
+    private void drawWaygate(GL30 gl, RustFpsBridge bridge) {
+        if (levelSnapshot == null || bridge.waygate() < 0) return;
+        int cell = com.shatteredpixel.shatteredpixeldungeon.Dungeon.level.exit();
+        if (cell <= 0 || cell >= levelSnapshot.floorHeights.length
+                || com.shatteredpixel.shatteredpixeldungeon.Dungeon.level.map[cell] == com.shatteredpixel.shatteredpixeldungeon.levels.Terrain.LOCKED_EXIT) return;
+        float x = cell % levelSnapshot.width + .5f, y = cell / levelSnapshot.width + .5f;
+        float z = levelSnapshot.floorHeights[cell];
+        if (worldCamera.position.dst2(x,y,z) > 24*24) return;
+        if (gateVertices == null) gateVertices = new float[1024 * BEAM_VERTEX_STRIDE];
+        int n = RustFpsBridge.nativeGateFx(x,y,z,postTime,gateVertices);
+        if (n <= 0 || n > gateVertices.length || n % (BEAM_VERTEX_STRIDE*3) != 0) return;
+        uploadVertices(flashlightBeamMesh, gateVertices, n);
+        drawAdditive(gl, flashlightBeamMesh, n);
     }
 
     private void drawMoonFx(GL30 gl, RustFpsBridge bridge) {

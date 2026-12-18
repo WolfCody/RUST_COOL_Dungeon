@@ -55,11 +55,15 @@ public class ScrollOfPassage extends ExoticScroll {
 
 	/** Reuse the campaign return hand-off from either presentation mode. */
 	public static void openCampaignReturn(int destination) {
+        openCampaignReturn(destination, -1);
+    }
+
+    public static void openCampaignReturn(int destination, int arrival) {
 		Level.beforeTransition();
 		InterlevelScene.mode = InterlevelScene.Mode.RETURN;
 		InterlevelScene.returnDepth = destination;
 		InterlevelScene.returnBranch = 0;
-		InterlevelScene.returnPos = -1;
+		InterlevelScene.returnPos = arrival;
 		Game.switchScene( InterlevelScene.class );
 	}
 }

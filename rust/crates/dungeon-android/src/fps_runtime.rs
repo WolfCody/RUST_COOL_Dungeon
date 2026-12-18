@@ -34,6 +34,7 @@ use dungeon_render::camera::{CameraEffects, CameraPose, Vec3 as CameraVec3};
 use dungeon_render::door_fracture_world::{frame_distance, FracturedPanel, PanelPose};
 mod field_unit;
 mod moon;
+mod waygate;
 mod yog_gate;
 use dungeon_render::dzek_inspector::{self, DzekInspector};
 use dungeon_render::fracture_debris::FractureDebris;

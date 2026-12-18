@@ -449,6 +449,25 @@ public final class RustFpsBridge implements AutoCloseable {
     public static float[] freeDzekVertices() { return nativeMoonVertices(); }
     private static native int nativeMoonFx(long handle, float x, float y, float z, float[] output);
 
+    private static native int nativeWaygate(int depth, int branch, int flags, int anchor, boolean sealed);
+    public static native int nativeGateFx(float x, float y, float z, float time, float[] output);
+    private int gateFlags = -1, gateAnchor = -1, gateDestination = -1;
+    private boolean gateSealed;
+
+    public int waygate() {
+        if (handle == 0 || level == null || !level.isCurrentFloor() || Dungeon.hero == null) return -1;
+        int flags = com.shatteredpixel.shatteredpixeldungeon.Badges.fpsBossFlags();
+        int anchor = Dungeon.hero.fpsReturnGate;
+        boolean sealed = Dungeon.level.locked || com.shatteredpixel.shatteredpixeldungeon.Statistics.amuletObtained;
+        if (flags != gateFlags || anchor != gateAnchor || sealed != gateSealed) {
+            gateFlags = flags;
+            gateAnchor = anchor;
+            gateSealed = sealed;
+            gateDestination = nativeWaygate(level.depth, level.branch, flags, anchor, sealed);
+        }
+        return gateDestination;
+    }
+
     public boolean moonCinematic() {
         return moonFrame != null && moonFrame[MOON_CINEMATIC] > 0f;
     }
