@@ -608,8 +608,12 @@ public class YogDzewa extends Mob {
 
 		Badges.validateTakingTheMick(cause);
 
+		int eye = pos;
 		Dungeon.level.unseal();
 		super.die( cause );
+		if (Game.instance != null && Game.scene() instanceof com.shatteredpixel.shatteredpixeldungeon.scenes.RustFpsScene) {
+			((com.shatteredpixel.shatteredpixeldungeon.scenes.RustFpsScene) Game.scene()).onYogDefeated(eye);
+		}
 
 		yell( Messages.get(this, "defeated") );
 	}

@@ -7,6 +7,8 @@ import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import com.shatteredpixel.shatteredpixeldungeon.Challenges;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.Statistics;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
@@ -172,6 +174,23 @@ public final class FpsYogEncounterTest {
         check(!level.locked && level.map[level.entrance()] == Terrain.ENTRANCE
                 && level.map[level.exit()] == Terrain.EXIT, "Yog death did not open both stairs");
         check(Statistics.bossScores[4] > 0, "original kill score missing");
+        int position = Dungeon.hero.pos;
+        try (RustFpsBridge bridge = new RustFpsBridge(FpsLevelSnapshot.captureCurrentFloor())) {
+            check(bridge.score() == 8, "Yog music");
+            check(bridge.advanceYogGate(-1, .1f) == 0, "gate outside map");
+            boolean pulling = false;
+            int status = 0;
+            for (int frame = 0; frame < 205; frame++) {
+                status = bridge.advanceYogGate(yog.pos, 1f/60f);
+                if (status == 2) break;
+                float[] pose = bridge.yogGateFrame();
+                check(status == 1 && pose != null && pose.length == 9, "missing eye camera");
+                for (float v : pose) check(Float.isFinite(v), "invalid gate pose");
+                if (pose[6] > .5f) pulling = true;
+            }
+            check(status == 2 && pulling && position == Dungeon.hero.pos && !level.locked,
+                    "gate should finish without moving the saved hero");
+        }
         System.out.println("PASS Halls entry, beam, all three Yog gates and exit"
                 + (challenge ? " with six challenge fists" : " with three normal fists"));
     }

@@ -596,6 +596,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  gl_Position = vec4(a_position, 0.0, 1.0);",
             "}");
 
+    private float[] yogGate;
     private static final String POST_FRAGMENT = String.join("\n",
             "#version 300 es",
             "precision highp float;",
@@ -603,6 +604,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform sampler2D u_scene;",
             "uniform vec2 u_resolution;",
             "uniform float u_lens;",
+            "uniform vec4 u_gate;", // radius envelope, dolly fraction, fade to black, seconds
             "uniform float u_chroma;",
             "uniform float u_vignette;",
             "uniform float u_critical;",
@@ -623,6 +625,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float warped01 = radial01 * (1.0 + u_lens * (radial01 * radial01 - 1.0));",
             "  vec2 warped = radius > 0.0001 ? centred * (warped01 / radial01) : centred;",
             "  vec2 uv = 0.5 + warped / vec2(aspect, 1.0);",
+            "  if (u_gate.x > 0.0) {",
+            "    float bend = u_gate.x * (0.027 + 0.28*u_gate.y) / (0.1 + 6.0*radius2);",
+            "    vec2 pull = warped + vec2(-warped.y, warped.x)*bend;",
+            "    uv = 0.5 + pull*(1.0 + 0.6*u_gate.y)/vec2(aspect,1.0);",
+            "  }",
             "  vec2 radial = normalize(centred + vec2(0.00001));",
             "  vec2 fringe = radial * (u_chroma * radius2) / vec2(aspect, 1.0);",
             "  float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);",
@@ -642,7 +649,23 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  colour = (vec3(1.0) - exp(-colour * 1.8)) / (1.0 - exp(-1.8));",
             "  colour = mix(vec3(dot(colour, vec3(0.299, 0.587, 0.114))), colour, 0.85);",
             "  colour = clamp(colour, 0.0, 1.0);",
-            "  fragColor = vec4(colour * inside, 1.0);",
+            "  colour *= inside;",
+            "  if (u_gate.x > 0.0) {",
+            "    float t = u_gate.w;",
+            "    float a = atan(centred.y, centred.x + 0.000001);",
+            "    float iris = u_gate.x*(0.17 + 1.55*u_gate.y);",
+            "    float swirl = a + 4.0*radius - 2.7*t;",
+            "    float r = radius - iris*(1.0 + 0.038*sin(7.0*swirl) + 0.024*sin(13.0*a+8.0*t));",
+            "    float veins = pow(abs(sin(17.0*swirl+2.0*sin(9.0*a+t))), 12.0);",
+            "    float rim = 0.012 / (0.012 + abs(r));",
+            "    float streak = veins * exp(-abs(r)*6.0);",
+            "    vec3 abyss = vec3(0.12,0.002,0.014)*(0.6+0.4*sin(8.0*swirl+24.0*radius));",
+            "    colour = mix(abyss,colour,smoothstep(-0.015,0.015,r));",
+            "    colour += vec3(1.0,0.033,0.017)*(rim*1.6+streak)*u_gate.x;",
+            "    colour += vec3(1.0,0.65,0.38)*pow(rim,5.0)*u_gate.x;",
+            "    colour *= (1.0-u_gate.z) * smoothstep(0.0,0.003,min(v_uv.y,1.0-v_uv.y)-0.09*u_gate.x);",
+            "  }",
+            "  fragColor = vec4(colour, 1.0);",
             "}");
 
     private final ShaderProgram worldShader;
@@ -986,7 +1009,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
         ensureSceneBuffer(worldWidth, targetHeight);
 
         float[] inspection = bridge.dzekInspectorFrame();
-        updateCamera(state, inspection, worldWidth, targetHeight);
+        yogGate = bridge.yogGateFrame();
+        updateCamera(state, yogGate != null ? yogGate : inspection, worldWidth, targetHeight);
         // Container billboards need the current camera-facing basis.
         updateItemSprites(state, itemSpriteIds);
         updateDynamicEnemies(state);
@@ -1092,7 +1116,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 if (inCabin) {
                     gl.glClear(GL30.GL_DEPTH_BUFFER_BIT);
                     drawCabin(bridge, targetHeight);
-                } else if (vehicleFrame == null) {
+                } else if (vehicleFrame == null && yogGate == null) {
                     drawTracer(gl, state);
                     drawImpactSparks(gl, state);
                     drawCasingsAndPelletImpacts(gl, state);
@@ -3683,6 +3707,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
         sceneTexture.bind(0);
         postShader.bind();
         postShader.setUniformi("u_scene", 0);
+        if (yogGate != null) postShader.setUniformf("u_gate", yogGate[5], yogGate[6], yogGate[7], yogGate[8]);
+        else postShader.setUniformf("u_gate", 0f, 0f, 0f, 0f);
         postShader.setUniformf("u_resolution", (float)width, (float)height);
         // Apply one radial bodycam lens to the complete world + weapon
         // framebuffer. The native-resolution HUD is composed afterward.

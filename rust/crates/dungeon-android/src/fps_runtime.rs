@@ -33,6 +33,7 @@ use dungeon_render::billboard::{
 use dungeon_render::camera::{CameraEffects, CameraPose, Vec3 as CameraVec3};
 use dungeon_render::door_fracture_world::{frame_distance, FracturedPanel, PanelPose};
 mod moon;
+mod yog_gate;
 use dungeon_render::dzek_inspector::{self, DzekInspector};
 use dungeon_render::fracture_debris::FractureDebris;
 use dungeon_render::raycast::{GridRaycaster, RaycastError};
@@ -891,6 +892,7 @@ struct AndroidFpsSession {
     base_height_field: HeightField,
     height_field: HeightField,
     moon_court: bool,
+    yog_gate: Option<yog_gate::Gate>,
     hide_upper_inn: bool,
     world_mesh: WorldMesh,
     world_mesh_revision: u64,
@@ -1487,6 +1489,7 @@ impl AndroidFpsSession {
             height_field,
             world_mesh,
             moon_court: false,
+            yog_gate: None,
             hide_upper_inn,
             world_mesh_revision: 1,
             surface_vehicle: None,

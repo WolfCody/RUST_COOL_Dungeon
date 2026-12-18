@@ -426,7 +426,38 @@ public final class RustFpsScene extends PixelScene {
     private float bossTickSeconds;
     private FpsBossIntro bossIntro;
     private float kingActionTicks;
+    private int yogEye = -1;
     private float yogActionTicks;
+
+    /** Fired by the real death callback only. Loading a cleared floor leaves both stairs usable. */
+    public void onYogDefeated(int eye) {
+        if (yogEye < 0 && live && bridge != null && activeLevelSnapshot != null
+                && activeLevelSnapshot.isCurrentFloor() && Dungeon.level instanceof HallsBossLevel
+                && Dungeon.depth == 25 && Dungeon.branch == 0 && !Dungeon.level.locked
+                && Dungeon.hero != null && Dungeon.hero.isAlive()) {
+            yogEye = eye;
+            clearInputState();
+        }
+    }
+
+    private boolean presentYogGate() {
+        if (yogEye < 0) return false;
+        if (Game.switchingScene() || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null
+                || !Dungeon.hero.isAlive() || Dungeon.level.locked) {
+            yogEye = -1;
+            return false;
+        }
+        if (bridge.yogGateFrame() == null) {
+            com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.TELEPORT);
+            clearInputState();
+        }
+        int status = bridge.advanceYogGate(yogEye, Game.elapsed);
+        if (status == 1) return true;
+        yogEye = -1;
+        clearInputState();
+        if (status == 2) activateCampaignTransition(Dungeon.level.exit(), null, false, true);
+        return true;
+    }
     private boolean bossRayWarning;
     private boolean bossRayDanger;
     private boolean gooChargeWarning;
@@ -4830,6 +4861,7 @@ public final class RustFpsScene extends PixelScene {
         if (ascensionPromptOpen() || reunionVignette != null || bridge == null || runtimeFailure != null) {
             return;
         }
+        if (presentYogGate()) return;
         if (clawMetrics[0] != Gdx.graphics.getWidth() || clawMetrics[1] != Gdx.graphics.getHeight()
                 || clawMetrics[2] != Gdx.graphics.getSafeInsetLeft()
                 || clawMetrics[3] != Gdx.graphics.getSafeInsetTop()
@@ -5235,7 +5267,7 @@ public final class RustFpsScene extends PixelScene {
                     endY = state[RustFpsBridge.PLAYER_Y];
                 }
 
-                if (interactionRequested && Dungeon.hero.isAlive()
+                if (yogEye < 0 && interactionRequested && Dungeon.hero.isAlive()
                         && !playerAsleep()
                         && state[RustFpsBridge.PLAYER_GROUNDED] > 0.5f) {
                     FpsInteractionTarget target = currentInteractionTarget(state);
@@ -5400,6 +5432,10 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private boolean activateCampaignTransition(int cell, LevelTransition confirmedAscension, boolean fromLift) {
+        return activateCampaignTransition(cell, confirmedAscension, fromLift, false);
+    }
+
+    private boolean activateCampaignTransition(int cell, LevelTransition confirmedAscension, boolean fromLift, boolean fromEye) {
         Level level = Dungeon.level;
         Hero hero = Dungeon.hero;
         int width = level == null ? 0 : level.width();
@@ -5407,7 +5443,7 @@ public final class RustFpsScene extends PixelScene {
         long cellCount = (long)width * height;
         if (bridge == null || activeLevelSnapshot == null || level == null || hero == null
                 || !hero.isAlive() || level.locked || !activeLevelSnapshot.isCurrentFloor()
-                || (hasValidFpsFrame && bridge.state()[RustFpsBridge.PLAYER_GROUNDED] < 0.5f)
+                || (!fromEye && hasValidFpsFrame && bridge.state()[RustFpsBridge.PLAYER_GROUNDED] < 0.5f)
                 || width <= 0 || height <= 0 || cell < 0 || (long)cell >= cellCount) {
             return false;
         }
@@ -5437,10 +5473,13 @@ public final class RustFpsScene extends PixelScene {
         // Revalidate at activation time: the selected cell must still be the
         // Rust-computed forward tile or the tile directly under the player.
         int facingCell = bridge.facingCell();
-        if (cell != facingCell && cell != currentCell) {
+        if (fromEye) {
+            if (!(level instanceof HallsBossLevel) || Dungeon.depth != 25 || Dungeon.branch != 0
+                    || cell != level.exit() || transition.type != LevelTransition.Type.REGULAR_EXIT
+                    || transition.destDepth != Dungeon.RED_MOON_DEPTH || level.map[cell] != Terrain.EXIT) return false;
+        } else if ((cell != facingCell && cell != currentCell) || bridge.throwVisible()) {
             return false;
         }
-        if (bridge.throwVisible()) return false;
         if (!fromLift && isCampaignLift(transition)
                 && bridge.campaignLift(transition.destDepth, cell, 0f) == 1) {
             liftTransition = transition;
@@ -5618,12 +5657,14 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean keyDown(int keycode) {
+            if (yogEye >= 0) return true;
             if (bossIntro != null) bossIntro.dismissOnPress();
             return false;
         }
 
         @Override
         public boolean touchDown(int screenX, int screenY, int pointer, int button) {
+            if (yogEye >= 0) return true;
             if (bossIntro != null) bossIntro.dismissOnPress();
             if (inCabin && runtimeFailure == null) return true;
             if (campaignDialogue || ascensionPromptOpen()) return false;
@@ -6335,7 +6376,10 @@ public final class RustFpsScene extends PixelScene {
                             && !dzekInspectionOpen() && !devConsoleOpen && !radioShopOpen && !inventoryOpen;
                 }
 
-                if (inCabin) {
+                if (bridge.yogGateFrame() != null) {
+                    positionInteractionLabel(null);
+                    if (bossIntro != null) bossIntro.visible = false;
+                } else if (inCabin) {
                     positionInteractionLabel(null);
                     hideOverlayLabels();
                     weaponReadout.visible = false;

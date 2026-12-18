@@ -427,6 +427,18 @@ public final class RustFpsBridge implements AutoCloseable {
     private int[] moonSave;
     private float[] moonFrame;
 
+    private static native int nativeYogGate(long handle, int cell, float delta, float[] frame);
+    private float[] gateFrame;
+
+    public int advanceYogGate(int cell, float delta) {
+        if (gateFrame == null) gateFrame = new float[9];
+        int status = handle == 0 ? 0 : nativeYogGate(handle, cell, delta, gateFrame);
+        if (status != 1) gateFrame = null;
+        return status;
+    }
+
+    public float[] yogGateFrame() { return gateFrame; }
+
     private static native int nativeScore(long handle);
     public int score() { return handle == 0 ? 0 : nativeScore(handle); }
 
