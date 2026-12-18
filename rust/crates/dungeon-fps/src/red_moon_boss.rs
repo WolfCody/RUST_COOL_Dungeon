@@ -8,8 +8,9 @@ use crate::{
     AimRay,
 };
 use dungeon_core::red_moon_floor::{
-    CLAW_CONTACT, CLAW_HALF_WIDTH, CLAW_LANES, CLAW_REACH, CRESCENT_CONTACT, CROWN_CONTACT,
-    CROWN_INNER_RADIUS, CROWN_OUTER_RADIUS, FALL_CONTACT, FALL_RADIUS, SPIN_CONTACT, SPIN_RADIUS,
+    fang_half_width, CLAW_CONTACT, CLAW_HALF_WIDTH, CLAW_LANES, CLAW_REACH, CRESCENT_CONTACT,
+    CROWN_CONTACT, CROWN_INNER_RADIUS, CROWN_OUTER_RADIUS, FALL_CONTACT, FALL_RADIUS, FANG_CONTACT,
+    FANG_REACH, SPIN_CONTACT, SPIN_RADIUS,
 };
 use std::f32::consts::FRAC_PI_2;
 
@@ -19,7 +20,9 @@ const V2_TAG: i32 = 0x524d_0002;
 const V3_TAG: i32 = 0x524d_0003;
 const V4_TAG: i32 = 0x524d_0004;
 const V5_TAG: i32 = 0x524d_0005;
-const SAVE_TAG: i32 = 0x524d_0006;
+const V6_TAG: i32 = 0x524d_0006;
+const SAVE_TAG: i32 = 0x524d_0007;
+const WIND_FANG: i32 = 50;
 const WIND_CLAWS: i32 = 43;
 const WIND_FALL: i32 = 45;
 const TALK: i32 = 1;
@@ -71,7 +74,7 @@ struct Strike {
     damage: u16,
 }
 
-const MOVES: [Strike; 12] = [
+const MOVES: [Strike; 13] = [
     Strike {
         wind: WIND_SLASH,
         warning: 0.37,
@@ -183,6 +186,15 @@ const MOVES: [Strike; 12] = [
         reach: FALL_RADIUS,
         min_dot: -1.,
         damage: 44,
+    },
+    Strike {
+        wind: WIND_FANG,
+        warning: 0.76,
+        duration: 0.56,
+        contact: FANG_CONTACT,
+        reach: FANG_REACH,
+        min_dot: 0.,
+        damage: 34,
     },
 ];
 
@@ -577,13 +589,16 @@ impl RedMoonBoss {
             Some(s)
                 if self.action == s.wind
                     && self.progress()
-                        < if matches!(s.wind, WIND_CRESCENT | WIND_CLAWS) {
+                        < if matches!(s.wind, WIND_CRESCENT | WIND_CLAWS | WIND_FANG) {
                             0.45
                         } else {
                             0.78
                         } =>
             {
-                if matches!(s.wind, WIND_THRUST | WIND_CURSE | WIND_DASH | WIND_CLAWS) {
+                if matches!(
+                    s.wind,
+                    WIND_THRUST | WIND_CURSE | WIND_DASH | WIND_CLAWS | WIND_FANG
+                ) {
                     0.30
                 } else {
                     0.19
@@ -657,7 +672,15 @@ impl RedMoonBoss {
                 self.last_move,
                 WIND_CURSE | WIND_WAVE | WIND_CROWN | WIND_CLAWS
             );
-        if distance > 7.5 && (!cast || distance > 32.) {
+        // If the target keeps retreating after a spell, cut off the escape
+        // lane. Never chain Fangs, or punish the first lateral dodge.
+        let pursuit = self.phase >= 2
+            && !cast
+            && self.last_move != WIND_FANG
+            && (3.5..=9.).contains(&distance)
+            && forward > 1.1
+            && self.orbit.abs() < 1.3;
+        if distance > 7.5 && (!cast || distance > 32.) && !pursuit {
             self.start(RUN, 0.32);
             return;
         }
@@ -735,6 +758,7 @@ impl RedMoonBoss {
             } else {
                 f32::NEG_INFINITY
             },
+            if pursuit { 38. } else { f32::NEG_INFINITY },
         ];
         let mut best = f32::NEG_INFINITY;
         let mut selected = MOVES[0];
@@ -784,6 +808,15 @@ impl RedMoonBoss {
         let delta = direction(self.pos, self.player);
         let d = delta.length();
         let (sin, cos) = self.yaw.sin_cos();
+        if s.wind == WIND_FANG {
+            let along = delta.x * cos + delta.y * sin;
+            let across = delta.y * cos - delta.x * sin;
+            return if (0.0..=s.reach).contains(&along) && across.abs() <= fang_half_width(along) {
+                s.damage + 5 * (self.phase - 1) as u16
+            } else {
+                0
+            };
+        }
         if s.wind == WIND_CLAWS {
             let along = delta.x * cos + delta.y * sin;
             let across = delta.y * cos - delta.x * sin;
@@ -937,7 +970,7 @@ impl RedMoonBoss {
                         WIND_DASH => 18.,
                         WIND_THRUST => 11.,
                         WIND_CURSE | WIND_WAVE | WIND_CROWN | WIND_SPIN | WIND_CLAWS
-                        | WIND_FALL => 0.,
+                        | WIND_FALL | WIND_FANG => 0.,
                         WIND_CRESCENT => 5.4,
                         _ => 1.7,
                     };
@@ -1048,12 +1081,15 @@ impl RedMoonBoss {
         if words.len() != 32
             || !matches!(
                 words[0],
-                LEGACY_TAG | V2_TAG | V3_TAG | V4_TAG | V5_TAG | SAVE_TAG
+                LEGACY_TAG | V2_TAG | V3_TAG | V4_TAG | V5_TAG | V6_TAG | SAVE_TAG
             )
         {
             return None;
         }
         let f = |i: usize| f32::from_bits(words[i] as u32);
+        if words[0] < SAVE_TAG && (words[5] > 49 || words[21] > WIND_FALL) {
+            return None;
+        }
         if words[0] == V5_TAG && (words[5] > 42 || words[21] > WIND_CRESCENT) {
             return None;
         }
@@ -1105,7 +1141,7 @@ impl RedMoonBoss {
             && (1.5..=30.5).contains(&b.pos.x)
             && (1.5..=28.5).contains(&b.pos.y)
             && b.yaw.is_finite()
-            && matches!(b.action, 1..=39 | 41..=49)
+            && matches!(b.action, 1..=39 | 41..=51)
             && (b.hp == 0)
                 == matches!(
                     b.action,
@@ -1116,7 +1152,7 @@ impl RedMoonBoss {
             && (b.action != HANDOVER || matches!(b.line, 0 | 24))
             && (b.action == TALK) == matches!(b.line, 1..=4 | 30)
             && (b.line < 31 || b.action == b.line + 16)
-            && (b.action < TRIBUTE
+            && (!(TRIBUTE..=REWARD).contains(&b.action)
                 || b.line == b.action - 16
                 || (b.action == REWARD && b.line == 0 && b.defeated()))
             && (0.1..=3.).contains(&b.duration)
@@ -1158,6 +1194,7 @@ impl RedMoonBoss {
                     | WIND_CRESCENT
                     | WIND_CLAWS
                     | WIND_FALL
+                    | WIND_FANG
             )
             && (0..=2).contains(&b.combo)
             && b.orbit.abs() <= 9.;
@@ -1696,6 +1733,41 @@ mod tests {
         b.parried();
         assert_eq!(b.action, STAGGER);
         assert!(b.hit_melee(54, true) > 0);
+    }
+
+    #[test]
+    fn eclipse_fang_locks_before_the_cut_and_can_be_parried() {
+        let mut b = RedMoonBoss::new();
+        b.line = 0;
+        b.hp = 24000;
+        b.phase = 3;
+        b.player = Vec2::new(b.pos.x, b.pos.y - 6.);
+        b.velocity.y = -3.;
+        b.last_move = WIND_CLAWS;
+        b.decide();
+        assert_eq!(b.action, WIND_FANG);
+        while b.progress() < 0.54 {
+            assert_eq!(b.tick(DT, b.player), 0);
+        }
+        let mut escaped = RedMoonBoss::restore(&b.save()).unwrap();
+        let mut deflected = escaped;
+        let lock = b.yaw;
+        let side = Vec2::new(b.player.x + 1.8, b.player.y);
+        let mut total = 0;
+        for _ in 0..90 {
+            total += b.tick(DT, b.player);
+            assert_eq!(escaped.tick(DT, side), 0);
+            assert_eq!(escaped.yaw, lock);
+            if deflected.tick(DT, b.player) > 0 {
+                assert!(!deflected.magic_contact());
+                deflected.parried();
+                assert_eq!(deflected.action, STAGGER);
+                assert_eq!(total, 44);
+                assert_eq!(RedMoonBoss::restore(&b.save()), Some(b));
+                return;
+            }
+        }
+        panic!("missing Fang contact");
     }
 
     #[test]
