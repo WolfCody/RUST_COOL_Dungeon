@@ -5,6 +5,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Bleeding;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Cripple;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Paralysis;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfFeatherFall;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.Chasm;
 import com.shatteredpixel.shatteredpixeldungeon.levels.traps.GrippingTrap;
@@ -328,7 +329,7 @@ public final class FpsCampaignDialogueTest {
         check(Math.abs(restored.cooldown() - 49f) < 0.01f, "protection is not persisted by campaign buff");
     }
 
-    static void pitLanding(boolean featherFall, boolean fatal) throws Exception {
+    static void pitLanding(boolean featherFall, boolean fatal, boolean paralyzed) throws Exception {
         initFloor(2, 214);
         int pit = -1;
         for (int c = 0; c < Dungeon.level.length(); c++) {
@@ -349,6 +350,15 @@ public final class FpsCampaignDialogueTest {
                 hero.HP = 1;
                 hero.HT = 400;
                 check(new Ankh().collect(hero.belongings.backpack), "fixture needs a resurrection item");
+            }
+            if (paralyzed) {
+                hero.HP = 8;
+                hero.HT = 16;
+                check(Buff.prolong(hero, Paralysis.class, Paralysis.DURATION).target == hero,
+                        "fixture needs active paralysis before falling");
+                // Model resistance accumulated from earlier damage, so the seeded landing breaks paralysis.
+                var resist = Buff.affect(hero, Paralysis.ParalysisResist.class);
+                field(Paralysis.ParalysisResist.class, "damage").setInt(resist, 100);
             }
             int hp = hero.HP;
             check((boolean)method(RustFpsScene.class, "handoffChasmCell", int.class).invoke(fps, pit),
@@ -371,6 +381,11 @@ public final class FpsCampaignDialogueTest {
                 var protection = hero.buff(ElixirOfFeatherFall.FeatherBuff.class);
                 float beforeLanding = protection == null ? 0f : protection.cooldown();
                 check(hero.buff(Chasm.Falling.class) != null, "original landing buff missing");
+                if (paralyzed) {
+                    check(hero.sprite == null && Dungeon.level.heroFOV[hero.pos]
+                                    && hero.buff(Paralysis.class) != null && hero.paralysed > 0,
+                            "fixture must land paralyzed and visible without a sprite");
+                }
                 com.watabou.utils.Random.pushGenerator(19L);
                 try {
                     landing.update();
@@ -378,6 +393,13 @@ public final class FpsCampaignDialogueTest {
                     com.watabou.utils.Random.popGenerator();
                 }
                 check(hero.buff(Chasm.Falling.class) == null, "original landing not resolved once");
+                if (paralyzed) {
+                    var resist = hero.buff(Paralysis.ParalysisResist.class);
+                    check(hero.buff(Paralysis.class) == null && hero.paralysed == 0
+                                    && resist != null && resist.immunities().contains(Paralysis.class),
+                            "landing damage must break paralysis and grant the original immunity");
+                    System.out.println("PASS 3D pit landing breaks paralysis without a 2D sprite");
+                }
                 if (fatal) {
                     check(hero.HP == 0, "fixture must die from the landing");
                     drain();
@@ -821,9 +843,10 @@ public final class FpsCampaignDialogueTest {
             foresight();
             quickReturn();
             ordinaryCampaignEntry();
-            pitLanding(false, false);
-            pitLanding(true, false);
-            pitLanding(false, true);
+            pitLanding(false, false, false);
+            pitLanding(false, false, true);
+            pitLanding(true, false, false);
+            pitLanding(false, true, false);
             minimalLoadingScene();
             recoverAlchemyWithoutSession();
         } finally {
