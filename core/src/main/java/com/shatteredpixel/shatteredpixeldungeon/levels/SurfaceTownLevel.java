@@ -159,6 +159,7 @@ public class SurfaceTownLevel extends Level {
     }
     public static final int STORAGE_CAPACITY = 8;
     private final ArrayList<Item> storedSupplies = new ArrayList<>();
+    public long diceRounds;
     public int explorationClaims;
     public int combatClaims;
 
@@ -181,6 +182,7 @@ public class SurfaceTownLevel extends Level {
         if (shelfMask != 0) bundle.put(SHELF_STATE, shelfMask);
         bundle.put("wolf_haven_jukebox", jukebox.save());
         bundle.put("wolf_haven_supplies", storedSupplies);
+        bundle.put("wolf_haven_dice", diceRounds);
         bundle.put("wolf_haven_exploration_claims", explorationClaims);
         bundle.put("wolf_haven_combat_claims", combatClaims);
     }
@@ -233,6 +235,7 @@ public class SurfaceTownLevel extends Level {
                 if (value instanceof Item && ((Item)value).quantity() > 0) storedSupplies.add((Item)value);
             }
         }
+        diceRounds = Math.max(0L, bundle.getLong("wolf_haven_dice"));
         explorationClaims = Math.max(0, Math.min(5, bundle.getInt("wolf_haven_exploration_claims")));
         combatClaims = Math.max(0, Math.min(3, bundle.getInt("wolf_haven_combat_claims")));
         // Earlier Wolf Haven saves already contain a map and real shop stock.
@@ -251,7 +254,7 @@ public class SurfaceTownLevel extends Level {
      */
     private void extendLegacyTown() {
         if (width() != WIDTH || (height() != LEGACY_HEIGHT && height() != SMALL_COURT_HEIGHT
-                && height() != MOTOR_COURT_HEIGHT && height() != LEGACY_INN_HEIGHT && height() != PREVIOUS_HEIGHT)
+                && height() != MOTOR_COURT_HEIGHT && height() != LEGACY_INN_HEIGHT && height() != PREVIOUS_HEIGHT && height() != HEIGHT)
                 || map == null || visited == null || mapped == null
                 || map.length != length() || visited.length != length() || mapped.length != length()
                 || !customTiles.isEmpty() || !customTerrain.isEmpty() || !customWalls.isEmpty()) return;
@@ -261,13 +264,20 @@ public class SurfaceTownLevel extends Level {
         RustLibrary.ensureLoaded();
         int[] expanded = nativeTownLayout(map, TERRAIN_IDS);
         if (expanded == null || expanded.length != WIDTH * HEIGHT) return;
-        // The native extension only opens unused walls. Preserve unusual
+        // The native extension also upgrades an untouched hillside garden. Preserve unusual
         // campaign content attached to one of these cells by leaving the
         // entire original layout in place until the obstruction is gone.
         // Dungeon.hero.pos can still reference the floor we are leaving.
         for (int cell = 0; cell < length(); cell++) {
             if (map[cell] != expanded[cell] && (heaps.get(cell) != null || traps.get(cell) != null
-                    || plants.get(cell) != null || findMob(cell) != null)) return;
+                    || plants.get(cell) != null || findMob(cell) != null
+                    || (height() == HEIGHT && Dungeon.hero != null && Dungeon.hero.pos == cell))) return;
+        }
+        if (height() == HEIGHT) {
+            map = expanded;
+            buildFlagMaps();
+            cleanWalls();
+            return;
         }
         boolean[] oldVisited = visited;
         boolean[] oldMapped = mapped;
@@ -295,6 +305,11 @@ public class SurfaceTownLevel extends Level {
     }
 
     private void addTownResidents(int reservedCell) {
+        if (height() == HEIGHT && map[18 + 159 * WIDTH] == Terrain.BARRICADE
+                && map[22 + 159 * WIDTH] == Terrain.BARRICADE) {
+            addServiceResident(TownResident.Role.DEALER, 18, 158, 18, 18, 157, 160, reservedCell);
+            addServiceResident(TownResident.Role.MINER, 22, 158, 22, 22, 157, 160, reservedCell);
+        }
         addResident(TownResident.Role.WARRIOR, 17, 13, reservedCell);
         addResident(TownResident.Role.MAGE, 19, 13, reservedCell);
         addResident(TownResident.Role.ROGUE, 21, 13, reservedCell);
@@ -330,7 +345,7 @@ public class SurfaceTownLevel extends Level {
         }
     }
 
-    private TownResident residentWithRole(TownResident.Role role) {
+    public TownResident residentWithRole(TownResident.Role role) {
         for (Mob mob : mobs) {
             if (mob instanceof TownResident && ((TownResident)mob).role == role) return (TownResident)mob;
         }

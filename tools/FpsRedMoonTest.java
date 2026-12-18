@@ -205,6 +205,18 @@ public final class FpsRedMoonTest {
         Dungeon.level = Dungeon.newLevel();
         check(Dungeon.level instanceof SurfaceTownLevel, "surface missing");
         for (int pass=0; pass<2; pass++) {
+            SurfaceTownLevel town = (SurfaceTownLevel)Dungeon.level;
+            TownResident dealer = town.residentWithRole(TownResident.Role.DEALER);
+            check(dealer != null && town.passable[dealer.pos] && town.diceRounds == pass, "dealer or dice save");
+            TownResident guest = town.residentWithRole(TownResident.Role.MINER);
+            check(guest != null && !guest.nextDialogue().isEmpty(), "missing guest");
+            Dungeon.hero.pos = dealer.pos + 1;
+            Dungeon.gold = 4;
+            com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownServices.perform(dealer.role, 0, 0, null);
+            check(Dungeon.gold==4 && town.diceRounds==pass, "unfunded wager");
+            Dungeon.gold = 5;
+            com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownServices.perform(dealer.role, pass, 0, null);
+            check((Dungeon.gold==0 || Dungeon.gold==10) && town.diceRounds==pass+1, "dice payout");
             int count=0;
             for (com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob mob : Dungeon.level.mobs) {
                 if (mob instanceof TownResident && ((TownResident)mob).role == TownResident.Role.DZEK_FREE) {

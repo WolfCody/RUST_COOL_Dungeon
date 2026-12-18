@@ -51,6 +51,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_Surf
                 LARGE_COURT_HEIGHT,
                 LEGACY_INN_HEIGHT,
                 PREVIOUS_HEIGHT,
+                dungeon_core::surface_town::HEIGHT,
             ]
             .into_iter()
             .any(|height| len == WIDTH * height)

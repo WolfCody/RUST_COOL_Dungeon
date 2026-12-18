@@ -259,6 +259,11 @@ pub fn build_campaign_grid_mesh_with_roof(
     let modern_town =
         rooftop_enabled && surface_town && dungeon_core::surface_town::modern_height(height);
     let highland = modern_town && height == dungeon_core::surface_town::HEIGHT;
+    // A legacy save can retain its garden if the plot was occupied.
+    let dice_house = surface_town
+        && height == dungeon_core::surface_town::HEIGHT
+        && full_walls[156 * width + 17]
+        && full_walls[162 * width + 23];
     let surface_inn = surface_town && height >= dungeon_core::surface_town::LEGACY_INN_HEIGHT;
     for y in 0..height {
         let mut ceiling_end = 0;
@@ -331,15 +336,17 @@ pub fn build_campaign_grid_mesh_with_roof(
             // Indoor finishes and pit ceilings keep their per-cell geometry.
             // The rooftop needs continuous sky over walls and indoor ceilings.
             // The modern map emits one high canopy after the grid pass.
-            if x >= ceiling_end && !(modern_town && crate::surface_lighting::has_open_sky(x, y)) {
+            if x >= ceiling_end
+                && !(modern_town && crate::surface_lighting::has_open_sky(x, y, dice_house))
+            {
                 ceiling_end = x + 1;
-                if surface_town && crate::surface_lighting::has_open_sky(x, y) {
+                if surface_town && crate::surface_lighting::has_open_sky(x, y, dice_house) {
                     while ceiling_end < width {
                         let next = y * width + ceiling_end;
                         if full_walls[next]
                             || pits[next]
                             || ceiling_heights[next] != ceiling
-                            || !crate::surface_lighting::has_open_sky(ceiling_end, y)
+                            || !crate::surface_lighting::has_open_sky(ceiling_end, y, dice_house)
                         {
                             break;
                         }
@@ -349,7 +356,13 @@ pub fn build_campaign_grid_mesh_with_roof(
                 append_ceiling(&mut vertices, x..ceiling_end, y, ceiling, ceiling_tint)?;
             }
             if surface_town {
-                crate::surface_lighting::paint_cell(&mut vertices[floor_start..], x, y, tile);
+                crate::surface_lighting::paint_cell(
+                    &mut vertices[floor_start..],
+                    x,
+                    y,
+                    tile,
+                    dice_house,
+                );
             }
             if tile == 5 || tile == 6 {
                 let along_y = door_runs_along_y(&full_walls, solid, width, height, x, y);
@@ -500,7 +513,13 @@ pub fn build_campaign_grid_mesh_with_roof(
                 }
             }
             if surface_town {
-                crate::surface_lighting::paint_cell(&mut vertices[wall_start..], x, y, tile);
+                crate::surface_lighting::paint_cell(
+                    &mut vertices[wall_start..],
+                    x,
+                    y,
+                    tile,
+                    dice_house,
+                );
             }
         }
     }

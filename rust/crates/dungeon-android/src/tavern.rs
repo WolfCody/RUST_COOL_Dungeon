@@ -257,6 +257,23 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_scenes_Tave
     }
 }
 
+/// High word: die face, low word: new balance. Zero rejects without a debit.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_mobs_npcs_TownServices_nativeDice(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    seed: i64,
+    round: i64,
+    gold: jint,
+    choice: jint,
+) -> i64 {
+    dungeon_core::surface_town::dice_round(seed, round, gold, choice)
+        .map_or(0, |(face, balance)| {
+            (i64::from(face) << 32) | i64::from(balance)
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

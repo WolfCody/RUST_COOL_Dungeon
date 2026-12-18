@@ -24,7 +24,7 @@ pub(super) fn append(v: &mut Vec<f32>, height: usize) -> Draw {
         UV,
     )?;
     // Use the same finish as an outdoor ceiling.
-    crate::surface_lighting::paint_cell(&mut v[start..], 0, 0, 1);
+    crate::surface_lighting::paint_cell(&mut v[start..], 0, 0, 1, false);
 
     append_solid_box(
         v,

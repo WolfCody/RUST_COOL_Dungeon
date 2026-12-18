@@ -143,7 +143,7 @@ pub fn material_atlas() -> Vec<u8> {
     rgba
 }
 
-fn room_finishes(x: usize, y: usize) -> Option<(Finish, Finish)> {
+fn room_finishes(x: usize, y: usize, dice_house: bool) -> Option<(Finish, Finish)> {
     use Finish::*;
     match (x, y) {
         (2..=8, 2..=7) => Some((Market, Plaster)),
@@ -152,21 +152,22 @@ fn room_finishes(x: usize, y: usize) -> Option<(Finish, Finish)> {
         (16..=22, 11..=17) => Some((Boards, Brick)),
         (13..=23, 52..=61) => Some((Carpet, Oak)),
         (10..=14, 68..=79) => Some((Grocery, Plaster)),
+        (17..=23, 156..=162) if dice_house => Some((Carpet, Oak)),
         (5..=10, 165..=171) => Some((Boards, Oak)),
         _ => None,
     }
 }
 
-pub(crate) fn has_open_sky(x: usize, y: usize) -> bool {
-    room_finishes(x, y).is_none()
+pub(crate) fn has_open_sky(x: usize, y: usize, dice_house: bool) -> bool {
+    room_finishes(x, y, dice_house).is_none()
 }
 
 /// Called only for floor/ceiling and wall sections, before adding props and signs.
 /// UV stores the material ID and brightness. The GPU projects world-space UVs
 /// to keep wood and brick courses level on walls split by a landing or doorway.
-pub(crate) fn paint_cell(vertices: &mut [f32], x: usize, y: usize, tile: i32) {
+pub(crate) fn paint_cell(vertices: &mut [f32], x: usize, y: usize, tile: i32, dice_house: bool) {
     use Finish::*;
-    let room = room_finishes(x, y);
+    let room = room_finishes(x, y, dice_house);
     let brightness = 0.96 + f32::from(noise(x, y)) * 0.003;
     for v in vertices.chunks_exact_mut(WORLD_VERTEX_STRIDE) {
         if v[11] != 1.0 {

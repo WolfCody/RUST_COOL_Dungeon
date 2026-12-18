@@ -43,7 +43,9 @@ public class TownResident extends NPC {
         DZEK_FREE(HeroClass.WOLF_OPERATOR, "Dzek, the free knight",
                 "You kept your word. Look: the sun rises over Wolf Haven, and for the first time in centuries I feel its warmth.",
                 "The Amulet lent me power, but stole my will. My true magic opens roads instead of closing them.",
-                "I shall guard this city by choice, not by oath. May your blade rest, my friend.");
+                "I shall guard this city by choice, not by oath. May your blade rest, my friend."),
+        DEALER(null, "Ivory Dice", "Low or high?"),
+        MINER(HeroClass.ROGUE, "Old Finn", "The mine is quiet.", "Listen to the dice.", "Time to go home.");
 
         public final HeroClass heroClass;
         public final String title;
@@ -55,7 +57,7 @@ public class TownResident extends NPC {
         }
         public boolean isService() {
             return this == MEDIC || this == INNKEEPER || this == QUARTERMASTER
-                    || this == CONTRACT_AGENT || this == GROCER;
+                    || this == CONTRACT_AGENT || this == GROCER || this == DEALER;
         }
         public boolean isGuard() { return this == GUARD_REIN || this == GUARD_BROOK; }
         public int armorTier() { return isGuard() ? 4 : heroClass == null ? 0 : 1; }

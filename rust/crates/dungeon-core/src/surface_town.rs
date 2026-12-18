@@ -233,9 +233,36 @@ fn append_highlands(map: &mut [i32], tiles: TownTiles) {
     map[7 + 170 * WIDTH] = tiles.barricade;
     map[3 + 174 * WIDTH] = tiles.barricade;
     // Small garden and sitting stones, outside all routes.
-    for (x, y) in [(18, 160), (18, 165), (20, 170), (19, 176)] {
+    for (x, y) in [(18, 165), (20, 170), (19, 176)] {
         map[x + y * WIDTH] = tiles.statue;
     }
+    dice_house(map, tiles);
+}
+
+fn dice_house(map: &mut [i32], t: TownTiles) {
+    building(map, (17, 156), (23, 162), (20, 162), t);
+    fill(map, (18, 163), (20, 163), t.paving);
+    for x in [18, 22] {
+        map[x + 159 * WIDTH] = t.barricade;
+    }
+}
+
+/// A separate random stream per accepted wager. Never advance dungeon RNG.
+pub fn dice_round(seed: i64, round: i64, gold: i32, choice: i32) -> Option<(i32, i32)> {
+    use crate::rng::{scramble_seed, JavaRandom};
+    const STAKE: i32 = 5;
+    if !(0..i64::MAX).contains(&round)
+        || !(0..=1).contains(&choice)
+        || !(STAKE..=i32::MAX - STAKE).contains(&gold)
+    {
+        return None;
+    }
+    let mut rng = JavaRandom::new(scramble_seed(
+        seed ^ round.wrapping_mul(0x6a09e667f3bcc909) ^ 0x44494345,
+    ));
+    let face = 1 + rng.next_i32_bound(6);
+    let won = (face > 3) == (choice == 1);
+    Some((face, gold + if won { STAKE } else { -STAKE }))
 }
 
 fn append_inn(map: &mut [i32], tiles: TownTiles) {
@@ -261,6 +288,28 @@ fn append_inn(map: &mut [i32], tiles: TownTiles) {
 /// Preserve every saved index. The new road cuts through the original
 /// boundary and (for 63-row towns) unused solid rock west of the inn.
 pub fn extend_legacy_town(previous: &[i32], tiles: TownTiles) -> Option<Vec<i32>> {
+    if previous.len() == WIDTH * HEIGHT {
+        // Only upgrade an untouched east garden. Preserve user-edited maps.
+        if previous[GATE] != tiles.exit {
+            return None;
+        }
+        for y in 156..=163 {
+            let range = if y == 163 { 18..=20 } else { 17..=23 };
+            for x in range {
+                let expected = if (x, y) == (18, 160) {
+                    tiles.statue
+                } else {
+                    tiles.grass
+                };
+                if previous[x + y * WIDTH] != expected {
+                    return None;
+                }
+            }
+        }
+        let mut map = previous.to_vec();
+        dice_house(&mut map, tiles);
+        return Some(map);
+    }
     let height = match previous.len() {
         n if n == WIDTH * LEGACY_HEIGHT => LEGACY_HEIGHT,
         n if n == WIDTH * SMALL_COURT_HEIGHT => SMALL_COURT_HEIGHT,
@@ -339,6 +388,33 @@ mod tests {
             barricade: 8,
             water: 9,
             exit: 10,
+        }
+    }
+
+    #[test]
+    fn dice_house_upgrade_and_fair_payouts() {
+        let t = tiles();
+        let map = new_town(t);
+        let mut old = map.clone();
+        fill(&mut old, (17, 156), (23, 162), t.grass);
+        fill(&mut old, (18, 163), (20, 163), t.grass);
+        old[18 + 160 * WIDTH] = t.statue;
+        assert_eq!(extend_legacy_town(&old, t).unwrap(), map);
+        assert!(extend_legacy_town(&map, t).is_none());
+        old[20 + 158 * WIDTH] = t.water;
+        assert!(extend_legacy_town(&old, t).is_none());
+        let mut faces = [0; 6];
+        for n in 0..6000 {
+            let (face, low) = dice_round(72, n, 5, 0).unwrap();
+            let (same, high) = dice_round(72, n, 5, 1).unwrap();
+            assert_eq!(face, same);
+            assert_eq!(low + high, 10);
+            assert_eq!(low == 10, face <= 3);
+            faces[face as usize - 1] += 1;
+        }
+        assert!(faces.iter().all(|&x| (850..1150).contains(&x)));
+        for (gold, choice) in [(4, 0), (i32::MAX, 1), (5, 2)] {
+            assert!(dice_round(72, 0, gold, choice).is_none());
         }
     }
 

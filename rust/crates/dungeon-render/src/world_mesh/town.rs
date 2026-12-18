@@ -112,6 +112,7 @@ pub(super) fn append_details(
         (19, 7, "АРХИВ", [0.04, 0.13, 0.18, PROP_MATERIAL]),
         (5, 11, "МЕД + СКЛАД", [0.035, 0.17, 0.11, PROP_MATERIAL]),
         (19, 11, "ВОЮЩИЙ ВОЛК", [0.22, 0.052, 0.031, PROP_MATERIAL]),
+        (20, 162, "КОСТИ", [0.02, 0.14, 0.11, PROP_MATERIAL]),
         (12, 68, "ПЯТЁРОЧКА", [0.36, 0.021, 0.017, PROP_MATERIAL]),
     ] {
         let cell = x + y * WIDTH;
@@ -276,6 +277,36 @@ pub(super) fn append_furniture(
             groceries(v, x, y, floor, id)?;
         }
         (13, 70, 13) => register(v, x, y, floor)?,
+        (18 | 22, 159, 13) => {
+            let x = x as f32;
+            let y = y as f32;
+            let mut piece = |a: Point, b: Point, c| {
+                append_solid_box(
+                    v,
+                    [x + a[0], y + a[1], floor + a[2]],
+                    [x + b[0], y + b[1], floor + b[2]],
+                    c,
+                )
+            };
+            piece([0.32, 0.32, 0.], [0.68, 0.68, 0.78], OAK)?;
+            piece([0.04, 0.04, 0.78], [0.96, 0.96, 0.86], BRASS)?;
+            piece(
+                [0.08, 0.08, 0.86],
+                [0.92, 0.92, 0.88],
+                [0.015, 0.22, 0.13, PROP_MATERIAL],
+            )?;
+            for u in [0.27, 0.54] {
+                piece([u, 0.41, 0.88], [u + 0.15, 0.56, 1.03], BONE)?;
+                for d in [0.03, 0.10] {
+                    piece(
+                        [u + d, 0.41 + d, 1.03],
+                        [u + d + 0.025, 0.435 + d, 1.036],
+                        BLACK,
+                    )?;
+                }
+            }
+            piece([0.16, 0.18, 0.88], [0.27, 0.29, 1.12], AMBER)?;
+        }
         (18, 160 | 165, 25) | (20, 170, 25) | (19, 176, 25) => pine(v, x, y, floor)?,
         (6, 166, 13) => {
             // Fireplace in the cottage's actual blocked furniture cell.
@@ -786,7 +817,23 @@ impl Sign {
 }
 
 fn facade(v: &mut Mesh, x: usize, y: usize, title: &str, tint: Color) -> Draw {
-    let south = y == 7;
+    if y == 162 {
+        // Stepped slate eaves and a brass ridge above the gaming hall.
+        for i in 0..5 {
+            let inset = i as f32 * 0.68;
+            let z = 2.76 + i as f32 * 0.24;
+            append_solid_box(
+                v,
+                [16.85 + inset, 155.85 + inset, z],
+                [24.15 - inset, 163.15 - inset, z + 0.24],
+                if i == 4 { BRASS } else { BLACK },
+            )?;
+        }
+        for x in [18.5, 22.5] {
+            lantern(v, [x, 163.17, 2.05])?;
+        }
+    }
+    let south = matches!(y, 7 | 162);
     let wall = if south { y as f32 + 1. } else { y as f32 };
     let sign = Sign {
         center: [x as f32 + 0.5, wall, 2.46],
@@ -1054,7 +1101,7 @@ mod tests {
             }
         }
         // 5 fires, 12 lamps, 3 pines, a fountain, 8 shelves, a till.
-        assert_eq!(count, 37);
+        assert_eq!(count, 38);
     }
 
     #[test]

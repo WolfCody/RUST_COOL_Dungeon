@@ -38,6 +38,7 @@ public final class TownServices {
 
     public static String option(TownResident.Role role, int action) {
         switch (role) {
+            case DEALER: return text(action == 0 ? "low" : "high");
             case GROCER: return text(action == 0 ? "steak" : "groceries", Grocery.PRICES[action]);
             case MEDIC: return text("treat", action == 0 ? 20 : 40, action == 0 ? 30 : 50);
             case INNKEEPER: return action == 0 ? text("meal", 20) : text("rest", INN_REST_PRICE);
@@ -52,6 +53,7 @@ public final class TownServices {
         if (level == null) return text("unavailable");
         Hero hero = Dungeon.hero;
         switch (role) {
+            case DEALER: return text("dice", Dungeon.gold);
             case GROCER: return text("checkout", Dungeon.gold);
             case MEDIC: return text("medic_status", Dungeon.gold, hero.HP, hero.HT);
             case INNKEEPER:
@@ -77,6 +79,7 @@ public final class TownServices {
         SurfaceTownLevel level = town();
         if (level == null || action < 0 || action > 1) return text("unavailable");
         switch (role) {
+            case DEALER: return playDice(level, action);
             case GROCER: return buyGroceries(action);
             case MEDIC:
                 return treatment(action == 0 ? 30 : 50, action == 0 ? 20 : 40, 0, heal);
@@ -88,6 +91,20 @@ public final class TownServices {
                 return claim(level, action == 0);
             default: return text("unavailable");
         }
+    }
+
+    private static native long nativeDice(long seed, long round, int gold, int choice);
+
+    private static String playDice(SurfaceTownLevel town, int action) {
+        TownResident dealer = town.residentWithRole(TownResident.Role.DEALER);
+        if (dealer == null || town.distance(Dungeon.hero.pos, dealer.pos) > 3)
+            return text("unavailable");
+        long receipt = nativeDice(Dungeon.seed, town.diceRounds, Dungeon.gold, action);
+        if (receipt == 0) return text(Dungeon.gold < 5 ? "no_gold" : "unavailable", 5);
+        boolean won = (int)receipt > Dungeon.gold;
+        Dungeon.gold = (int)receipt;
+        town.diceRounds++;
+        return text(won ? "dice_win" : "dice_loss", (int)(receipt >>> 32));
     }
 
     // The price and number of items in the offer come from the same Rust quote
