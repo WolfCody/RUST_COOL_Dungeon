@@ -24,7 +24,7 @@ From phase II, Dzek can lead a retreat or strafe with three parallel claw lanes.
 
 ### Secret ending (spoilers)
 
-Carry the unused King's Crown in the backpack to the first greeting. Choose **Show the crown** and **Give the crown**. Backing out costs nothing. The three shots follow the saved boss clock for 8.8 seconds. Dzek spares the operator, leaves all ordnance intact, unlocks the stairs and grants 1,500 gold plus the usual Amulet. The existing full-pack fallback still applies. This does not recruit the freed knight. LAB simulates the crown without touching the campaign.
+Carry the unused King's Crown in the backpack to the first greeting. Choose **Show the crown** and **Give the crown**. Backing out costs nothing. The three shots follow the saved boss clock for 8.8 seconds. Dzek spares the operator, leaves all ordnance intact, unlocks the stairs and grants 1,000,000 gold plus the usual Amulet. The existing full-pack fallback still applies. This does not recruit the freed knight. LAB simulates the crown without touching the campaign.
 
 ## Verification
 

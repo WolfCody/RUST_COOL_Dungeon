@@ -629,6 +629,53 @@ impl Airborne {
     }
 }
 
+// Only the dedicated Red Moon training session installs this gesture.
+// A full lateral push, neutral and second push can all be one continuous touch.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+struct LabStep {
+    armed: f32,
+    side: f32,
+    held: bool,
+    remaining: f32,
+    cooldown: f32,
+    velocity: Vec2,
+}
+
+impl LabStep {
+    const RECOVERY: f32 = 1.15;
+    const DURATION: f32 = 0.16;
+
+    fn tick(&mut self, dt: f32, input: ControlInput, right: Vec2) -> Option<Vec2> {
+        self.cooldown = (self.cooldown - dt).max(0.);
+        self.armed = (self.armed - dt).max(0.);
+        let x = input.move_right;
+        if x.abs() < 0.28 {
+            self.held = false;
+        } else if !self.held && x.abs() >= 0.72 && input.move_forward.abs() <= 0.42 {
+            self.held = true;
+            if self.cooldown == 0. {
+                if self.armed > 0. && self.side == x.signum() {
+                    self.remaining = Self::DURATION;
+                    self.cooldown = Self::RECOVERY;
+                    self.velocity = right.scaled(x.signum() * 1.85 / Self::DURATION);
+                    self.armed = 0.;
+                } else {
+                    self.side = x.signum();
+                    self.armed = 0.31;
+                }
+            }
+        }
+        if self.remaining <= 0. {
+            return None;
+        }
+        // Integrate a decelerating step without leaking burst speed into a jump.
+        let before = self.remaining;
+        self.remaining = (before - dt).max(0.);
+        let weight = (before + self.remaining) / Self::DURATION * ((before - self.remaining) / dt);
+        Some(self.velocity.scaled(weight))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlayerController {
     position: Vec2,
@@ -640,6 +687,7 @@ pub struct PlayerController {
     pitch_radians: f32,
     recoil_yaw_offset: f32,
     recoil_pitch_offset: f32,
+    lab_step: Option<LabStep>,
     config: ControllerConfig,
 }
 
@@ -670,6 +718,7 @@ impl PlayerController {
             pitch_radians: 0.0,
             recoil_yaw_offset: 0.0,
             recoil_pitch_offset: 0.0,
+            lab_step: None,
             config,
         })
     }
@@ -678,8 +727,21 @@ impl PlayerController {
         self.position
     }
 
+    pub(crate) fn enable_lab_step(&mut self) {
+        self.lab_step = Some(LabStep::default());
+    }
+
+    pub fn lab_step_readiness(self) -> f32 {
+        self.lab_step
+            .map_or(0., |d| 1. - d.cooldown / LabStep::RECOVERY)
+    }
+
     /// Sleep interrupts horizontal movement but must not cancel a jump or fall.
     pub(crate) fn stop_ground_motion(&mut self) {
+        if let Some(d) = &mut self.lab_step {
+            d.remaining = 0.;
+            d.armed = 0.;
+        }
         if self.grounded() {
             self.velocity = Vec2::default();
         }
@@ -988,6 +1050,14 @@ impl PlayerController {
             Vec2::default()
         };
         let body_height = self.config.eye_height + 0.25;
+        if levitating || !self.grounded() || input.jump_pressed {
+            if let Some(d) = &mut self.lab_step {
+                d.armed = 0.;
+                d.remaining = 0.;
+                d.cooldown = (d.cooldown - delta_seconds).max(0.);
+                d.held = right_axis.abs() > 0.28;
+            }
+        }
         if levitating {
             let radius = self.config.collision_radius;
             let allow_chasm = self
@@ -1076,7 +1146,14 @@ impl PlayerController {
         } else {
             self.config.ground_friction
         };
-        self.velocity = move_towards(self.velocity, target_velocity, response * delta_seconds);
+        let step = self
+            .lab_step
+            .as_mut()
+            .and_then(|d| d.tick(delta_seconds, input, right));
+        self.velocity = match step {
+            Some(v) => v.scaled(speed_multiplier.min(1.)),
+            None => move_towards(self.velocity, target_velocity, response * delta_seconds),
+        };
         let radius = self.config.collision_radius;
         self.advance_horizontal(
             delta_seconds,
@@ -1084,6 +1161,9 @@ impl PlayerController {
             |_| true,
         );
 
+        if step.is_some() {
+            self.velocity = Vec2::default();
+        }
         if let Some(target_floor) = collision.floor_height_at(self.position) {
             let response = 1.0 - (-15.0 * delta_seconds).exp();
             self.floor_height += (target_floor - self.floor_height) * response;
@@ -2014,6 +2094,40 @@ mod tests {
             .unwrap();
         assert!(player.yaw_radians() > 0.0);
         assert!((player.pitch_radians() - 1.45).abs() < 0.0001);
+    }
+
+    #[test]
+    fn lab_step_requires_two_matching_pushes_respects_walls_and_keeps_aim() {
+        let mut map = open_map();
+        let start =
+            PlayerController::new(Vec2::new(10., 10.), 0., ControllerConfig::default()).unwrap();
+        let run = |mut p: PlayerController, grid: &[bool], side: f32| {
+            for x in [1., 0., side].into_iter().chain([0.; 20]) {
+                p.update(
+                    1. / 120.,
+                    ControlInput {
+                        move_right: x,
+                        ..ControlInput::default()
+                    },
+                    collision(grid),
+                )
+                .unwrap();
+            }
+            p
+        };
+        assert!((run(start, &map, 1.).position.x - 10.).abs() < 0.1);
+        let mut lab = start;
+        lab.enable_lab_step();
+        assert_eq!(run(lab, &map, -1.).lab_step_readiness(), 1.);
+        let end = run(lab, &map, 1.);
+        assert!((end.position.x - 11.85).abs() < 0.03);
+        assert_eq!(end.yaw_radians(), 0.);
+        assert!(end.lab_step_readiness() < 0.2);
+        assert!((run(end, &map, 1.).position.x - end.position.x).abs() < 0.1);
+        for y in 0..20 {
+            map[y * 20 + 11] = true;
+        }
+        assert!(run(lab, &map, 1.).position.x < 11.);
     }
 
     #[test]

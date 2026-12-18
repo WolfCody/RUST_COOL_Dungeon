@@ -58,6 +58,7 @@ public class TitleScene extends PixelScene {
     }
 
     static void openSettings() {
+        WndSettings.last_index = 6;
         ShatteredPixelDungeon.scene().addToFront(new WndSettings());
     }
 

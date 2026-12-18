@@ -71,7 +71,21 @@ public class SPDSettings extends GameSettings {
 		put("wolf_dev_console", enabled);
 	}
 
-	/** Experimental touch buttons; changed from the title-screen LAB only. */
+	private static final int[] WORLD_SIZES = {480, 720, 960, 1280};
+	public static int wolfWorldWidth() {
+		return WORLD_SIZES[getInt("wolf_resolution", 1, 0, WORLD_SIZES.length-1)];
+	}
+	public static void cycleWolfResolution() {
+		put("wolf_resolution", (getInt("wolf_resolution", 1, 0, WORLD_SIZES.length-1)+1) % WORLD_SIZES.length);
+	}
+	public static int wolfFilm() { return getInt("wolf_film", 100, 0, 100); }
+	public static void wolfFilm(int value) { put("wolf_film", value); }
+	public static int wolfLook() { return getInt("wolf_look", 100, 50, 150); }
+	public static void wolfLook(int value) { put("wolf_look", value); }
+	public static boolean wolfSmooth() { return getBoolean("wolf_smooth", false); }
+	public static void wolfSmooth(boolean value) { put("wolf_smooth", value); }
+
+	/** Optional shoulder lean pads. */
 	public static boolean wolfTouchLean() {
 		return getBoolean("wolf_touch_lean", false);
 	}

@@ -11,8 +11,11 @@ import com.watabou.utils.PlatformSupport.SpatialTrackEvents;
  * Keep the outgoing track until the new decoder is ready. */
 final class FpsScore implements SpatialTrackEvents {
     private static final String[] ASSETS = { null, "music/under_the_stone.ogg",
-            "music/blood_meridian.ogg", "music/saiga_requiem.ogg" };
-    private static final float[] LEVEL = { 0f, .43f, .40f, .49f };
+            "music/blood_meridian.ogg", "music/saiga_requiem.ogg",
+            "music/third_watch.ogg", "music/hollow_veins.ogg", "music/ashen_foundry.ogg",
+            "music/no_sun_below.ogg", "music/blind_orbit.ogg", "music/first_light.ogg",
+            "music/last_shift.ogg" };
+    private static final float[] LEVEL = { 0f, .43f, .40f, .49f, .43f, .45f, .40f, .43f, .40f, .45f, .43f };
     private SpatialTrack player, pending;
     private int requested, playing;
     private float volume, sent = -1f;

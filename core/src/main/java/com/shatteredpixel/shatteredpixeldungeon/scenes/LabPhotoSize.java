@@ -2,7 +2,7 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 /** Native landscape framing, with bounded one-shot world, output and readback buffers. */
-final class LabPhotoSize {
+public final class LabPhotoSize {
     private LabPhotoSize() {}
 
     static int width(int screenWidth, int screenHeight) {
@@ -12,7 +12,7 @@ final class LabPhotoSize {
         return (int)Math.min(preferred, 1440L * width / height);
     }
 
-    static int height(int targetWidth, int screenWidth, int screenHeight) {
+    public static int height(int targetWidth, int screenWidth, int screenHeight) {
         float aspect = Math.max(1f, (float)screenWidth / Math.max(screenHeight, 1));
         return Math.max(1, Math.round(targetWidth / aspect));
     }

@@ -299,6 +299,7 @@ public final class RustFpsScene extends PixelScene {
 
     private float moveForward;
     private float moveRight;
+    private float touchSensitivity;
     private float lookDeltaX;
     private float lookDeltaY;
     private final FpsFireInput fireInput = new FpsFireInput();
@@ -430,7 +431,38 @@ public final class RustFpsScene extends PixelScene {
     private float bossTickSeconds;
     private FpsBossIntro bossIntro;
     private float kingActionTicks;
+    private int yogEye = -1;
     private float yogActionTicks;
+
+    /** Fired by the real death callback only. Loading a cleared floor leaves both stairs usable. */
+    public void onYogDefeated(int eye) {
+        if (yogEye < 0 && live && bridge != null && activeLevelSnapshot != null
+                && activeLevelSnapshot.isCurrentFloor() && Dungeon.level instanceof HallsBossLevel
+                && Dungeon.depth == 25 && Dungeon.branch == 0 && !Dungeon.level.locked
+                && Dungeon.hero != null && Dungeon.hero.isAlive()) {
+            yogEye = eye;
+            clearInputState();
+        }
+    }
+
+    private boolean presentYogGate() {
+        if (yogEye < 0) return false;
+        if (Game.switchingScene() || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null
+                || !Dungeon.hero.isAlive() || Dungeon.level.locked) {
+            yogEye = -1;
+            return false;
+        }
+        if (bridge.yogGateFrame() == null) {
+            com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.TELEPORT);
+            clearInputState();
+        }
+        int status = bridge.advanceYogGate(yogEye, Game.elapsed);
+        if (status == 1) return true;
+        yogEye = -1;
+        clearInputState();
+        if (status == 2) activateCampaignTransition(Dungeon.level.exit(), null, false, true);
+        return true;
+    }
     private boolean bossRayWarning;
     private boolean bossRayDanger;
     private boolean gooChargeWarning;
@@ -955,6 +987,7 @@ public final class RustFpsScene extends PixelScene {
     public void create() {
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: begin");
         touchLeanEnabled = SPDSettings.wolfTouchLean();
+        touchSensitivity = SPDSettings.wolfLook() / 100f;
         // Release cached classic GPU textures before building the FPS HUD/world.
         // Asset wrappers survive and any needed texture uploads on first bind.
         com.watabou.gltextures.TextureCache.evictFileTextures();
@@ -1040,7 +1073,7 @@ public final class RustFpsScene extends PixelScene {
             loadoutOwner = Dungeon.hero;
             mirroredCripple = bridge.state()[RustFpsBridge.STATUS_CRIPPLE_SECONDS];
             if (!resumedAlchemy && loadoutOwner != null) {
-                bridge.restoreCampaignLoadout(loadoutOwner.fpsCampaignLoadout());
+                bridge.bindOperator(loadoutOwner.heroClass.operatorId, loadoutOwner.fpsCampaignLoadout());
             }
         }
         if (live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor() && Dungeon.hero != null) {
@@ -4833,6 +4866,7 @@ public final class RustFpsScene extends PixelScene {
         if (ascensionPromptOpen() || reunionVignette != null || bridge == null || runtimeFailure != null) {
             return;
         }
+        if (presentYogGate()) return;
         if (clawMetrics[0] != Gdx.graphics.getWidth() || clawMetrics[1] != Gdx.graphics.getHeight()
                 || clawMetrics[2] != Gdx.graphics.getSafeInsetLeft()
                 || clawMetrics[3] != Gdx.graphics.getSafeInsetTop()
@@ -5238,7 +5272,7 @@ public final class RustFpsScene extends PixelScene {
                     endY = state[RustFpsBridge.PLAYER_Y];
                 }
 
-                if (interactionRequested && Dungeon.hero.isAlive()
+                if (yogEye < 0 && interactionRequested && Dungeon.hero.isAlive()
                         && !playerAsleep()
                         && state[RustFpsBridge.PLAYER_GROUNDED] > 0.5f) {
                     FpsInteractionTarget target = currentInteractionTarget(state);
@@ -5403,6 +5437,10 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private boolean activateCampaignTransition(int cell, LevelTransition confirmedAscension, boolean fromLift) {
+        return activateCampaignTransition(cell, confirmedAscension, fromLift, false);
+    }
+
+    private boolean activateCampaignTransition(int cell, LevelTransition confirmedAscension, boolean fromLift, boolean fromEye) {
         Level level = Dungeon.level;
         Hero hero = Dungeon.hero;
         int width = level == null ? 0 : level.width();
@@ -5410,7 +5448,7 @@ public final class RustFpsScene extends PixelScene {
         long cellCount = (long)width * height;
         if (bridge == null || activeLevelSnapshot == null || level == null || hero == null
                 || !hero.isAlive() || level.locked || !activeLevelSnapshot.isCurrentFloor()
-                || (hasValidFpsFrame && bridge.state()[RustFpsBridge.PLAYER_GROUNDED] < 0.5f)
+                || (!fromEye && hasValidFpsFrame && bridge.state()[RustFpsBridge.PLAYER_GROUNDED] < 0.5f)
                 || width <= 0 || height <= 0 || cell < 0 || (long)cell >= cellCount) {
             return false;
         }
@@ -5440,10 +5478,13 @@ public final class RustFpsScene extends PixelScene {
         // Revalidate at activation time: the selected cell must still be the
         // Rust-computed forward tile or the tile directly under the player.
         int facingCell = bridge.facingCell();
-        if (cell != facingCell && cell != currentCell) {
+        if (fromEye) {
+            if (!(level instanceof HallsBossLevel) || Dungeon.depth != 25 || Dungeon.branch != 0
+                    || cell != level.exit() || transition.type != LevelTransition.Type.REGULAR_EXIT
+                    || transition.destDepth != Dungeon.RED_MOON_DEPTH || level.map[cell] != Terrain.EXIT) return false;
+        } else if ((cell != facingCell && cell != currentCell) || bridge.throwVisible()) {
             return false;
         }
-        if (bridge.throwVisible()) return false;
         if (!fromLift && isCampaignLift(transition)
                 && bridge.campaignLift(transition.destDepth, cell, 0f) == 1) {
             liftTransition = transition;
@@ -5621,12 +5662,14 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean keyDown(int keycode) {
+            if (yogEye >= 0) return true;
             if (bossIntro != null) bossIntro.dismissOnPress();
             return false;
         }
 
         @Override
         public boolean touchDown(int screenX, int screenY, int pointer, int button) {
+            if (yogEye >= 0) return true;
             if (bossIntro != null) bossIntro.dismissOnPress();
             if (inCabin && runtimeFailure == null) return true;
             if (campaignDialogue || ascensionPromptOpen()) return false;
@@ -6069,8 +6112,8 @@ public final class RustFpsScene extends PixelScene {
                 handled = true;
             }
             if (pointer == fireInput.lookPointer()) {
-                lookDeltaX += screenX - lookLastX;
-                lookDeltaY += screenY - lookLastY;
+                lookDeltaX += (screenX - lookLastX) * touchSensitivity;
+                lookDeltaY += (screenY - lookLastY) * touchSensitivity;
                 lookLastX = screenX;
                 lookLastY = screenY;
                 handled = true;
@@ -6348,7 +6391,10 @@ public final class RustFpsScene extends PixelScene {
                             && !dzekInspectionOpen() && !devConsoleOpen && !radioShopOpen && !inventoryOpen;
                 }
 
-                if (inCabin) {
+                if (bridge.yogGateFrame() != null) {
+                    positionInteractionLabel(null);
+                    if (bossIntro != null) bossIntro.visible = false;
+                } else if (inCabin) {
                     positionInteractionLabel(null);
                     hideOverlayLabels();
                     weaponReadout.visible = false;
@@ -6495,10 +6541,12 @@ public final class RustFpsScene extends PixelScene {
                 radius = stick.h(height) * .5f;
                 x = stick.x(width) + stick.w(width) * .5f;
                 y = stick.bottom(height) + radius;
+                drawStepCharge(shapes, x, y, radius);
                 FpsClawHud.stick(shapes, x, y, radius, moveRight, moveForward,
                         dragging, dragging && touchInput.movementSprinting);
                 return;
             }
+            drawStepCharge(shapes, x, y, radius);
             shapes.setColor(0.65f, 0.65f, 0.60f, dragging ? 0.24f : 0.13f);
             shapes.circle(x, y, radius, 24);
             if (dragging && touchInput.movementSprinting) {
@@ -6508,6 +6556,14 @@ public final class RustFpsScene extends PixelScene {
             }
             shapes.circle(x + moveRight * radius * 0.68f,
                     y + moveForward * radius * 0.68f, radius * 0.34f, 16);
+        }
+
+        private void drawStepCharge(ShapeRenderer renderer, float x, float y, float radius) {
+            if (!redMoon || bridge == null || bridge.moonBossFrame() == null) return;
+            float charge = bridge.moonBossFrame()[RustFpsBridge.MOON_STEP];
+            if (charge >= 1f) renderer.setColor(.48f,.96f,.84f,.84f);
+            else renderer.setColor(1f,.69f,.30f,.8f);
+            renderer.rect(x - radius * .70f, y - radius * 1.1f, radius * 1.4f * charge, radius * .044f);
         }
 
         private void drawActionButton(ShapeRenderer renderer, FpsHudLayout.Rect rect,

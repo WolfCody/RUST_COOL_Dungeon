@@ -5,7 +5,7 @@ use dungeon_render::{moon_avatar, world_mesh::red_moon as court};
 
 const SAVE: usize = 32;
 const HUD: usize = moon_avatar::PALETTE_FLOATS;
-const FRAME: usize = HUD + 17;
+const FRAME: usize = HUD + 18;
 
 // Cinematic presentation follows only the saved boss clock, not wall time.
 // Ease in/out on the first/last beats of the ritual so resuming a save
@@ -50,6 +50,29 @@ pub(super) fn blade_cue(action: i32) -> u32 {
     sound as u32
 }
 
+fn floor_score(depth: i32, branch: i32) -> jint {
+    match depth {
+        1..=5 | 26 => 1,
+        6..=10 => 4,
+        11..=15 if branch != 0 => 10,
+        11..=15 => 5,
+        16..=20 => 6,
+        21..=24 => 7,
+        25 => 8,
+        27.. => 9,
+        _ => 0,
+    }
+}
+
+#[test]
+fn floor_playlist() {
+    assert_eq!(
+        [0, 1, 5, 6, 10, 11, 15, 16, 20, 21, 24, 25, 26, 27].map(|d| floor_score(d, 0)),
+        [0, 1, 1, 4, 4, 5, 5, 6, 6, 7, 7, 8, 1, 9]
+    );
+    assert_eq!(floor_score(13, 1), 10);
+}
+
 impl AndroidFpsSession {
     /// Select a streamed asset using the committed simulation state. No
     /// second combat clock, including after restoring a phase-III save.
@@ -61,7 +84,8 @@ impl AndroidFpsSession {
             Some(boss) if boss.action == 1 || boss.hp == 0 => 1,
             Some(boss) if boss.phase() == 3 => 3,
             Some(_) => 2,
-            None if self.depth > 0 || self.moon_court => 1,
+            None if self.moon_court => 1,
+            None if self.depth > 0 => floor_score(self.depth, self.branch),
             _ => 0, // Keep Wolf Haven's spatial jukebox and equipment labs independent.
         }
     }
@@ -186,6 +210,7 @@ impl AndroidFpsSession {
             u8::from(boss.sealed()) as f32,
             cinematic_weight(boss.action, boss.progress()),
             boss.gold_reward() as f32,
+            self.runtime.player_controller().lab_step_readiness(),
         ]);
         Some(boss.save())
     }

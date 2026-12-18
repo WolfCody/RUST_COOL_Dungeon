@@ -90,13 +90,13 @@ import com.watabou.utils.DeviceCompat;
 
 public enum HeroClass {
 
-	WARRIOR( HeroSubClass.BERSERKER, HeroSubClass.GLADIATOR ),
-	MAGE( HeroSubClass.BATTLEMAGE, HeroSubClass.WARLOCK ),
-	ROGUE( HeroSubClass.ASSASSIN, HeroSubClass.FREERUNNER ),
-	HUNTRESS( HeroSubClass.SNIPER, HeroSubClass.WARDEN ),
-	DUELIST( HeroSubClass.CHAMPION, HeroSubClass.MONK ),
-	CLERIC( HeroSubClass.PRIEST, HeroSubClass.PALADIN ),
-	WOLF_OPERATOR( HeroSubClass.BERSERKER, HeroSubClass.GLADIATOR );
+	WARRIOR( 1, HeroSubClass.BERSERKER, HeroSubClass.GLADIATOR ),
+	MAGE( 2, HeroSubClass.BATTLEMAGE, HeroSubClass.WARLOCK ),
+	ROGUE( 3, HeroSubClass.ASSASSIN, HeroSubClass.FREERUNNER ),
+	HUNTRESS( 4, HeroSubClass.SNIPER, HeroSubClass.WARDEN ),
+	DUELIST( 5, HeroSubClass.CHAMPION, HeroSubClass.MONK ),
+	CLERIC( 6, HeroSubClass.PRIEST, HeroSubClass.PALADIN ),
+	WOLF_OPERATOR( 7, HeroSubClass.BERSERKER, HeroSubClass.GLADIATOR );
 
 	// The custom Wolf Operator sheet is optional until a valid 256x128 PNG is present.
 	// Keep the class playable when a bad/partially-written asset slips into an Android build.
@@ -124,7 +124,11 @@ public enum HeroClass {
 
 	private HeroSubClass[] subClasses;
 
-	HeroClass( HeroSubClass...subClasses ) {
+	/** Stable field-unit id. Keep the original enum names in saves and badges. */
+	public final int operatorId;
+
+	HeroClass( int operatorId, HeroSubClass...subClasses ) {
+		this.operatorId = operatorId;
 		this.subClasses = subClasses;
 	}
 
@@ -360,25 +364,10 @@ public enum HeroClass {
 		}
 	}
 
-	public String splashArt(){
-		switch (this) {
-			case WARRIOR: default:
-				return Assets.Splashes.WARRIOR;
-			case MAGE:
-				return Assets.Splashes.MAGE;
-			case ROGUE:
-				return Assets.Splashes.ROGUE;
-			case HUNTRESS:
-				return Assets.Splashes.HUNTRESS;
-			case DUELIST:
-				return Assets.Splashes.DUELIST;
-			case CLERIC:
-				return Assets.Splashes.CLERIC;
-			case WOLF_OPERATOR:
-				return Assets.Splashes.WOLF_OPERATOR;
-		}
+	public String splashArt() {
+		return this == WOLF_OPERATOR ? Assets.Splashes.WOLF_OPERATOR : Assets.Splashes.FIELD_UNIT;
 	}
-	
+
 	public boolean isUnlocked(){
 		//always unlock on debug builds
 		if (DeviceCompat.isDebug()) return true;

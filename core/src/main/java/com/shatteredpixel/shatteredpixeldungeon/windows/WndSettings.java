@@ -74,7 +74,7 @@ public class WndSettings extends WndTabbed {
 	private AudioTab    audio;
 	private LangsTab    langs;
 
-	public static int last_index = 0;
+	public static int last_index = 6;
 
 	public WndSettings() {
 		super();
@@ -191,11 +191,23 @@ public class WndSettings extends WndTabbed {
 		};
 		add( langsTab );
 
+		// Keep the existing tab identifiers stable, including when a keyboard is detached.
+		height = Math.max(height, PixelScene.landscape() ? 126 : 170);
+		WolfSettings field = new WolfSettings(width, (int)Math.ceil(height));
+		add(field);
+		add(new IconTab(Icons.get(Icons.TARGET)) {
+			@Override protected void select(boolean value) {
+				super.select(value);
+				field.visible = field.active = value;
+				if (value) last_index = 6;
+			}
+		});
+		chrome.hardlight(0x547F79);
 		resize(width, (int)Math.ceil(height));
 
 		layoutTabs();
 
-		if (tabs.size() == 5 && last_index >= 3){
+		if (tabs.size() == 6 && last_index >= 3){
 			//input tab isn't visible
 			select(last_index-1);
 		} else {

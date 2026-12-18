@@ -17,6 +17,7 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
+import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.NPC;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsEnemySpriteCatalog;
@@ -41,8 +42,10 @@ import java.util.Map;
  */
 public final class FpsGpuRenderer implements AutoCloseable {
 
-    private static final int WORLD_WIDTH = 480;
-    private static final int WORLD_HEIGHT = 270;
+    private int worldWidth = SPDSettings.wolfWorldWidth();
+    private final float film = SPDSettings.wolfFilm() / 100f;
+    private final Texture.TextureFilter sampling = SPDSettings.wolfSmooth()
+            ? Texture.TextureFilter.Linear : Texture.TextureFilter.Nearest;
     private static final int STRIDE = RustFpsBridge.GPU_VERTEX_STRIDE;
     private static final int MAX_ENEMY_VERTICES = 16_384;
     // 64 visible heaps can each need up to four 3D backpack prop boxes.
@@ -593,6 +596,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  gl_Position = vec4(a_position, 0.0, 1.0);",
             "}");
 
+    private float[] yogGate;
     private static final String POST_FRAGMENT = String.join("\n",
             "#version 300 es",
             "precision highp float;",
@@ -600,6 +604,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform sampler2D u_scene;",
             "uniform vec2 u_resolution;",
             "uniform float u_lens;",
+            "uniform vec4 u_gate;", // radius envelope, dolly fraction, fade to black, seconds
             "uniform float u_chroma;",
             "uniform float u_vignette;",
             "uniform float u_critical;",
@@ -620,6 +625,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float warped01 = radial01 * (1.0 + u_lens * (radial01 * radial01 - 1.0));",
             "  vec2 warped = radius > 0.0001 ? centred * (warped01 / radial01) : centred;",
             "  vec2 uv = 0.5 + warped / vec2(aspect, 1.0);",
+            "  if (u_gate.x > 0.0) {",
+            "    float bend = u_gate.x * (0.027 + 0.28*u_gate.y) / (0.1 + 6.0*radius2);",
+            "    vec2 pull = warped + vec2(-warped.y, warped.x)*bend;",
+            "    uv = 0.5 + pull*(1.0 + 0.6*u_gate.y)/vec2(aspect,1.0);",
+            "  }",
             "  vec2 radial = normalize(centred + vec2(0.00001));",
             "  vec2 fringe = radial * (u_chroma * radius2) / vec2(aspect, 1.0);",
             "  float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);",
@@ -639,7 +649,23 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  colour = (vec3(1.0) - exp(-colour * 1.8)) / (1.0 - exp(-1.8));",
             "  colour = mix(vec3(dot(colour, vec3(0.299, 0.587, 0.114))), colour, 0.85);",
             "  colour = clamp(colour, 0.0, 1.0);",
-            "  fragColor = vec4(colour * inside, 1.0);",
+            "  colour *= inside;",
+            "  if (u_gate.x > 0.0) {",
+            "    float t = u_gate.w;",
+            "    float a = atan(centred.y, centred.x + 0.000001);",
+            "    float iris = u_gate.x*(0.17 + 1.55*u_gate.y);",
+            "    float swirl = a + 4.0*radius - 2.7*t;",
+            "    float r = radius - iris*(1.0 + 0.038*sin(7.0*swirl) + 0.024*sin(13.0*a+8.0*t));",
+            "    float veins = pow(abs(sin(17.0*swirl+2.0*sin(9.0*a+t))), 12.0);",
+            "    float rim = 0.012 / (0.012 + abs(r));",
+            "    float streak = veins * exp(-abs(r)*6.0);",
+            "    vec3 abyss = vec3(0.12,0.002,0.014)*(0.6+0.4*sin(8.0*swirl+24.0*radius));",
+            "    colour = mix(abyss,colour,smoothstep(-0.015,0.015,r));",
+            "    colour += vec3(1.0,0.033,0.017)*(rim*1.6+streak)*u_gate.x;",
+            "    colour += vec3(1.0,0.65,0.38)*pow(rim,5.0)*u_gate.x;",
+            "    colour *= (1.0-u_gate.z) * smoothstep(0.0,0.003,min(v_uv.y,1.0-v_uv.y)-0.09*u_gate.x);",
+            "  }",
+            "  fragColor = vec4(colour, 1.0);",
             "}");
 
     private final ShaderProgram worldShader;
@@ -928,8 +954,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating GPU meshes");
         enemyMesh = createDynamicWorldMesh(MAX_ENEMY_VERTICES);
         itemMesh = createDynamicWorldMesh(MAX_ITEM_VERTICES);
-        com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating color/depth framebuffer");
-        ensureSceneBuffer(WORLD_WIDTH, WORLD_HEIGHT);
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: constructor complete");
     }
 
@@ -994,21 +1018,25 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
         boolean capture = labPhotoRequested;
         labPhotoRequested = false;
-        int targetWidth = capture ? LabPhotoSize.width(screenWidth, screenHeight) : WORLD_WIDTH;
+        int targetWidth = capture ? LabPhotoSize.width(screenWidth, screenHeight) : worldWidth;
         int targetHeight = LabPhotoSize.height(targetWidth, screenWidth, screenHeight);
         try {
             ensureSceneBuffer(targetWidth, targetHeight);
         } catch (RuntimeException unavailable) {
-            if (!capture) throw unavailable;
-            Gdx.app.error("LabPhoto", "High-resolution framebuffer unavailable", unavailable);
+            // Back off for this renderer only. Repeated allocation failures
+            // must not interrupt the run or write a new user preference.
+            if (!capture && worldWidth == 480) throw unavailable;
+            Gdx.app.error("WolfFrame", "High-resolution framebuffer unavailable", unavailable);
+            if (!capture) worldWidth = 480;
             capture = false;
-            targetWidth = WORLD_WIDTH;
+            targetWidth = worldWidth;
             targetHeight = LabPhotoSize.height(targetWidth, screenWidth, screenHeight);
             ensureSceneBuffer(targetWidth, targetHeight);
         }
 
         float[] inspection = bridge.dzekInspectorFrame();
-        updateCamera(state, inspection, targetWidth, targetHeight);
+        yogGate = bridge.yogGateFrame();
+        updateCamera(state, yogGate != null ? yogGate : inspection, targetWidth, targetHeight);
         // Container billboards need the current camera-facing basis.
         updateItemSprites(state, itemSpriteIds);
         updateDynamicEnemies(state);
@@ -1114,7 +1142,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 if (inCabin) {
                     gl.glClear(GL30.GL_DEPTH_BUFFER_BIT);
                     drawCabin(bridge, targetHeight);
-                } else if (vehicleFrame == null) {
+                } else if (vehicleFrame == null && yogGate == null) {
                     drawTracer(gl, state);
                     drawImpactSparks(gl, state);
                     drawCasingsAndPelletImpacts(gl, state);
@@ -1210,7 +1238,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     private void drawCabin(RustFpsBridge bridge, int height) {
         prepareSceneFx(bridge);
-        cabinCamera.viewportWidth = WORLD_WIDTH;
+        cabinCamera.viewportWidth = sceneWidth;
         cabinCamera.viewportHeight = height;
         cabinCamera.fieldOfView = 74f;
         cabinCamera.near = 0.025f;
@@ -3726,13 +3754,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
         sceneTexture.bind(0);
         postShader.bind();
         postShader.setUniformi("u_scene", 0);
+        if (yogGate != null) postShader.setUniformf("u_gate", yogGate[5], yogGate[6], yogGate[7], yogGate[8]);
+        else postShader.setUniformf("u_gate", 0f, 0f, 0f, 0f);
         postShader.setUniformf("u_resolution", (float)width, (float)height);
         // Apply one radial bodycam lens to the complete world + weapon
         // framebuffer. The native-resolution HUD is composed afterward.
         postShader.setUniformf("u_lens",
                 clamp(state[RustFpsBridge.LENS_DISTORTION], 0.0f, 0.48f));
         postShader.setUniformf("u_chroma",
-                clamp(state[RustFpsBridge.CHROMATIC_ABERRATION] * 0.30f, 0.0f, 0.055f));
+                film * clamp(state[RustFpsBridge.CHROMATIC_ABERRATION] * 0.30f, 0.0f, 0.055f));
         postShader.setUniformf("u_vignette",
                 clamp(state[RustFpsBridge.VIGNETTE] * 1.4f, 0.0f, 0.60f));
         // A restrained red heartbeat appears only while the operator is
@@ -3744,9 +3774,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         postShader.setUniformf("u_critical", criticalHealth);
         postShader.setUniformf("u_grain",
-                clamp(state[RustFpsBridge.SENSOR_GRAIN] * 0.85f, 0.0f, 0.12f));
+                film * clamp(state[RustFpsBridge.SENSOR_GRAIN] * 0.85f, 0.0f, 0.12f));
         postShader.setUniformf("u_scanlines",
-                clamp(state[RustFpsBridge.SCANLINE_STRENGTH] * 0.60f, 0.0f, 0.08f));
+                film * clamp(state[RustFpsBridge.SCANLINE_STRENGTH] * 0.60f, 0.0f, 0.08f));
         postShader.setUniformf("u_time", postTime);
         fullscreenQuad.render(postShader, GL20.GL_TRIANGLES);
     }
@@ -3757,8 +3787,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         FrameBuffer next = new FrameBuffer(Pixmap.Format.RGBA8888, width, height, true);
         try {
-            next.getColorBufferTexture().setFilter(
-                    Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            next.getColorBufferTexture().setFilter(sampling, sampling);
         } catch (RuntimeException unavailable) {
             next.dispose();
             throw unavailable;

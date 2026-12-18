@@ -21,6 +21,7 @@
 
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
+import com.shatteredpixel.shatteredpixeldungeon.ui.OperatorPortrait;
 import com.shatteredpixel.shatteredpixeldungeon.Badges;
 import com.shatteredpixel.shatteredpixeldungeon.Challenges;
 import com.shatteredpixel.shatteredpixeldungeon.Chrome;
@@ -417,7 +418,7 @@ public class HeroSelectScene extends PixelScene {
 
 		try {
 			//loading these big jpgs fails sometimes, so we have a catch for it
-			background.texture(cl.splashArt());
+			OperatorPortrait.show(background, cl);
 			background.scale.set(Camera.main.height / background.height);
 			background.y = (Camera.main.height - background.height()) / 2f;
 		} catch (Exception e){
@@ -577,7 +578,7 @@ public class HeroSelectScene extends PixelScene {
 
 			this.cl = cl;
 
-			icon(new Image(cl.spritesheet(), 0, 90, 12, 15));
+			icon(OperatorPortrait.badge(cl));
 
 		}
 

@@ -149,6 +149,10 @@ impl FpsRuntime {
         self.equip_blade(equipped, false);
     }
 
+    pub fn train_riposte(&mut self, trained: bool) {
+        self.trained_riposte = trained;
+    }
+
     pub fn equip_blade(&mut self, equipped: bool, katana: bool) {
         let equipped = equipped || self.red_moon_sealed();
         if self.katana != (equipped && katana) {
@@ -251,6 +255,7 @@ impl FpsRuntime {
         let rate = match (self.katana, blade.action) {
             (true, Sweep) => 2.4,
             (true, Heavy) => 1.85,
+            (true, Riposte) if self.trained_riposte => 1.8,
             (true, Deflect | Riposte) => 1.5,
             _ => 1.,
         };

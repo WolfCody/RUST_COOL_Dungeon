@@ -381,7 +381,7 @@ public final class RustFpsBridge implements AutoCloseable {
             if (!moonLevel.defeated()) moonSave = new int[32];
         }
         if (moonLevel != null || (level == null && redMoon)) {
-            moonFrame = new float[MOON_GOLD + 1];
+            moonFrame = new float[MOON_STEP + 1];
             try {
                 readMoon(0);
             } catch (RuntimeException error) {
@@ -421,11 +421,23 @@ public final class RustFpsBridge implements AutoCloseable {
             MOON_ACTION = 163, MOON_PROGRESS = 164, MOON_DEFEATED = 165, MOON_GLOW = 166,
             MOON_CINEMATIC = 167, MOON_DUST = 168, MOON_X = 169,
             MOON_Y = 170, MOON_Z = 171, MOON_YAW = 172, MOON_TIME = 173,
-            MOON_SEALED = 174, MOON_LETTERBOX = 175, MOON_GOLD = 176;
+            MOON_SEALED = 174, MOON_LETTERBOX = 175, MOON_GOLD = 176, MOON_STEP = 177;
     public static final int MOON_FX_FLOATS = 3072 * 7;
     private RedMoonLevel moonLevel;
     private int[] moonSave;
     private float[] moonFrame;
+
+    private static native int nativeYogGate(long handle, int cell, float delta, float[] frame);
+    private float[] gateFrame;
+
+    public int advanceYogGate(int cell, float delta) {
+        if (gateFrame == null) gateFrame = new float[9];
+        int status = handle == 0 ? 0 : nativeYogGate(handle, cell, delta, gateFrame);
+        if (status != 1) gateFrame = null;
+        return status;
+    }
+
+    public float[] yogGateFrame() { return gateFrame; }
 
     private static native int nativeScore(long handle);
     public int score() { return handle == 0 ? 0 : nativeScore(handle); }
@@ -566,6 +578,15 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public int[] campaignLoadout() {
         return handle != 0L ? nativeCampaignLoadout(handle) : null;
+    }
+
+    private static native boolean nativeOperator(long handle, int operatorId, boolean fresh);
+
+    public void bindOperator(int operatorId, int[] snapshot) {
+        if (handle == 0 || !nativeOperator(handle, operatorId, snapshot == null)) {
+            throw new IllegalStateException("Invalid campaign operator " + operatorId);
+        }
+        restoreCampaignLoadout(snapshot);
     }
 
     public void restoreCampaignLoadout(int[] snapshot) {

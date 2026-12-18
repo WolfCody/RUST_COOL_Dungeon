@@ -360,9 +360,14 @@ impl WeaponState {
         let camera_pitch_impulse = if self.spec.semi_automatic {
             0.064
         } else {
-            0.026
+            // Ease into a supported burst. The trigger can be released without
+            // resetting shot_sequence (also used by the heat/jam roll).
+            0.013
+                + 0.004
+                    * ((self.recoil - self.spec.recoil_per_shot) / self.spec.max_recoil.max(0.001))
+                        .clamp(0., 1.)
         };
-        const CAMERA_YAW_SCALE: f32 = 2.8;
+        let yaw_scale = if self.spec.semi_automatic { 2.8 } else { 1.35 };
         let pattern = YAW_PATTERN[(self.shot_sequence as usize) % YAW_PATTERN.len()];
         self.shot_sequence = self.shot_sequence.wrapping_add(1);
         self.recoil_pitch = (self.recoil_pitch + PITCH_STEP).min(0.22);
@@ -370,7 +375,7 @@ impl WeaponState {
         self.recoil_yaw = (self.recoil_yaw + pattern).clamp(-0.075, 0.075);
         self.recoil_yaw_velocity += pattern.signum() * 0.20;
         self.recoil_roll = (self.recoil_roll + pattern.signum() * ROLL_STEP).clamp(-0.035, 0.035);
-        (camera_pitch_impulse, pattern * CAMERA_YAW_SCALE)
+        (camera_pitch_impulse, pattern * yaw_scale)
     }
 
     fn advance_viewmodel_spring(&mut self, delta_seconds: f32) {
@@ -542,7 +547,7 @@ impl WeaponState {
             } else if self.spec.semi_automatic {
                 0.62
             } else {
-                0.24
+                0.19
             };
             self.viewmodel_kick = (self.viewmodel_kick + impulse).min(1.0);
             self.viewmodel_kick_velocity = self.viewmodel_kick_velocity.max(-0.5);
@@ -651,7 +656,7 @@ mod tests {
             .unwrap();
         let shot = first.shot.expect("the first held-trigger step fires");
         assert_eq!(first.magazine, 29);
-        assert!((shot.camera_pitch_kick - 0.026).abs() < f32::EPSILON);
+        assert!((shot.camera_pitch_kick - 0.013).abs() < f32::EPSILON);
         assert!(shot.camera_yaw_kick.is_finite());
         assert!(shot.camera_yaw_kick.abs() <= 0.009);
 
@@ -664,6 +669,34 @@ mod tests {
         }
         assert_eq!(later_shots, 2);
         assert_eq!(gun.magazine(), 27);
+    }
+
+    #[test]
+    fn ak_burst_stays_controlled_and_settles_before_next_tap() {
+        let mut ak = weapon();
+        let mut peak = 0_f32;
+        for _ in 0..240 {
+            if let Some(shot) = ak
+                .advance(STEP, WeaponInput { trigger_held: true })
+                .unwrap()
+                .shot
+            {
+                peak = peak.max(shot.camera_pitch_kick);
+                assert!(shot.camera_yaw_kick.abs() < 0.0045);
+            }
+        }
+        assert!(peak > 0.013 && peak <= 0.017);
+        for _ in 0..120 {
+            ak.advance(STEP, WeaponInput::default()).unwrap();
+        }
+        assert_eq!(
+            ak.advance(STEP, WeaponInput { trigger_held: true })
+                .unwrap()
+                .shot
+                .unwrap()
+                .camera_pitch_kick,
+            0.013
+        );
     }
 
     #[test]
@@ -905,7 +938,7 @@ mod tests {
         ak.advance(STEP, WeaponInput { trigger_held: true })
             .unwrap();
         let first = ak.viewmodel_kick();
-        assert!((first - 0.24).abs() < f32::EPSILON);
+        assert!((first - 0.19).abs() < f32::EPSILON);
         for _ in 0..100 {
             ak.advance(STEP, WeaponInput::default()).unwrap();
         }

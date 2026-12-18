@@ -39,6 +39,7 @@ final class RedMoonHud extends Group {
     private final RenderedTextBlock second = label(7, 0xFFB5AC);
     private final String[] phases = new String[4], shortPhases = new String[4];
     private final String[] lines = new String[34], cues = new String[50], replies = new String[8];
+    private final String stepHint = msg("step");
     private final String returnHint = msg("lab"), descendHint = msg("descend"), withAmulet = msg("return_amulet"), noScroll = msg("no_scroll");
     private int width, height, lastHp = -1, lastLine = -1, lastPhase = -1, lastCue = -1;
     private FpsHudLayout.Controls lastControls;
@@ -202,7 +203,7 @@ final class RedMoonHud extends Group {
                 float panelHeight = offer ? .125f : ritual ? .088f : choices ? leftBox.top - top - .008f : .107f;
                 place(speech, .268f, top, .464f, panelHeight);
                 place(stripe, .268f, top, .003f, panelHeight);
-                caption(line, id > 0 ? lines[id] : lab ? returnHint : com.shatteredpixel.shatteredpixeldungeon.Statistics.amuletObtained ? withAmulet : descendHint,
+                caption(line, lab && id == 1 ? lines[id] + "  " + stepHint : id > 0 ? lines[id] : lab ? returnHint : com.shatteredpixel.shatteredpixeldungeon.Statistics.amuletObtained ? withAmulet : descendHint,
                         .276f, top, .448f, panelHeight);
             }
             if (choices) {
