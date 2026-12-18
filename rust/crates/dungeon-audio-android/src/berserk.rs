@@ -29,7 +29,14 @@ impl BladeBank {
                 groups.push(Takes { cue: BladeSound::$cue, samples, next: 0 });
             }};
         }
-        takes!(Draw, 0.76, "draw");
+        takes!(Draw, 0.46, "draw");
+        // Ease only the draw transient. Keep the timing of blade contacts intact.
+        for take in &mut groups[0].samples {
+            *take = take.fade_in_tween(kira::Tween {
+                duration: std::time::Duration::from_millis(58),
+                ..Default::default()
+            });
+        }
         takes!(Raise, 0.65, "guard_rustle");
         takes!(Sweep, 0.86, "swing_sweep_01", "swing_sweep_02");
         takes!(Heavy, 0.94, "swing_heavy_01", "swing_heavy_02");
