@@ -2,6 +2,7 @@
 //! A class contract is independent of the saved active slot, ammo and unlocks.
 //! No extra per-frame JNI calls or save fields are necessary.
 use super::*;
+use dungeon_fps::runtime::FieldTraining;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Operator {
@@ -42,14 +43,30 @@ impl Operator {
 }
 
 impl AndroidFpsSession {
+    pub(super) fn refresh_training(&mut self) {
+        use ViewmodelKind::*;
+        self.runtime.set_training(match self.operator {
+            Some(op) if op.specialty == self.active_weapon => match op.specialty {
+                Saiga12 => FieldTraining::Breach,
+                DesertEagle => FieldTraining::LastRound,
+                Makarov => FieldTraining::QuietStep,
+                Mk14 => FieldTraining::Marksman,
+                Katana => FieldTraining::Riposte,
+                JackTheRipper => FieldTraining::LastStand,
+                Ak102 => FieldTraining::ControlledFire,
+                Berserk => FieldTraining::None,
+            },
+            _ => FieldTraining::None,
+        });
+    }
+
     fn bind_operator(&mut self, id: i32, fresh: bool) -> bool {
         let Some(op) = Operator::from_id(id) else {
             return false;
         };
         self.operator = Some(op);
         self.gpu_weapon_key = None;
-        self.runtime
-            .train_riposte(op.specialty == ViewmodelKind::Katana);
+        self.refresh_training();
         if fresh && self.depth == 1 && self.branch == 0 && !self.moon_court {
             self.select_weapon(op.specialty);
             self.extra_audio_flags = 0;
@@ -95,6 +112,13 @@ mod tests {
             let id = idx as i32 + 1;
             assert!(s.bind_operator(id, true));
             assert_eq!(s.active_weapon, kind);
+            let training = s.runtime.training();
+            assert_ne!(training, FieldTraining::None);
+            let profile = s.campaign_loadout();
+            s.select_weapon(Berserk);
+            assert_eq!(s.runtime.training(), FieldTraining::None);
+            assert!(s.restore_campaign_loadout(profile));
+            assert_eq!(s.runtime.training(), training);
             s.select_weapon(Berserk);
             let saved = s.campaign_loadout();
             assert!(s.bind_operator(id, false));

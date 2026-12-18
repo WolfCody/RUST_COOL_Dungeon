@@ -609,6 +609,35 @@ enum WaterskinUse {
     Contact,
 }
 
+/// The bridge activates exactly one specialty while its matching slot is
+/// equipped. No cooldown, extra save field or second source of ammo state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldTraining {
+    None,
+    Breach,
+    LastRound,
+    QuietStep,
+    Marksman,
+    Riposte,
+    LastStand,
+    ControlledFire,
+}
+
+impl FieldTraining {
+    // Resolve once per confirmed target, after pellet grouping. A weapon
+    // specialty must never turn a body shot into a head stagger.
+    fn damage(self, amount: u16, head: bool, empty: bool, settled: bool, wounded: bool) -> u16 {
+        let percent = match self {
+            Self::LastRound if empty => 125,
+            Self::Marksman if head => 125,
+            Self::LastStand if wounded => 115,
+            Self::ControlledFire if settled => 115,
+            _ => return amount,
+        };
+        ((u32::from(amount) * percent + 50) / 100).min(u32::from(u16::MAX)) as u16
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub struct FpsRuntime {
     player_corrosion: crate::corrosive::CorrosiveExposure,
@@ -642,7 +671,7 @@ pub struct FpsRuntime {
     adrenaline: CombatAdrenaline,
     parry: parry::Parry,
     katana: bool,
-    trained_riposte: bool,
+    training: FieldTraining,
     berserk: Option<berserk::Berserk>,
     red_moon: Option<crate::red_moon_boss::RedMoonBoss>,
     tavern_impairment: u8,
@@ -673,6 +702,13 @@ impl Clone for FpsRuntime {
 }
 
 impl FpsRuntime {
+    pub fn set_training(&mut self, training: FieldTraining) {
+        self.training = training;
+    }
+    pub fn training(&self) -> FieldTraining {
+        self.training
+    }
+
     fn stage(&self, buffers: &mut FpsStepBuffers) -> Self {
         let mut enemies = std::mem::take(&mut buffers.staged_enemies);
         enemies.clone_from(&self.enemies);
@@ -710,7 +746,7 @@ impl FpsRuntime {
             adrenaline: self.adrenaline,
             parry: self.parry,
             katana: self.katana,
-            trained_riposte: self.trained_riposte,
+            training: self.training,
             berserk: self.berserk,
             red_moon: self.red_moon,
             tavern_impairment: self.tavern_impairment,
@@ -790,7 +826,7 @@ impl FpsRuntime {
             adrenaline: CombatAdrenaline::default(),
             parry: parry::Parry::default(),
             katana: false,
-            trained_riposte: false,
+            training: FieldTraining::None,
             berserk: None,
             red_moon: None,
             tavern_impairment: 0,
@@ -3428,6 +3464,7 @@ impl FpsRuntime {
             );
         }
 
+        let settled = self.weapon.recoil() <= f32::EPSILON;
         let shot_damage = self
             .player_status_effects
             .outgoing_damage(self.combat_profile.damage);
@@ -3540,6 +3577,15 @@ impl FpsRuntime {
                     _ => sum,
                 })
             };
+            let stagger = player_hit_stagger_seconds(base_damage, hit_damage);
+            let vitals = self.player_health.vitals();
+            let hit_damage = self.training.damage(
+                hit_damage,
+                hit_damage > base_damage,
+                self.weapon.magazine() == 0,
+                settled,
+                vitals.hp() <= vitals.max_hp() / 2,
+            );
             let impact = ShotImpact {
                 damage: hit_damage,
                 ..impact
@@ -3561,9 +3607,12 @@ impl FpsRuntime {
                 self.enemy_alert_network
                     .report_ally_down(target_id, downed_position);
             } else {
-                // Confirmed body hits interrupt attack windups; precision
-                // headshots produce a longer stagger without adding damage.
-                let stagger_seconds = player_hit_stagger_seconds(base_damage, hit_damage);
+                let stagger_seconds = stagger
+                    + if self.training == FieldTraining::Breach && impact.hit.distance <= 3. {
+                        0.10
+                    } else {
+                        0.
+                    };
                 enemy.brain.apply_hit_stagger(stagger_seconds);
             }
             damage.push(FpsDamageFeedback::from_resolution(event, resolution));
@@ -3847,7 +3896,13 @@ impl FpsRuntime {
         // movement tick into a global aggro event.
         let horizontal_speed = self.player.velocity().length();
         let player_footstep_noise = if player_alive && horizontal_speed >= 0.6 {
-            let stance_loudness = if input.controls.sprint { 0.78 } else { 0.42 };
+            let stance_loudness = if input.controls.sprint {
+                0.78
+            } else if self.training == FieldTraining::QuietStep {
+                0.21
+            } else {
+                0.42
+            };
             let speed_gain = (horizontal_speed / 4.5).clamp(0.0, 1.0);
             Some(NoiseStimulus {
                 source_id: player_id,
@@ -4597,6 +4652,20 @@ impl std::error::Error for FpsRuntimeError {}
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn specialty_damage_is_conditional_and_does_not_stack() {
+        use FieldTraining::*;
+        for role in [LastRound, Marksman, LastStand, ControlledFire] {
+            assert_eq!(role.damage(20, false, false, false, false), 20);
+            assert_eq!(role.damage(u16::MAX, true, true, true, true), u16::MAX);
+        }
+        assert_eq!(LastRound.damage(32, false, true, false, false), 40);
+        assert_eq!(Marksman.damage(52, true, false, false, false), 65);
+        assert_eq!(LastStand.damage(100, false, false, false, true), 115);
+        assert_eq!(ControlledFire.damage(18, false, false, true, false), 21);
+        assert_eq!(FieldTraining::None.damage(20, true, true, true, true), 20);
+    }
+
     #[test]
     fn precision_headshots_double_damage_only_in_upper_head_zone() {
         let hitbox = CylinderHitbox {

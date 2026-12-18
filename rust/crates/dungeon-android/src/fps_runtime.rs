@@ -1685,6 +1685,7 @@ impl AndroidFpsSession {
                 .equip_blade(true, self.active_weapon == ViewmodelKind::Katana);
             self.runtime.replace_weapon(slots[0]);
             self.runtime.set_weapon_damage(18);
+            self.refresh_training();
             return true;
         }
         // select_weapon saves outgoing runtime ammo. Give it the restored
@@ -1693,6 +1694,7 @@ impl AndroidFpsSession {
         self.runtime.equip_berserk(false);
         self.runtime.replace_weapon(slots[0]);
         self.runtime.set_weapon_damage(18);
+        self.refresh_training();
         self.select_weapon(kind);
         self.frame_event_flags = 0;
         self.extra_audio_flags = 0;
@@ -1755,6 +1757,7 @@ impl AndroidFpsSession {
             self.bolt_cycle_remaining = 0.;
         }
         self.active_weapon = kind;
+        self.refresh_training();
         self.dzek_motion.clear_kick();
         self.pending_reload = false;
         self.last_reload_progress = 0.0;
