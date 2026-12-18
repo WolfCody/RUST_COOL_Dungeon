@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the two original Red Moon loops. Requires NumPy, SciPy and FFmpeg.
+"""Render original dungeon and Red Moon loops. Requires NumPy, SciPy and FFmpeg.
 
 The optional argument is the owner's licensed BaddySpring - Saiga Requiem
 MP3. Never bundle the cover or private tags from the source recording.
@@ -16,10 +16,27 @@ SR = 32000
 TAU = 2 * np.pi
 
 
-def render(battle):
-    rng = np.random.default_rng(2612)
-    beat = 60 / (150 if battle else 80)
-    bars = 48 if battle else 24
+# Title, tempo, eight-bar bass progression, answering phrase. Every second
+# pass trades a quiet opening for a more pronounced counter-rhythm.
+FLOORS = {
+    'prison': ('Third Watch', 78, [38, 38, 39, 33, 38, 36, 34, 33], [62, 63, 69, 67, 62, 58, 63, 61]),
+    'caves': ('Hollow Veins', 68, [31, 34, 36, 31, 39, 36, 34, 38], [67, 62, 60, 58, 63, 67, 65, 62]),
+    'city': ('Ashen Foundry', 88, [38, 34, 31, 33, 38, 41, 39, 33], [62, 65, 67, 69, 74, 72, 70, 69]),
+    'halls': ('No Sun Below', 72, [33, 34, 33, 29, 38, 36, 34, 33], [69, 70, 64, 65, 62, 60, 58, 61]),
+    'eye': ('Blind Orbit', 96, [38, 39, 38, 32, 38, 36, 34, 33], [62, 63, 69, 68, 74, 75, 70, 69]),
+    'amulet': ('First Light', 74, [38, 41, 36, 34, 31, 34, 36, 38], [62, 65, 67, 69, 70, 65, 64, 62]),
+    'mine': ('Last Shift', 84, [36, 36, 32, 34, 36, 31, 32, 31], [60, 67, 68, 65, 63, 62, 60, 55]),
+}
+
+
+def render(battle=False, floor=None):
+    rng = np.random.default_rng(2612 + (sum(map(ord, floor)) if floor else 0))
+    if floor:
+        title, tempo, roots, call = FLOORS[floor]
+        beat, bars = 60 / tempo, 16
+    else:
+        beat = 60 / (150 if battle else 80)
+        bars = 48 if battle else 24
     n = int(SR * bars * 4 * beat)
     mix = np.zeros(n)
     room = np.zeros(n)
@@ -45,6 +62,10 @@ def render(battle):
         dur = beat * length
         t = seconds(dur)
         p = TAU * f * t
+        if voice == 'glass':
+            x = np.sin(p + .15*np.sin(4.2*t)) + .32*np.sin(p*2.71)*np.exp(-4*t)
+            put(start, gain*x*np.exp(-2.4*t)*np.minimum(1, 60*t)*np.minimum(1, (dur-t)*10), .94)
+            return
         if voice == 'iron':
             # FM struck metal with inharmonic upper partials.
             x = np.sin(p + 2.6*np.exp(-8*t)*np.sin(2.73*p))
@@ -93,13 +114,57 @@ def render(battle):
         put(start, gain*x, .05 if kind=='kick' else .48)
 
     # D, Eb, Bb, A. The same four-note call recurs at twice the pace in the duel.
-    roots = [38,38,39,38,34,31,39,33]
-    call = [74,75,81,79,77,74,73,69]
+    if not floor:
+        roots = [38,38,39,38,34,31,39,33]
+        call = [74,75,81,79,77,74,73,69]
     for bar in range(bars):
         at = bar*4
         section = bar//8
         root = roots[bar%8]
         third = 4 if root in (39,34,33) else 3
+        if floor:
+            melody = call[bar % 8]
+            note(at-.55, root-12, 5.6, .23, 'choir')
+            for i, offset in enumerate([12, 19, 24]):
+                note(at-.35, root+offset, 5.3, .137/(1+.42*i), 'choir')
+            if floor in ('caves', 'amulet'):
+                for i, delay in enumerate((.25, 1.75, 3, 3.5)):
+                    if i < 2 or section:
+                        note(at+delay, melody+[0, 7, 12, 7][i], 4, .19/(1+i*.4), 'glass')
+                if floor == 'caves':
+                    t = seconds(3)
+                    put(at, shape(rng.normal(size=len(t)), 400, 1450)*np.sin(np.pi*t/3)**2*.08, .8)
+                    if bar % 4 == 3:
+                        drum(at+2, 'tom', .22)
+                else:
+                    note(at, melody-12, 3.8, .085, 'bow')
+                    note(at, root+24+(3 if root in (38,31) else 4), 4.3, .12, 'choir')
+            elif floor in ('mine', 'prison', 'city'):
+                steps = {'mine': [0, .75, 2.25, 3], 'prison': [0, 2.5],
+                         'city': [0, 1.5, 2, 3.5]}[floor]
+                for i, step in enumerate(steps):
+                    drum(at+step, 'tom' if i%2 == 0 else 'snare', .28 if i == 0 else .12)
+                    note(at+step, root+(12 if i%2 else 0), 2.4, .12 if i%2 else .17, 'iron')
+                if floor == 'city' or section:
+                    note(at+.25, melody-12, 2.9, .105, 'bow')
+                    note(at+2.75, call[(bar+1)%8], 2, .078, 'glass')
+                if bar%4 == 3 or floor == 'mine':
+                    for i in range(3):
+                        drum(at+3+i*.25, 'hat', .075)
+            else:
+                for step in ([0, .75, 2, 2.75] if floor == 'eye' else [0, .75]):
+                    drum(at+step, 'kick', .29 if step % 2 == 0 else .16)
+                note(at-.6, melody, 6, .14, 'choir')
+                note(at+2.5, melody+1, 3, .096, 'iron')
+                if floor == 'eye':
+                    for i in range(8):
+                        note(at+i*.5, root+[12, 19, 13, 19][i%4], .48, .093, 'bow')
+                    if section:
+                        for i in [0, 1.5, 2.75]:
+                            note(at+i, root, .46, .16, 'chug')
+                elif section or bar%2 == 0:
+                    note(at, melody-12, 3.9, .085, 'bow')
+            continue
         for i, interval in enumerate([12,19,24+third,31]):
             note(at-.3,root+interval,5.2,(.098 if battle else .15)/(1+.28*i),'choir')
         if not battle:
@@ -159,7 +224,8 @@ def render(battle):
     master = mix + tail[:n] + .16*np.roll(room,round(SR*beat*.75))
     master = np.tanh(master*duck*(1.12 if battle else 1.75))*.73
     assert np.isfinite(master).all()
-    title = 'Blood Meridian' if battle else 'Under the Stone'
+    if not floor:
+        title = 'Blood Meridian' if battle else 'Under the Stone'
     filename = OUT / (title.lower().replace(' ','_')+'.ogg')
     subprocess.run(['ffmpeg','-loglevel','error','-y','-f','f32le','-ar',str(SR),
                     '-ac','1','-i','-', '-metadata','title='+title,
@@ -170,6 +236,8 @@ def render(battle):
 if __name__ == '__main__':
     render(False)
     render(True)
+    for zone in FLOORS:
+        render(floor=zone)
     if len(sys.argv)>1:
         subprocess.run(['ffmpeg','-loglevel','error','-y','-i',sys.argv[1],'-vn',
                         '-map_metadata','-1','-metadata','artist=BaddySpring',
