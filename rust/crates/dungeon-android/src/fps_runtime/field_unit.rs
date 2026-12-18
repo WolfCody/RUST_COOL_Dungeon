@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! A class contract is independent of the saved active slot, ammo and unlocks.
+//! No extra per-frame JNI calls or save fields are necessary.
+use super::*;
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Operator {
+    pub(super) specialty: ViewmodelKind,
+    pub(super) gloves: [f32; 3],
+}
+
+impl Operator {
+    fn from_id(id: i32) -> Option<Self> {
+        use ViewmodelKind::*;
+        let (specialty, gloves) = match id {
+            1 => (Saiga12, [1.32, 0.85, 0.59]),
+            2 => (DesertEagle, [1.6, 0.69, 0.46]),
+            3 => (Makarov, [0.93, 1.12, 0.62]),
+            4 => (Mk14, [1.44, 1.63, 1.91]),
+            5 => (Katana, [0.66, 0.49, 0.64]),
+            6 => (JackTheRipper, [1.51, 1.78, 1.62]),
+            7 => (Ak102, [1.; 3]),
+            _ => return None,
+        };
+        Some(Self { specialty, gloves })
+    }
+
+    pub(super) fn kick(self, equipped: ViewmodelKind, speed: f32) -> f32 {
+        use ViewmodelKind::*;
+        if equipped != self.specialty {
+            return 1.;
+        }
+        match equipped {
+            Saiga12 => 0.82,
+            DesertEagle => 0.78,
+            Makarov if speed > 0.5 => 0.70,
+            Mk14 if speed < 0.25 => 0.72,
+            JackTheRipper => 0.85,
+            _ => 1.,
+        }
+    }
+}
+
+impl AndroidFpsSession {
+    fn bind_operator(&mut self, id: i32, fresh: bool) -> bool {
+        let Some(op) = Operator::from_id(id) else {
+            return false;
+        };
+        self.operator = Some(op);
+        self.gpu_weapon_key = None;
+        self.runtime
+            .train_riposte(op.specialty == ViewmodelKind::Katana);
+        if fresh && self.depth == 1 && self.branch == 0 && !self.moon_court {
+            self.select_weapon(op.specialty);
+            self.extra_audio_flags = 0;
+        }
+        true
+    }
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeOperator(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    id: jint,
+    fresh: jboolean,
+) -> jboolean {
+    get_session_mut(&mut sessions(), handle).is_ok_and(|s| s.bind_operator(id, fresh != 0))
+        as jboolean
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn issue_specialty_only_once_and_keep_an_existing_save() {
+        use ViewmodelKind::*;
+        for (idx, kind) in [
+            Saiga12,
+            DesertEagle,
+            Makarov,
+            Mk14,
+            Katana,
+            JackTheRipper,
+            Ak102,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut s = super::super::tests::test_session();
+            s.depth = 1;
+            let id = idx as i32 + 1;
+            assert!(s.bind_operator(id, true));
+            assert_eq!(s.active_weapon, kind);
+            s.select_weapon(Berserk);
+            let saved = s.campaign_loadout();
+            assert!(s.bind_operator(id, false));
+            assert_eq!(s.campaign_loadout(), saved);
+            assert!(!s.bind_operator(0, true));
+            s.depth = 25;
+            assert!(s.bind_operator(id, true));
+            assert_eq!(s.campaign_loadout(), saved);
+        }
+        let owl = Operator::from_id(4).unwrap();
+        assert!(owl.kick(Mk14, 0.) < owl.kick(Mk14, 1.));
+        assert_eq!(owl.kick(Ak102, 0.), 1.);
+        let lynx = Operator::from_id(3).unwrap();
+        assert!(lynx.kick(Makarov, 2.) < lynx.kick(Makarov, 0.));
+    }
+}

@@ -32,6 +32,7 @@ use dungeon_render::billboard::{
 };
 use dungeon_render::camera::{CameraEffects, CameraPose, Vec3 as CameraVec3};
 use dungeon_render::door_fracture_world::{frame_distance, FracturedPanel, PanelPose};
+mod field_unit;
 mod moon;
 mod yog_gate;
 use dungeon_render::dzek_inspector::{self, DzekInspector};
@@ -905,6 +906,7 @@ struct AndroidFpsSession {
     gpu_dart_ready: bool,
     viewmodel_lag: BodycamViewmodelLag,
     avatar: ViewmodelAvatar,
+    operator: Option<field_unit::Operator>,
     dzek_inspector: Option<DzekInspector>,
     dzek_motion: DzekMotion,
     flashlight_enabled: bool,
@@ -1501,6 +1503,7 @@ impl AndroidFpsSession {
             gpu_dart_ready: false,
             viewmodel_lag: BodycamViewmodelLag::default(),
             avatar: ViewmodelAvatar::Standard,
+            operator: None,
             dzek_inspector: None,
             dzek_motion: DzekMotion::default(),
             flashlight_enabled: false,
@@ -1604,6 +1607,13 @@ impl AndroidFpsSession {
                 self.active_weapon,
                 pose,
                 &visual,
+                &mut self.gpu_weapon_vertices,
+            )?;
+        } else if let Some(op) = self.operator.filter(|_| !skinned) {
+            dungeon_render::viewmodel::render_operator_firearm(
+                self.active_weapon,
+                pose,
+                op.gloves,
                 &mut self.gpu_weapon_vertices,
             )?;
         } else {
@@ -3386,9 +3396,16 @@ impl AndroidFpsSession {
                 if self.avatar == ViewmodelAvatar::BlackWolfDzek {
                     self.dzek_motion.shot(self.active_weapon);
                 }
-                self.camera_yaw_sway =
-                    (self.camera_yaw_sway + shot.camera_yaw_kick * 1.8).clamp(-0.085, 0.085);
-                let recoil_multiplier = 1.0 + f32::from(self.tavern_strength) * 0.15;
+                let handling = self.operator.map_or(1., |op| {
+                    op.kick(
+                        self.active_weapon,
+                        self.runtime.player_controller().velocity().length(),
+                    )
+                });
+                self.camera_yaw_sway = (self.camera_yaw_sway
+                    + shot.camera_yaw_kick * 1.8 * handling)
+                    .clamp(-0.085, 0.085);
+                let recoil_multiplier = handling * (1.0 + f32::from(self.tavern_strength) * 0.15);
                 self.runtime
                     .apply_camera_recoil(
                         shot.camera_pitch_kick * recoil_multiplier,

@@ -2,6 +2,13 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 import com.badlogic.gdx.Gdx;
+import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
+import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
+import com.shatteredpixel.shatteredpixeldungeon.ui.OperatorPortrait;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
+import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.messages.Languages;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.watabou.noosa.Group;
 import com.badlogic.gdx.graphics.GL20;
@@ -81,6 +88,31 @@ public final class FpsMenuSettingsTest {
         }
     }
 
+    private static void operators() {
+        int[] weapons = {1, 3, 2, 4, 7, 5, 0};
+        for (HeroClass role : HeroClass.values()) {
+            GamesInProgress.selectedClass = role;
+            initFloor(1, 1024);
+            for (Languages lang : new Languages[]{Languages.RUSSIAN, Languages.ENGLISH}) {
+                Messages.setup(lang);
+                check(role.desc().split("\n\n").length == 3 && !role.shortDesc().isEmpty(), "operator profile " + role);
+            }
+            var portrait = OperatorPortrait.badge(role);
+            check(portrait.width() <= 16.1f && portrait.height() <= 16.1f, "oversized badge");
+            OperatorPortrait.show(portrait, role);
+            check(portrait.frame().right <= 1 && portrait.frame().bottom <= 1, "portrait outside atlas");
+            try (RustFpsBridge bridge = new RustFpsBridge(FpsLevelSnapshot.captureCurrentFloor())) {
+                bridge.bindOperator(role.operatorId, null);
+                int[] saved = bridge.campaignLoadout();
+                check(saved[1] == weapons[role.ordinal()], "wrong weapon for " + role);
+                saved[1] = 6;
+                saved[2] = 7;
+                bridge.bindOperator(role.operatorId, saved);
+                check(java.util.Arrays.equals(bridge.campaignLoadout(), saved), "lost saved ammo or selected weapon");
+            }
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         boot(args[0]);
         for (int expected : new int[]{720,960,1280,480}) {
@@ -92,6 +124,7 @@ public final class FpsMenuSettingsTest {
         dismissalKeepsScene(new TitleScene());
         dismissalKeepsScene(new WelcomeScene());
         atlasUploadInvalidatesCachedBinding();
+        operators();
         System.out.println("PASS menu Settings dismissal and post-atlas background texture binding");
     }
 }

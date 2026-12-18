@@ -1068,7 +1068,7 @@ public final class RustFpsScene extends PixelScene {
             loadoutOwner = Dungeon.hero;
             mirroredCripple = bridge.state()[RustFpsBridge.STATUS_CRIPPLE_SECONDS];
             if (!resumedAlchemy && loadoutOwner != null) {
-                bridge.restoreCampaignLoadout(loadoutOwner.fpsCampaignLoadout());
+                bridge.bindOperator(loadoutOwner.heroClass.operatorId, loadoutOwner.fpsCampaignLoadout());
             }
         }
         if (live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor() && Dungeon.hero != null) {

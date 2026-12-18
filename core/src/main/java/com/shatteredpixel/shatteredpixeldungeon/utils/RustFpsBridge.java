@@ -580,6 +580,15 @@ public final class RustFpsBridge implements AutoCloseable {
         return handle != 0L ? nativeCampaignLoadout(handle) : null;
     }
 
+    private static native boolean nativeOperator(long handle, int operatorId, boolean fresh);
+
+    public void bindOperator(int operatorId, int[] snapshot) {
+        if (handle == 0 || !nativeOperator(handle, operatorId, snapshot == null)) {
+            throw new IllegalStateException("Invalid campaign operator " + operatorId);
+        }
+        restoreCampaignLoadout(snapshot);
+    }
+
     public void restoreCampaignLoadout(int[] snapshot) {
         if (handle != 0L && snapshot != null) nativeRestoreCampaignLoadout(handle, snapshot);
     }
