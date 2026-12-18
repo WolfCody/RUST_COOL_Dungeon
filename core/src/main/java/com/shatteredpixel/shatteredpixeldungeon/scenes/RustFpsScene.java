@@ -1018,6 +1018,7 @@ public final class RustFpsScene extends PixelScene {
             take2DPrism();
             restoreCampaignFractures();
         }
+        findArcadeCabinet();
         if (activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()) {
             loadoutOwner = Dungeon.hero;
             mirroredCripple = bridge.state()[RustFpsBridge.STATUS_CRIPPLE_SECONDS];
@@ -3629,6 +3630,38 @@ public final class RustFpsScene extends PixelScene {
     private static final int INTERACTION_CAR = 9;
     private static final int INTERACTION_DUNGEON_UI = 10;
     private static final int INTERACTION_DARTS = 11;
+    private static final int INTERACTION_ARCADE = 31;
+    private int arcadeCabinetCell;
+    private boolean arcadeSpinning;
+    private int lastArcadeFrame;
+
+    private void findArcadeCabinet() {
+        arcadeCabinetCell = live && bridge != null && Dungeon.level instanceof SurfaceTownLevel
+                ? bridge.townArcade(3, 0) : 0;
+    }
+
+    private void updateArcadeReels() {
+        if (!arcadeSpinning) return;
+        int frame = bridge.townArcade(0, 0);
+        if (frame == 0) {
+            arcadeSpinning = false;
+            return;
+        }
+        if (lastArcadeFrame == frame) return;
+        lastArcadeFrame = frame;
+        String left = townText("arcade_symbol_" + (frame & 3));
+        String middle = townText("arcade_symbol_" + (frame >>> 2 & 3));
+        String right = townText("arcade_symbol_" + (frame >>> 4 & 3));
+        int settled = frame >>> 6 & 3;
+        if (settled == 3) {
+            arcadeSpinning = false;
+            showFpsHudFeedback(townText("arcade_result", left, middle, right,
+                    frame >>> 24 & 15, frame >>> 8 & 65535));
+        } else {
+            showFpsHudFeedback(townText("arcade_reels", left, middle, right));
+        }
+    }
+
     private static final int INTERACTION_SHELF = 14;
     private static final int INTERACTION_ALCHEMY = 15;
     private static final int INTERACTION_LIFT = 13;
@@ -3735,6 +3768,10 @@ public final class RustFpsScene extends PixelScene {
 
         if (townJukebox != null && townJukebox.reachable(cell, Dungeon.hero.pos)) {
             return new FpsInteractionTarget(cell, INTERACTION_JUKEBOX, townJukebox.text("panel"), null);
+        }
+        if (arcadeCabinetCell > 0 && cell == arcadeCabinetCell
+                && level instanceof SurfaceTownLevel && bridge != null && bridge.townArcade(1, cell) == 1) {
+            return new FpsInteractionTarget(cell, INTERACTION_ARCADE, townText("arcade_play"), null);
         }
         if (level instanceof SurfaceTownLevel && level.map[cell] == Terrain.WALL
                 && TavernDarts.nativeAtBoard(level.width(), level.height(), Dungeon.hero.pos, cell)) {
@@ -3897,6 +3934,14 @@ public final class RustFpsScene extends PixelScene {
         if (target.kind == INTERACTION_JUKEBOX) {
             if (townJukebox == null || !townJukebox.reachable(target.cell, Dungeon.hero.pos)) return false;
             openJukeboxPanel(target.cell);
+            return true;
+        }
+        if (target.kind == INTERACTION_ARCADE) {
+            if (!(Dungeon.level instanceof SurfaceTownLevel) || bridge == null
+                    || bridge.townArcade(2, target.cell) != 1) return false;
+            lastArcadeFrame = 0;
+            arcadeSpinning = true;
+            updateArcadeReels();
             return true;
         }
         if (target.kind == INTERACTION_DARTS) {
@@ -4949,6 +4994,7 @@ public final class RustFpsScene extends PixelScene {
             }
             int fixedSteps = (int)bridge.state()[RustFpsBridge.FIXED_STEPS];
             collectDartResult();
+            updateArcadeReels();
             advanceForesight(fixedSteps);
             advanceFeatherFall(fixedSteps);
             finishTacticalScroll();

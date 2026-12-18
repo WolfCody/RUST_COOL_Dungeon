@@ -28,6 +28,7 @@ tests=(
     FpsRedMoonFloorTest
     FpsDoorFractureCampaignTest
     FpsBossIntroTest
+    FpsTownArcadeTest
     FpsDreadScrollTest
     FpsCorrosiveGasPotionTest
 )

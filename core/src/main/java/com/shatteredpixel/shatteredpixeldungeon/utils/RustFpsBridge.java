@@ -281,6 +281,13 @@ public final class RustFpsBridge implements AutoCloseable {
     public boolean dartRoomActive() { return dartRoomActive; }
 
     private static native int nativeWorldDarts(long handle, int command, int cell);
+    public int townArcade(int action, int cell) {
+        requireOpen();
+        return nativeTownArcade(handle, action, cell);
+    }
+
+    private static native int nativeTownArcade(long handle, int action, int cell);
+
     public int worldDarts(int command, int cell) {
         int status = handle == 0 ? 0 : nativeWorldDarts(handle, command, cell);
         // Non-poll commands don't consume a pending impact/achievement, even

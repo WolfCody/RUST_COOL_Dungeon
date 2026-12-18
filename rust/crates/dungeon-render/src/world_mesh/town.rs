@@ -71,6 +71,49 @@ pub fn town_lights(height: usize) -> impl Iterator<Item = [f32; 4]> {
         })
 }
 
+fn arcade(v: &mut Mesh, floor: f32) -> Draw {
+    let x = dungeon_core::town_arcade::X as f32 + 0.5;
+    let y = dungeon_core::town_arcade::WALL_Y as f32 + 1.;
+    append_solid_box(
+        v,
+        [x - 0.44, y, floor],
+        [x + 0.44, y + 0.20, floor + 1.83],
+        BLACK,
+    )?;
+    append_solid_box(
+        v,
+        [x - 0.43, y + 0.2, floor + 0.66],
+        [x + 0.43, y + 0.34, floor + 0.79],
+        BRASS,
+    )?;
+    let marquee = Sign {
+        center: [x, y + 0.20, floor + 1.62],
+        outward: 1.,
+    };
+    marquee.panel(v, [-0.39, -0.12, 0.39, 0.12], 0.015, OAK)?;
+    marquee.write(v, "ЛУНА", 0.027, 0., AMBER)?;
+    let glass = Sign {
+        center: [x, y + 0.20, floor + 1.19],
+        outward: 1.,
+    };
+    for (shift, mark) in [(-0.24, "X"), (0., "O"), (0.24, "+")] {
+        glass.panel(v, [shift - 0.105, -0.14, shift + 0.105, 0.14], 0.016, BRASS)?;
+        glass.panel(
+            v,
+            [shift - 0.083, -0.107, shift + 0.083, 0.107],
+            0.019,
+            BLACK,
+        )?;
+        glass.write(v, mark, 0.025, shift, AMBER)?;
+    }
+    append_solid_box(
+        v,
+        [x + 0.30, y + 0.28, floor + 0.79],
+        [x + 0.37, y + 0.35, floor + 0.85],
+        AMBER,
+    )
+}
+
 /// Attach facade signs to actual doorways and sconces to surviving walls.
 /// The upper inn already mounts two of these lanterns in its own mesh pass.
 pub(super) fn append_details(
@@ -131,6 +174,12 @@ pub(super) fn append_details(
         };
         hall.panel(v, [-0.84, -0.23, 0.84, 0.23], 0.022, OAK)?;
         hall.write(v, "НОМЕРА", 0.042, 0., AMBER)?;
+    }
+    if height == dungeon_core::surface_town::HEIGHT {
+        let cell = dungeon_core::town_arcade::CELL;
+        if walls[cell] && !walls[cell + WIDTH] {
+            arcade(v, floors[cell + WIDTH])?;
+        }
     }
     // Direct drivers down the western bypass at the end of the original loop.
     if matches!(tiles.get(68 * WIDTH + 12), Some(5 | 6))
@@ -1020,6 +1069,19 @@ mod tests {
     use super::*;
     use crate::world_mesh::{build_campaign_grid_mesh, cross, dot, subtract};
     use dungeon_core::surface_town::{new_town, upper_inn_cells, TownTiles, HEIGHT, INN_FLOOR};
+
+    #[test]
+    fn arcade_is_wall_mounted_and_has_three_readable_reel_windows() {
+        let mut verts = Vec::new();
+        arcade(&mut verts, 0.).unwrap();
+        assert!(verts.len() > 100 * WORLD_VERTEX_STRIDE);
+        for vertex in verts.chunks_exact(WORLD_VERTEX_STRIDE) {
+            assert!(vertex.iter().all(|value| value.is_finite()));
+            assert!((20.0..=21.0).contains(&vertex[0]));
+            assert!((157.0..=157.36).contains(&vertex[1]));
+            assert!((0.0..=1.83).contains(&vertex[2]));
+        }
+    }
 
     #[test]
     fn tavern_jukebox_has_readable_spawn_facing_panels_and_correct_winding() {

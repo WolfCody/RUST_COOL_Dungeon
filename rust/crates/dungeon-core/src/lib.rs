@@ -58,6 +58,7 @@ pub mod stench_gas;
 pub mod surface_town;
 pub mod terrain_height;
 pub mod terrain_masks;
+pub mod town_arcade;
 pub mod town_jukebox;
 pub mod trap_placement;
 pub mod vertical_corridor;

@@ -859,6 +859,7 @@ struct AndroidFpsSession {
     shell_casings: Vec<ShellCasing>,
     footstep_remaining: f32,
     frame_event_flags: u32,
+    town_arcade: dungeon_core::town_arcade::Arcade,
     extra_audio_flags: u32,
     last_reload_progress: f32,
     bolt_cycle_remaining: f32,
@@ -1447,6 +1448,7 @@ impl AndroidFpsSession {
             shell_casings: Vec::with_capacity(MAX_RENDERED_CASINGS),
             footstep_remaining: 0.08,
             frame_event_flags: 0,
+            town_arcade: Default::default(),
             extra_audio_flags: 0,
             last_reload_progress: 0.0,
             bolt_cycle_remaining: 0.0,
@@ -2963,6 +2965,7 @@ impl AndroidFpsSession {
         let mut sense_scratch = [FpsEnemySense::default(); MAX_RENDERED_ENEMIES];
 
         for tick in 0..advance.fixed_steps {
+            self.town_arcade.tick();
             self.advance_throw()?;
             let asleep = self.runtime.incapacitated();
             if asleep {
@@ -4465,6 +4468,55 @@ fn nearest_occupiable_player_position(
         }
     }
     nearest.map(|(_, _, position)| position)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeTownArcade(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    action: jint,
+    cell: jint,
+) -> jint {
+    let mut sessions = sessions();
+    let Ok(session) = get_session_mut(&mut sessions, handle) else {
+        return 0;
+    };
+    if !session.live
+        || session.depth != 0
+        || session.branch != 0
+        || !session.runtime.player_health().vitals().is_alive()
+        || session.surface_vehicle.is_some()
+    {
+        return 0;
+    }
+    let player = session.runtime.player_controller();
+    let pos = player.position();
+    let target = dungeon_core::town_arcade::CELL;
+    let near = player.grounded()
+        && session.solid.get(target) == Some(&true)
+        && dungeon_core::town_arcade::reachable(
+            session.width,
+            session.height,
+            pos.x,
+            pos.y,
+            target,
+        );
+    match action {
+        0 => session.town_arcade.poll(),
+        3 if session.width == dungeon_core::surface_town::WIDTH
+            && session.height == dungeon_core::surface_town::HEIGHT
+            && session.solid.get(target) == Some(&true) =>
+        {
+            target as i32
+        }
+        1 if near && cell as usize == target => 1,
+        2 if near && cell as usize == target => {
+            i32::from(session.town_arcade.start(session.world_seed))
+        }
+        _ => 0,
+    }
 }
 
 fn get_session_mut(
