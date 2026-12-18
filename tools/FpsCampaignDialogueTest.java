@@ -740,6 +740,12 @@ public final class FpsCampaignDialogueTest {
         return count;
     }
 
+    private static void sampleInnPlayer(FpsLevelSnapshot snapshot, RustFpsBridge bridge) {
+        float[] attacks = new float[snapshot.enemyRefs.length];
+        Arrays.fill(attacks, 1f);
+        bridge.step(0f, 0, 0, 0, 0, 0, false, false, false, false, false, 5, 1, attacks);
+    }
+
     private static void surfaceInnVisibility() throws Exception {
         initFloor(0, 4960123L);
         SPDSettings.wolfLive(true);
@@ -760,6 +766,7 @@ public final class FpsCampaignDialogueTest {
         try (RustFpsBridge street = new RustFpsBridge(ground)) {
             var fps = attachFps(ground, street);
             field(RustFpsScene.class, "live").setBoolean(fps, true);
+            sampleInnPlayer(ground, street);
             check(elevatedInnDoors(street) == 0, "upstairs doors leaked into street renderer");
             check((Boolean)activate.invoke(fps, town.innGroundStair()), "real stairs stopped working");
         }
@@ -780,6 +787,7 @@ public final class FpsCampaignDialogueTest {
             try (RustFpsBridge rooms = new RustFpsBridge(upper)) {
                 var fps = attachFps(upper, rooms);
                 field(RustFpsScene.class, "live").setBoolean(fps, true);
+                sampleInnPlayer(upper, rooms);
                 check((Boolean)activate.invoke(fps, town.innUpperStair()), "downstairs exit stopped working");
                 var returned = (FpsLevelSnapshot)pending.get(null);
                 check(returned != null && returned.floorHeights[hero.pos] < 0.5f,
