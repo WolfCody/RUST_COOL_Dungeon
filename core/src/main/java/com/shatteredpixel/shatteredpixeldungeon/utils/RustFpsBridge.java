@@ -442,6 +442,8 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native int nativeScore(long handle);
     public int score() { return handle == 0 ? 0 : nativeScore(handle); }
 
+    // Called only when arriving on a campaign floor or opening the field radio.
+    public static native int watchArchive(int deepest, boolean amulet);
     private static native boolean nativeEnterMoon(long handle, boolean cleared, int[] saved);
     private static native boolean nativeMoonFrame(long handle, int choice, float[] frame, int[] saved);
     private static native float[] nativeMoonVertices();

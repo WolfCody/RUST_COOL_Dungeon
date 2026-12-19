@@ -99,6 +99,8 @@ def main():
         width, height = png_size(ASSETS / asset)
         if not width or not height or width % 16 or height % 16:
             raise ValueError(f"{asset}: water texture must contain whole 16-pixel cells")
+    if png_size(ASSETS / "sprites/watch_items.png") != (256, 512):
+        raise ValueError("Watch inventory must contain 4 x 8 cells of 64px")
     if png_size(ASSETS / "sprites/items.png") != (256, 512):
         raise ValueError("Item atlas must be 256x512")
     for path in (ASSETS / "fps_models/black_Wolf_Dzek.png",

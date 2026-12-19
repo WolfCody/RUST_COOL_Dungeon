@@ -31,6 +31,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.AK102;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.RustFpsScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
 import com.shatteredpixel.shatteredpixeldungeon.tiles.DungeonTilemap;
 import com.watabou.gltextures.SmartTexture;
@@ -214,7 +215,18 @@ public class ItemSprite extends MovieClip {
 			frame(0, 0, 16, 16);
 			glow(item.glowing());
 		} else {
-			view(item.image(), item.glowing());
+			int image = item.image();
+			view(image, item.glowing());
+			// Inventory dialogs use Noosa rather than the bodycam SpriteBatch.
+			if (heap == null && Game.scene() instanceof RustFpsScene) {
+				int id = WatchIcons.index(item, image);
+				if (id >= 0) {
+					texture(WatchIcons.PATH);
+					frame(WatchIcons.x(id), WatchIcons.y(id), WatchIcons.CELL, WatchIcons.CELL);
+					width = height = ItemSpriteSheet.SIZE;
+					updateVertices();
+				}
+			}
 		}
 		Emitter emitter = item.emitter();
 		if (emitter != null && parent != null) {

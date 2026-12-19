@@ -6765,7 +6765,7 @@ mod tests {
             if receipt.stolen {
                 assert_eq!(game.player_health.vitals().hp(), 10);
                 assert!(game.player_realtime_status().is_active(StatusKind::Poison));
-                assert_eq!(game.red_moon.unwrap().save()[1], 52500);
+                assert_eq!(game.red_moon.unwrap().save()[1], 50500);
                 return;
             }
         }

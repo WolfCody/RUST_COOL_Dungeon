@@ -2,6 +2,9 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 import com.badlogic.gdx.Gdx;
+import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
+import com.shatteredpixel.shatteredpixeldungeon.sprites.WatchIcons;
+import com.shatteredpixel.shatteredpixeldungeon.items.F1;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
@@ -88,6 +91,38 @@ public final class FpsMenuSettingsTest {
         }
     }
 
+    private static void watchArchive() {
+        WatchArchive log = new WatchArchive();
+        for (Languages lang : new Languages[]{Languages.RUSSIAN, Languages.ENGLISH}) {
+            Messages.setup(lang);
+            var calls = new java.util.HashSet<String>();
+            for (HeroClass role : HeroClass.values()) {
+                log.tune(1, false, false, role.operatorId);
+                check(log.entry.length() > 60 && calls.add(log.entry), "operator recording");
+                check(!log.hasNext() && !log.hasPrevious() && !log.reading, "future entry leaked");
+            }
+            check(WatchArchive.signalAt(1) && WatchArchive.signalAt(11) && !WatchArchive.signalAt(10), "signal");
+            log.tune(26, false, false, 7);
+            check(log.toggle.contains("7/8") && log.heading(33).contains("33"), "court page");
+            check(!log.touch(500, 460, 1000, 1000), "supply blocked");
+            check(log.touch(620, 220, 1000, 1000) && log.reading && !log.hasNext(), "channel switch");
+            check(log.touch(500, 460, 1000, 1000) && log.touch(500, 580, 1000, 1000), "accidental purchase");
+            for (int page = 7; page >= 1; page--) {
+                check(log.heading(33).contains(page + "/7") && log.entry.length() > 60
+                        && !log.heading(33).contains(Messages.NO_TEXT_FOUND), "page " + page);
+                check((lang == Languages.RUSSIAN) == log.entry.matches(".*[А-Яа-я].*"), "translation");
+                log.touch(360, 595, 1000, 1000);
+            }
+            log.touch(600, 595, 1000, 1000);
+            check(log.heading(33).contains("2/7"), "next");
+            check(log.touch(620, 220, 1000, 1000) && !log.reading && log.heading(15).contains("15"), "resupply");
+            log.tune(26, true, false, 7);
+            String ash = log.entry;
+            log.tune(26, true, true, 7);
+            check(!log.entry.equals(ash) && log.entry.length() > 60 && ash.length() > 60, "epilogue");
+        }
+    }
+
     private static void operators() {
         int[] weapons = {1, 3, 2, 4, 7, 5, 0};
         for (HeroClass role : HeroClass.values()) {
@@ -135,6 +170,24 @@ public final class FpsMenuSettingsTest {
         dismissalKeepsScene(new WelcomeScene());
         atlasUploadInvalidatesCachedBinding();
         operators();
+        watchArchive();
+        boolean[] used = new boolean[32];
+        for (int image=0; image<512; image++) {
+            int id = WatchIcons.index(null, image);
+            if (id < 0) continue;
+            check(!used[id] && WatchIcons.x(id) <= 192 && WatchIcons.y(id) <= 448, "inventory UV");
+            used[id] = true;
+        }
+        for (boolean cell : used) check(cell, "unused inventory cell");
+        for (int image : new int[]{ItemSpriteSheet.WATERSKIN, ItemSpriteSheet.AK102,
+                ItemSpriteSheet.RUST_RADIO, ItemSpriteSheet.RUST_MEDKIT, ItemSpriteSheet.RUST_ALE,
+                ItemSpriteSheet.RUST_GREEN_WOLF, ItemSpriteSheet.EXOTIC_CRIMSON}) {
+            check(WatchIcons.index(null, image) == -1, "protected appearance changed");
+        }
+        check(WatchIcons.index(new F1(), ItemSpriteSheet.BOMB) == -1, "F1 must retain its icon");
+        for (int p = 0; p < 12; p++) {
+            check(WatchIcons.index(null, ItemSpriteSheet.POTION_CRIMSON+p) == p+16,"potion appearance");
+        }
         System.out.println("PASS menu Settings dismissal and post-atlas background texture binding");
     }
 }
