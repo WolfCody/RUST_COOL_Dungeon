@@ -973,6 +973,106 @@ fn pose(action: i32, t: f32, clock: f32) -> Pose {
             };
             ready.mix(press, smooth(t * 6.) * (1. - smooth((t - 0.86) / 0.14)))
         }
+
+        53..=56 => {
+            use dungeon_core::red_moon_floor::{CROSS_CONTACT, REAP_CONTACT};
+            let spell = action < 55;
+            let contact = if spell { CROSS_CONTACT } else { REAP_CONTACT };
+            let coil = if spell {
+                // Cross the wrists under the chin, then tear the seal open.
+                Pose {
+                    hand: [-0.17, 0.395, 1.32],
+                    free: [0.21, 0.49, 1.48],
+                    angles: [-0.53, 1.14, 0.25],
+                    spine: [0.24, 0.26, 0.025],
+                    nod: -0.32,
+                    drop: 0.14,
+                    stride: 0.54,
+                    ..ready
+                }
+            } else {
+                // A planted, two-tempo backswing. The shoulder drops before
+                // the edge starts moving, making the delay readable.
+                Pose {
+                    hand: [0.56, -0.27, 1.38],
+                    free: [-0.39, 0.42, 1.05],
+                    angles: [2.30, 0.18, 0.89],
+                    spine: [-0.91, 0.23, -0.05],
+                    nod: -0.19,
+                    drop: 0.21,
+                    stride: 0.68,
+                    ..ready
+                }
+            };
+            let impact = if spell {
+                Pose {
+                    hand: [0.70, 0.12, 1.02],
+                    free: [-0.66, 0.235, 1.12],
+                    angles: [1.13, 0.24, 0.84],
+                    spine: [-0.1, -0.26, 0.09],
+                    nod: 0.27,
+                    stride: 0.58,
+                    ..ready
+                }
+            } else {
+                Pose {
+                    hand: [-0.29, 0.57, 0.97],
+                    free: [-0.49, -0.29, 1.39],
+                    angles: [-1.21, -0.12, -0.21],
+                    spine: [0.87, 0.31, 0.10],
+                    stride: 0.78,
+                    drop: 0.19,
+                    nod: -0.075,
+                    ..ready
+                }
+            };
+            if action % 2 == 1 {
+                let mut pose = ready.mix(coil, smooth(t / 0.72));
+                pose.drop += 0.06 * (std::f32::consts::PI * smooth((t - 0.6) / 0.4)).sin();
+                pose
+            } else if t < contact {
+                let draw = t / contact;
+                coil.mix(impact, smooth(if spell { draw } else { draw * draw }))
+            } else {
+                impact.mix(ready, smooth((t - contact) / (1. - contact)))
+            }
+        }
+        57 => {
+            let kneel = Pose {
+                hand: [0.33, 0.51, 0.88],
+                free: [-0.15, 0.29, 1.35],
+                angles: [0.66, -0.32, 0.03],
+                drop: 0.29,
+                spine: [-0.33, 0.43, 0.],
+                nod: -0.52,
+                stride: 0.74,
+                ..ready
+            };
+            let howl = Pose {
+                hand: [0.46, 0.04, 1.83],
+                free: [-0.57, 0.15, 1.56],
+                angles: [0.31, 1.38, 0.23],
+                spine: [0.035, -0.18, 0.035],
+                nod: 0.56,
+                drop: 0.02,
+                stride: 0.44,
+                ..ready
+            };
+            let point = Pose {
+                hand: [0.225, 0.69, 1.28],
+                free: [-0.51, -0.18, 0.91],
+                angles: [0.015, 0.03, 0.49],
+                spine: [0.43, 0.21, 0.],
+                nod: -0.12,
+                stride: 0.64,
+                ..ready
+            };
+            ready
+                .mix(kneel, smooth(t / 0.32))
+                .mix(howl, smooth((t - 0.32) / 0.19))
+                .mix(point, smooth((t - 0.61) / 0.17))
+                .mix(ready, smooth((t - 0.82) / 0.18))
+        }
         50 | 51 => {
             use dungeon_core::red_moon_floor::FANG_CONTACT;
             // Coil the torso, drag the tip low, then cut up past the left ear.
@@ -1208,7 +1308,7 @@ pub fn write_palette(
             .into_iter()
             .chain([yaw, phase, time])
             .all(f32::is_finite)
-        || !(0..=52).contains(&action)
+        || !(0..=57).contains(&action)
     {
         return false;
     }
@@ -1363,7 +1463,7 @@ mod tests {
     fn blade_grip_tracks_palm_and_root_stays_on_floor() {
         let pos = [12., 15., 0.25];
         let mut p = [0.; PALETTE_FLOATS + 2];
-        for action in 0..=52 {
+        for action in 0..=57 {
             for step in 0..=64 {
                 let phase = step as f32 / 64.;
                 assert!(write_palette(pos, 1.65, action, phase, phase * 3., &mut p));
@@ -1416,6 +1516,11 @@ mod tests {
             (49, 0),
             (50, 51),
             (51, 0),
+            (53, 54),
+            (54, 0),
+            (55, 56),
+            (56, 0),
+            (57, 0),
         ] {
             assert!(write_palette([0.; 3], 0., a, 1., 1., &mut p));
             let end = p;
@@ -1429,7 +1534,7 @@ mod tests {
         let emitter = world(&p, 5, [-0.617, 0.033, 0.97]);
         let brow = world(&p, 1, [0., 0.08, 1.59]);
         assert!(emitter[2] > brow[2]);
-        assert!(!write_palette([0.; 3], 0., 53, 0., 1., &mut p));
+        assert!(!write_palette([0.; 3], 0., 58, 0., 1., &mut p));
     }
 
     #[test]

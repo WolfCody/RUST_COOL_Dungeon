@@ -3323,7 +3323,10 @@ impl FpsRuntime {
         // actions after reservation. Do not spend or reveal an item on the
         // contact tick, even if the disabling timer expires during that tick.
         let cinematic = self.red_moon_cinematic();
-        let moon_ending = cinematic && self.red_moon_boss().is_some_and(|boss| boss.hp == 0);
+        let protected_scene = cinematic
+            && self
+                .red_moon_boss()
+                .is_some_and(|boss| boss.hp == 0 || boss.changing_phase());
         if cinematic {
             // A conversation-opening swing must not repeat its sound or finish
             // a buffered combo on the first vulnerable tick after the ritual.
@@ -3651,7 +3654,7 @@ impl FpsRuntime {
         // The offer can wait for an arbitrarily long time. Freeze periodic
         // damage after the duel, so reading the farewell cannot kill a winner.
         // The exact remaining pulses resume after the handover.
-        if !moon_ending {
+        if !protected_scene {
             advance_realtime_status(
                 &mut self.player_health,
                 input.delta_seconds,

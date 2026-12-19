@@ -188,6 +188,7 @@ mod tests {
                 assert!(s.bind_operator(id, true));
                 s.switch_weapon();
                 assert_eq!(s.active_weapon, op.blade());
+                assert_eq!(s.field_blade(), Some(op.species));
                 let boss = s.runtime.red_moon_boss().unwrap();
                 if id == 5 {
                     assert_eq!(boss.dialogue(), 1);

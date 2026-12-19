@@ -9,8 +9,8 @@ impl Strike {
         match self.wind {
             WIND_DASH => 18.,
             WIND_THRUST => 11.,
-            WIND_CURSE | WIND_WAVE | WIND_CROWN | WIND_SPIN | WIND_CLAWS | WIND_FALL
-            | WIND_FANG => 0.,
+            WIND_CROSS | WIND_REAP | WIND_CURSE | WIND_WAVE | WIND_CROWN | WIND_SPIN
+            | WIND_CLAWS | WIND_FALL | WIND_FANG => 0.,
             WIND_CRESCENT => 5.4,
             _ => 1.7,
         }
@@ -98,16 +98,17 @@ impl RedMoonBoss {
         // extra weight. Walking into a wall buys no fictitious distance.
         let speed = pace.clamp(3.1, 5.2);
         let v = Vec2::new(delta.x * speed / range, delta.y * speed / range);
+        let learned = self.read.side();
         let options = [
             (self.velocity, 4.),
             (Vec2::new(0., 0.), 1.),
             (
                 Vec2::new(-v.y, v.x),
-                1. + self.read.count(DuelRead::LEFT) as f32,
+                1. + self.read.count(DuelRead::LEFT) as f32 + 3. * learned.max(0.),
             ),
             (
                 Vec2::new(v.y, -v.x),
-                1. + self.read.count(DuelRead::RIGHT) as f32,
+                1. + self.read.count(DuelRead::RIGHT) as f32 + 3. * (-learned).max(0.),
             ),
             (v, 1. + self.read.count(DuelRead::RETREAT) as f32),
             (Vec2::new(-v.x, -v.y), 1.),

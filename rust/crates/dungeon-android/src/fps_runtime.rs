@@ -44,9 +44,9 @@ use dungeon_render::viewmodel::scroll::{Ash, PaperCell, ScrollVisual};
 use dungeon_render::viewmodel::{
     bodycam_viewmodel_transform_for, fps_viewmodel_triangle_count, render_drink_viewmodel_gpu,
     render_scroll_viewmodel_gpu, render_selected_viewmodel_gpu, update_berserk_palette,
-    update_jack_palette, update_katana_palette, BodycamViewmodelLag, DzekMotion, ViewmodelAvatar,
-    ViewmodelKind, ViewmodelLagOffsets, ViewmodelPose, GPU_VIEWMODEL_METADATA_FLOATS,
-    GPU_VIEWMODEL_VERTEX_STRIDE, MAX_VIEWMODEL_TRIANGLES,
+    update_jack_palette, BodycamViewmodelLag, DzekMotion, ViewmodelAvatar, ViewmodelKind,
+    ViewmodelLagOffsets, ViewmodelPose, GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE,
+    MAX_VIEWMODEL_TRIANGLES,
 };
 use dungeon_render::world_mesh::{build_campaign_grid_mesh_for_storey, DoorPanel, WorldMesh};
 use jni::objects::{
@@ -1614,19 +1614,10 @@ impl AndroidFpsSession {
                 &visual,
                 &mut self.gpu_weapon_vertices,
             )?;
+        } else if let Some(who) = self.field_blade() {
+            dungeon_render::viewmodel::render_field_blade(who, &mut self.gpu_weapon_vertices)?;
         } else {
-            let count = render_selected_viewmodel_gpu(
-                self.active_weapon,
-                pose,
-                &mut self.gpu_weapon_vertices,
-            )?;
-            if self.active_weapon == ViewmodelKind::Berserk && self.runtime.personal_blade != 0 {
-                dungeon_render::viewmodel::forge_field_blade(
-                    self.runtime.personal_blade,
-                    &mut self.gpu_weapon_vertices,
-                    count,
-                );
-            }
+            render_selected_viewmodel_gpu(self.active_weapon, pose, &mut self.gpu_weapon_vertices)?;
         }
         if rune.is_none() && drink.is_none() && self.active_weapon.blade() {
             self.update_blade_pose()?;
@@ -1718,10 +1709,27 @@ impl AndroidFpsSession {
         true
     }
 
+    fn field_blade(&self) -> Option<dungeon_render::operator::Species> {
+        use dungeon_render::operator::Species;
+        match self.active_weapon {
+            // The unbound LAB slot retains the selected avatar's own hands.
+            ViewmodelKind::Katana => self.operator.map(|op| op.species),
+            ViewmodelKind::Berserk => Species::from_id(self.runtime.personal_blade.into()),
+            _ => None,
+        }
+    }
+
     fn update_blade_pose(&mut self) -> Result<(), dungeon_render::viewmodel::ViewmodelError> {
         let frame = self.runtime.blade_frame();
-        if self.active_weapon == ViewmodelKind::Katana {
-            update_katana_palette(
+        if let Some(who) = self.field_blade() {
+            dungeon_render::viewmodel::update_field_palette(
+                who,
+                frame,
+                self.runtime.rising_cut(),
+                &mut self.gpu_weapon_vertices,
+            )
+        } else if self.active_weapon == ViewmodelKind::Katana {
+            dungeon_render::viewmodel::update_katana_palette(
                 frame,
                 self.runtime.rising_cut(),
                 &mut self.gpu_weapon_vertices,
@@ -3396,7 +3404,14 @@ impl AndroidFpsSession {
                     self.previous_render_camera = None;
                 }
                 if Some(boss.action) != previous_moon_action.map(|v| v.0) {
-                    self.extra_audio_flags |= moon::blade_cue(boss.action);
+                    self.extra_audio_flags = if matches!(boss.action, 31 | 57) {
+                        dungeon_audio::live::bell_event(self.extra_audio_flags, boss.action == 57)
+                    } else {
+                        dungeon_audio::live::boss_event(
+                            self.extra_audio_flags,
+                            moon::blade_cue(boss.action),
+                        )
+                    };
                 }
             }
             self.update_enemy_animations(&frame, fixed_delta);
@@ -3872,7 +3887,18 @@ impl AndroidFpsSession {
             0.
         };
         snapshot[COUNTER_STREAK] = self.runtime.counter_streak() as f32;
-        snapshot[EXTRA_AUDIO_FLAGS_INDEX] = self.extra_audio_flags as f32;
+        let mut audio = self.extra_audio_flags;
+        if audio & dungeon_audio::live::PLAYER_CUES != 0 {
+            let profile = if self.active_weapon == ViewmodelKind::Katana {
+                Some(dungeon_render::operator::Species::Panther)
+            } else {
+                self.field_blade()
+            };
+            if let Some(who) = profile {
+                audio |= (who as u32) << dungeon_audio::live::BLADE_PROFILE_SHIFT;
+            }
+        }
+        snapshot[EXTRA_AUDIO_FLAGS_INDEX] = audio as f32;
         snapshot[LIFT_ACTION_INDEX] = self.lift_action() as f32;
         if let Some(ride) = &self.ride {
             snapshot[LIFT_HEIGHT_INDEX] = ride.platform(self.interpolation_alpha);

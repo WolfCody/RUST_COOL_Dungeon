@@ -16,6 +16,7 @@ fn cinematic_weight(action: i32, progress: f32) -> f32 {
         t * t * (3. - 2. * t)
     };
     match action {
+        31 | 57 => smooth(progress / 0.22) * smooth((1. - progress) / 0.24),
         20 => smooth(progress * 2.),
         21 => 1.,
         22 => smooth((1. - progress) * 2.),
@@ -35,16 +36,16 @@ pub(super) fn blade_cue(action: i32) -> u32 {
     let sound = match action {
         5..=7 => BladeSound::Raise,
         9 | 19 => BladeSound::Sweep,
-        11 | 51 => BladeSound::Heavy,
+        11 | 51 | 56 => BladeSound::Heavy,
         13 => BladeSound::Fast,
         14 => BladeSound::Draw,
         15 => BladeSound::Clang,
-        17 | 26 | 33 | 46 => BladeSound::Slam,
-        20 | 23 | 32 | 43 => BladeSound::Raise,
+        17 | 26 | 33 | 46 | 54 => BladeSound::Slam,
+        20 | 23 | 32 | 43 | 53 => BladeSound::Raise,
         21 | 24 => BladeSound::Draw,
         22 | 28 | 52 => BladeSound::Clang,
         30 | 35 | 44 => BladeSound::Fast,
-        34 | 45 | 48 | 50 => BladeSound::Draw,
+        34 | 45 | 48 | 50 | 55 => BladeSound::Draw,
         _ => return 0,
     };
     sound as u32
@@ -129,8 +130,29 @@ impl AndroidFpsSession {
         } else {
             boss.yaw
         };
+        let t = boss.progress();
+        let ease = |start: f32, end: f32| {
+            let a = ((t - start) / (end - start)).clamp(0., 1.);
+            a * a * (3. - 2. * a)
+        };
+        // The second bell follows the salute; for the last bell pull away
+        // as the chains part. Bias the entire orbit inward near the walls.
+        let front = if matches!(boss.action, 31 | 57) {
+            let half_x = court::WIDTH as f32 * 0.5;
+            let half_y = court::HEIGHT as f32 * 0.5;
+            let inward = (half_y - boss.pos.y).atan2(half_x - boss.pos.x);
+            let margin =
+                (half_x - (boss.pos.x - half_x).abs()).min(half_y - (boss.pos.y - half_y).abs());
+            let delta = (inward - front + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
+                - std::f32::consts::PI;
+            front + delta * ((4.5 - margin) / 2.).clamp(0., 1.)
+        } else {
+            front
+        };
         let angle = front
             + match boss.action {
+                31 => -0.55 + 0.94 * t,
+                57 => 0.49 - 0.86 * t,
                 20 => -0.16 + 0.10 * boss.progress(),
                 21 => -0.06 + 0.20 * boss.progress(),
                 47 => -0.42 + 0.24 * boss.progress(),
@@ -140,6 +162,8 @@ impl AndroidFpsSession {
                 _ => 0.14 + 0.08 * boss.progress(),
             };
         let radius = match boss.action {
+            31 => 4.05 - 2.1 * ease(0., 0.56) + 1.2 * ease(0.66, 1.),
+            57 => 2.8 - 1.35 * ease(0., 0.32) + 2.2 * ease(0.38, 0.68),
             20 => 5.15 - 0.45 * boss.progress(),
             21 => 4.7,
             47 => 4.4 - 1.7 * boss.progress(),
@@ -153,12 +177,20 @@ impl AndroidFpsSession {
         let target_y = (boss.pos.y + radius * sin).clamp(1.5, court::HEIGHT as f32 - 1.5);
         let x = pose.position.x + (target_x - pose.position.x) * weight;
         let y = pose.position.y + (target_y - pose.position.y) * weight;
-        let ending = (36..=39).contains(&boss.action);
-        let z = pose.position.z + (if ending { 1.04 } else { 1.28 } - pose.position.z) * weight;
+        let (height, focus) = match boss.action {
+            31 => (0.65 + 0.90 * ease(0.04, 0.58), 1.49),
+            57 => (
+                0.69 + 0.55 * ease(0.27, 0.52),
+                1.19 + 0.33 * ease(0.26, 0.5),
+            ),
+            36..=39 => (1.04, 0.91),
+            _ => (1.28, 1.20),
+        };
+        let z = pose.position.z + (height - pose.position.z) * weight;
         let dx = boss.pos.x - x;
         let dy = boss.pos.y - y;
         let yaw = dx.atan2(dy);
-        let pitch = (if ending { 0.91 } else { 1.20 } - z).atan2(dx.hypot(dy).max(0.1));
+        let pitch = (focus - z).atan2(dx.hypot(dy).max(0.1));
         let turn = (yaw - pose.yaw_radians + std::f32::consts::PI)
             .rem_euclid(std::f32::consts::TAU)
             - std::f32::consts::PI;
@@ -438,6 +470,36 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bell_shots_ease_back_to_the_player_and_reproduce_after_restore() {
+        let mut lab = red_moon_session().unwrap();
+        let pose = CameraPose::new(CameraVec3::new(15.5, 10.5, 1.41), 0.2, -0.1, 1.52).unwrap();
+        for (action, phase) in [(31, 2), (57, 3)] {
+            let mut saved = lab.runtime.red_moon_boss().unwrap().save();
+            saved[1] = if phase == 2 { 66000 } else { 30000 };
+            saved[5] = action;
+            saved[7] = 2f32.to_bits() as i32;
+            saved[13] = phase;
+            saved[14] = phase + 3;
+            for progress in [0f32, 0.5, 1.] {
+                saved[6] = (progress * 2.).to_bits() as i32;
+                assert!(lab.runtime.restore_red_moon(&saved));
+                let (shot, weight) = lab.moon_camera(pose).unwrap();
+                if progress == 0.5 {
+                    assert_eq!(weight, 1.);
+                    assert_ne!(shot.position, pose.position);
+                    assert!(lab.runtime.restore_red_moon(&saved));
+                    assert_eq!(lab.moon_camera(pose).unwrap().0.position, shot.position);
+                } else {
+                    assert_eq!(weight, 0.);
+                    assert_eq!(shot.position, pose.position);
+                    assert_eq!(shot.yaw_radians, pose.yaw_radians);
+                    assert_eq!(shot.pitch_radians, pose.pitch_radians);
+                }
+            }
+        }
+    }
+
     #[test]
     fn sealed_swap_cycles_only_the_two_blades_and_restores_the_selected_one() {
         let mut lab = red_moon_session().unwrap();
