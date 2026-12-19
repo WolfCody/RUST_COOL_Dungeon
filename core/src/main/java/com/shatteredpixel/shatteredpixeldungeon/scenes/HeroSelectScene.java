@@ -21,6 +21,7 @@
 
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
+import com.watabou.noosa.audio.Music;
 import com.shatteredpixel.shatteredpixeldungeon.ui.OperatorPortrait;
 import com.shatteredpixel.shatteredpixeldungeon.Badges;
 import com.shatteredpixel.shatteredpixeldungeon.Challenges;
@@ -101,6 +102,7 @@ public class HeroSelectScene extends PixelScene {
 	@Override
 	public void create() {
 		super.create();
+		Music.INSTANCE.play("music/muster.ogg", true);
 
 		Dungeon.hero = null;
 

@@ -51,27 +51,60 @@ pub(super) fn blade_cue(action: i32) -> u32 {
     sound as u32
 }
 
+// Cue indices match the Android streaming table. Town keeps its own spatial jukebox.
+const MOON_THRESHOLD: jint = 32;
 fn floor_score(depth: i32, branch: i32) -> jint {
+    const MAIN: [jint; 28] = [
+        0,
+        1,
+        13,
+        14,
+        15,
+        16,
+        4,
+        17,
+        18,
+        19,
+        20,
+        5,
+        21,
+        22,
+        23,
+        24,
+        6,
+        25,
+        26,
+        27,
+        28,
+        7,
+        29,
+        30,
+        31,
+        8,
+        MOON_THRESHOLD,
+        9,
+    ];
     match depth {
-        1..=5 | 26 => 1,
-        6..=10 => 4,
-        11..=15 if branch != 0 => 10,
-        11..=15 => 5,
-        16..=20 => 6,
-        21..=24 => 7,
-        25 => 8,
-        27.. => 9,
-        _ => 0,
+        11..=15 if branch != 0 => [33, 34, 10, 35, 36][(depth - 11) as usize],
+        _ => MAIN[depth.clamp(0, 27) as usize],
     }
 }
 
 #[test]
 fn floor_playlist() {
-    assert_eq!(
-        [0, 1, 5, 6, 10, 11, 15, 16, 20, 21, 24, 25, 26, 27].map(|d| floor_score(d, 0)),
-        [0, 1, 1, 4, 4, 5, 5, 6, 6, 7, 7, 8, 1, 9]
-    );
+    let mut seen = std::collections::BTreeSet::new();
+    assert_eq!(floor_score(0, 0), 0);
+    for cue in (1..=27)
+        .map(|d| floor_score(d, 0))
+        .chain((11..=15).map(|d| floor_score(d, 1)))
+    {
+        assert!(
+            (1..=36).contains(&cue) && seen.insert(cue),
+            "duplicate or missing cue {cue}"
+        );
+    }
     assert_eq!(floor_score(13, 1), 10);
+    assert_eq!(floor_score(25, 0), 8);
 }
 
 impl AndroidFpsSession {
@@ -82,10 +115,11 @@ impl AndroidFpsSession {
             return 0;
         }
         match self.runtime.red_moon_boss() {
-            Some(boss) if boss.action == 1 || boss.hp == 0 => 1,
+            Some(boss) if boss.action == 1 || boss.hp == 0 => MOON_THRESHOLD,
             Some(boss) if boss.phase() == 3 => 3,
             Some(_) => 2,
-            None if self.moon_court => 1,
+            None if self.moon_court => MOON_THRESHOLD,
+            None if self.depth == 0 && (self.width, self.height) == (20, 18) => 11,
             None if self.depth > 0 => floor_score(self.depth, self.branch),
             _ => 0, // Keep Wolf Haven's spatial jukebox and equipment labs independent.
         }

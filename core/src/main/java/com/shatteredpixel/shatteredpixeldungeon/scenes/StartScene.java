@@ -21,6 +21,7 @@
 
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
+import com.watabou.noosa.audio.Music;
 import com.shatteredpixel.shatteredpixeldungeon.ui.OperatorPortrait;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Badges;
@@ -58,6 +59,7 @@ public class StartScene extends PixelScene {
 	@Override
 	public void create() {
 		super.create();
+		Music.INSTANCE.play("music/roster.ogg", true);
 		
 		Badges.loadGlobal();
 		Journal.loadGlobal();

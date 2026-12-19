@@ -103,10 +103,7 @@ public class AmuletScene extends PixelScene {
 						}
 					}
 				});
-				Music.INSTANCE.playTracks(
-						new String[]{Assets.Music.THEME_2, Assets.Music.THEME_1},
-						new float[]{1, 1},
-						false);
+				Music.INSTANCE.play("music/vigil.ogg", true);
 			}
 		};
 		btnExit.icon(new ItemSprite(ItemSpriteSheet.AMULET));

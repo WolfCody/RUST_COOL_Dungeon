@@ -54,7 +54,7 @@ public final class FpsRedMoonTest {
         try (RustFpsBridge b = new RustFpsBridge(floor)) {
             vertices = b.worldMeshVertexCount();
             float[] pose = b.moonBossPalette();
-            check(b.score()==1 && pose[MOON_STEP]==0, "campaign must not have LAB dash");
+            check(b.score()==32 && pose[MOON_STEP]==0, "campaign must not have LAB dash");
             check(pose != null && pose[MOON_HP]==100000 && pose[MOON_LINE]==1, "court intro");
             float[] model = b.moonBossVertices();
             check(model != null && model.length>360 && model.length%36==0, "boss triangles");
@@ -348,7 +348,7 @@ public final class FpsRedMoonTest {
             check(!court.defeated() && Dungeon.gold==beforeGold && !RedMoonLevel.ritualActive(),"early reward");
         }
         try (RustFpsBridge ending = new RustFpsBridge(floor)) {
-            check(ending.score()==1 && ending.moonBossFrame()[MOON_ACTION]==48,"lost pardon");
+            check(ending.score()==32 && ending.moonBossFrame()[MOON_ACTION]==48,"lost pardon");
             for(int i=0;i<430;i++) tick(ending);
             check(court.defeated() && !court.locked && Statistics.amuletObtained && Dungeon.gold==beforeGold+1_000_000
                     && Dungeon.hero.belongings.backpack.contains(preserved),"mercy settlement");

@@ -14,7 +14,33 @@ final class FpsScore implements SpatialTrackEvents {
             "music/blood_meridian.ogg", "music/saiga_requiem.ogg",
             "music/third_watch.ogg", "music/hollow_veins.ogg", "music/ashen_foundry.ogg",
             "music/no_sun_below.ogg", "music/blind_orbit.ogg", "music/first_light.ogg",
-            "music/last_shift.ogg" };
+            "music/last_shift.ogg",
+            "music/dry_range.ogg" /* 11 */,
+            "music/blind_corner.ogg" /* 12 */,
+            "music/spillway.ogg" /* 13 */,
+            "music/waterline.ogg" /* 14 */,
+            "music/undertow.ogg" /* 15 */,
+            "music/sludge.ogg" /* 16 */,
+            "music/numbered.ogg" /* 17 */,
+            "music/yard.ogg" /* 18 */,
+            "music/wiretap.ogg" /* 19 */,
+            "music/sentence.ogg" /* 20 */,
+            "music/geode.ogg" /* 21 */,
+            "music/bore.ogg" /* 22 */,
+            "music/fault.ogg" /* 23 */,
+            "music/turbine.ogg" /* 24 */,
+            "music/balcony.ogg" /* 25 */,
+            "music/procession.ogg" /* 26 */,
+            "music/bell.ogg" /* 27 */,
+            "music/crown.ogg" /* 28 */,
+            "music/exile.ogg" /* 29 */,
+            "music/static.ogg" /* 30 */,
+            "music/eclipse.ogg" /* 31 */,
+            "music/threshold.ogg" /* 32 */,
+            "music/headlamp.ogg" /* 33 */,
+            "music/shaft.ogg" /* 34 */,
+            "music/seam.ogg" /* 35 */,
+            "music/coal.ogg" /* 36 */ };
     private static final float[] LEVEL = { 0f, .43f, .40f, .49f, .43f, .45f, .40f, .43f, .40f, .45f, .43f };
     private SpatialTrack player, pending;
     private int requested, playing;
@@ -44,7 +70,7 @@ final class FpsScore implements SpatialTrackEvents {
     }
 
     private void mix() {
-        float gain = LEVEL[playing] * volume;
+        float gain = (playing < LEVEL.length ? LEVEL[playing] : playing == 12 ? .27f : .38f) * volume;
         if (player != null && gain != sent) {
             player.mix(gain, 0f, gain > 0f);
             sent = gain;

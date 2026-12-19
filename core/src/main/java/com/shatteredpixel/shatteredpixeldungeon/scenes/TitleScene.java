@@ -42,8 +42,7 @@ public class TitleScene extends PixelScene {
 
     @Override public void create() {
         super.create();
-        Music.INSTANCE.playTracks(new String[]{Assets.Music.THEME_1, Assets.Music.THEME_2},
-                new float[]{1, 1}, false);
+        Music.INSTANCE.play("music/night_signal.ogg", true);
         uiCamera.visible = false;
         RectF safe = Game.platform.getSafeInsets(PlatformSupport.INSET_ALL).scale(1f / defaultZoom);
         terminal = WolfTitleMenu.create(safe);
