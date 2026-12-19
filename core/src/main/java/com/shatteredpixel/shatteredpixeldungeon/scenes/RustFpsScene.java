@@ -318,7 +318,6 @@ public final class RustFpsScene extends PixelScene {
     private String personalName, bladeName, bladeSweep, bladeHeavy, katanaName, katanaCut, katanaThrust;
 
     private boolean sightToggle;
-    private static final FpsHudLayout.Rect SIGHT_PAD = new FpsHudLayout.Rect(.720f, .495f, .105f, .106f);
 
     private boolean hasSight() {
         return !dartsEquipped && bridge != null && !bridge.moonCinematic()
@@ -5999,7 +5998,7 @@ public final class RustFpsScene extends PixelScene {
             }
 
             if (hasSight() && !tacticalWheelOpen && (button == Input.Buttons.RIGHT
-                    || SIGHT_PAD.contains(screenX, screenY, width, height))) {
+                    || pads.sight.contains(screenX, screenY, width, height))) {
                 if (button != Input.Buttons.RIGHT) sightToggle = !sightToggle;
                 consumePointer(pointer);
                 return true;
@@ -6976,7 +6975,7 @@ public final class RustFpsScene extends PixelScene {
 
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             drawCrosshair(width, height);
-            if (hasSight()) drawFieldButton(shapes, SIGHT_PAD, width, height, true,
+            if (hasSight()) drawFieldButton(shapes, pads.sight, width, height, true,
                     sightToggle || state[RustFpsBridge.WF516_SIGHT] > .5f);
             drawMovementHint(width, height);
             if (touchLeanEnabled) {
@@ -7147,7 +7146,7 @@ public final class RustFpsScene extends PixelScene {
                 drawLabel(batch, font, "LEAN L", pads.leanLeft, width, height);
                 drawLabel(batch, font, "LEAN R", pads.leanRight, width, height);
             }
-            if (hasSight()) drawLabel(batch, font, "ADS", SIGHT_PAD, width, height);
+            if (hasSight()) drawLabel(batch, font, "ADS", pads.sight, width, height);
             if (canResetShop()) drawLabel(batch, font, "RESET", pads.reset, width, height);
             if (blade && (!bridge.moonSealed() && (throwStack != null || bridge.throwVisible()))) {
                 drawLabel(batch, font, hudText.begin().append("F-1 ").append(throwStack == null ? 0 : throwStack.quantity()),

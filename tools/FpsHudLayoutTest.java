@@ -119,7 +119,7 @@ final class FpsHudLayoutTest {
         FpsHudLayout.Controls pads = FpsHudLayout.onFoot(false);
         FpsHudLayout.Rect[] targets = {pads.status, pads.pack, pads.exit, pads.leanLeft,
                 pads.leanRight, pads.swap, pads.light, pads.jump, pads.grenade, pads.reset,
-                pads.interact, pads.parry, pads.primary, pads.secondary, pads.tactical, pads.quickStrip};
+                pads.interact, pads.parry, pads.primary, pads.secondary, pads.tactical, pads.sight, pads.quickStrip};
         checkSeparated(targets, width, height);
         for (FpsHudLayout.Rect target : targets) {
             expect(!target.contains(.15f * width, .79f * height, width, height), "movement blocked");
@@ -177,6 +177,21 @@ final class FpsHudLayoutTest {
                 && claw.readouts.debuffs.left == expanded[128] && claw.readouts.effects.left == expanded[132]
                 && claw.readouts.stick.left == expanded[136] && claw.readouts.wheel.left == expanded[140],
                 "readout positions");
+        // A right-hand display cutout moves INTERACT into the original fixed ADS pad.
+        for (float scale : new float[]{1f, .75f}) {
+            float[] inset = expanded.clone();
+            inset[108] = inset[109] = 0f;
+            inset[110] = .92f;
+            inset[111] = 1f;
+            inset[40] = (.850f + .063f * (1f - scale)) * inset[110];
+            inset[41] = .475f + .070f * (1f - scale);
+            inset[42] = .126f * scale * inset[110];
+            inset[43] = .140f * scale;
+            FpsHudLayout.Controls controls = FpsHudLayout.nativeOnFoot(false, inset);
+            expect(controls.clawPacket != null, "adaptive ADS layout fell back");
+            checkSeparated(new FpsHudLayout.Rect[]{controls.sight, controls.interact}, 1536, 691);
+            expect(Math.abs(controls.sight.height - .1064f * scale) < .00001f, "ADS ignored HUD scale");
+        }
         FpsHudLayout.PackLayout pack = new FpsHudLayout.PackLayout(1536, 691, claw);
         expect(pack.y > 691f * (1f - expanded[109] - .872f * expanded[111]), "inset pack touches slots");
         expect(FpsHudLayout.nativeOnFoot(true, expanded) == FpsHudLayout.onFoot(true), "blade took adaptive packet");

@@ -18,6 +18,7 @@ final class FpsHudLayout {
     static final Rect PARRY = new Rect(0.024f, 0.035f, 0.130f, 0.180f);
     static final Rect JUMP = new Rect(0.860f, 0.690f, 0.116f, 0.145f);
     static final Rect LIGHT = new Rect(0.860f, 0.250f, 0.116f, 0.105f);
+    private static final Rect SIGHT = new Rect(.720f, .495f, .105f, .106f);
     static final Rect INTERACT = new Rect(0.860f, 0.490f, 0.116f, 0.110f);
     static final Rect RELOAD = new Rect(0.720f, 0.035f, 0.108f, 0.180f);
     static final Rect FIRE = new Rect(0.840f, 0.035f, 0.136f, 0.180f);
@@ -127,7 +128,7 @@ final class FpsHudLayout {
     /** One immutable map per on-foot layout. Drawing and touch use the same instances. */
     static final class Controls {
         final Rect status, pack, exit, leanLeft, leanRight, swap, light, jump;
-        final Rect grenade, reset, interact, parry, primary, secondary, feedback, tactical;
+        final Rect grenade, reset, interact, parry, primary, secondary, feedback, tactical, sight;
         final float[] theme;
         final Rect quickStrip;
         final float[] clawPacket;
@@ -141,6 +142,7 @@ final class FpsHudLayout {
             tactical = blade ? new Rect(.612f, .735f, .116f, .122f) : TACTICAL;
             theme = blade ? DEFAULT_FIELD_THEME : CLAW_THEME;
             quickStrip = blade ? QUICK_SLOTS : CLAW_QUICK_SLOTS;
+            sight = SIGHT;
             clawPacket = null;
             clawSlots = null;
             clawWolf = null;
@@ -191,6 +193,11 @@ final class FpsHudLayout {
             reset = rects[9]; interact = rects[10]; parry = rects[11];
             primary = rects[12]; secondary = rects[13]; feedback = rects[14];
             tactical = rects[15];
+            // The interaction pad already includes the cutout insets and user scale.
+            // Keep ADS immediately to its left without adding a new JNI layout.
+            sight = packet == null ? SIGHT : new Rect(
+                    interact.left - 1.03f * interact.width, interact.top + .12f * interact.height,
+                    .83f * interact.width, .76f * interact.height);
         }
     }
 
