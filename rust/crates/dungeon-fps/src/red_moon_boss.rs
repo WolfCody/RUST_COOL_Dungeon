@@ -23,7 +23,10 @@ const V5_TAG: i32 = 0x524d_0005;
 const V6_TAG: i32 = 0x524d_0006;
 const V7_TAG: i32 = 0x524d_0007;
 const V8_TAG: i32 = 0x524d_0008;
-const SAVE_TAG: i32 = 0x524d_0009;
+const V9_TAG: i32 = 0x524d_0009;
+const SAVE_TAG: i32 = 0x524d_000a;
+const REGEN_LIMIT: f32 = 5000.;
+const MAX_INTERCEPTS: u8 = 4;
 pub const BLADE_LOCK: i32 = 52;
 const WIND_FANG: i32 = 50;
 const WIND_CLAWS: i32 = 43;
@@ -332,6 +335,8 @@ pub struct RedMoonBoss {
     magic_cd: f32,
     spoken: u32,
     heal_uses: u16,
+    intercepts: u8,
+    protected_heal: bool,
     parries: u32,
 }
 
@@ -374,6 +379,8 @@ impl RedMoonBoss {
             magic_cd: 0.,
             spoken: 0,
             heal_uses: 0,
+            intercepts: 0,
+            protected_heal: false,
             parries: 0,
         }
     }
@@ -534,7 +541,6 @@ impl RedMoonBoss {
             return false;
         }
         if self.action != TALK && !self.cinematic() && self.hp > 0 {
-            self.hp = MAX_HP;
             self.line = 28;
             self.speech = 2.6;
         }
@@ -555,14 +561,28 @@ impl RedMoonBoss {
             }
             return false;
         }
+        // A successful theft guarantees the next heal. Never cancel a
+        // committed attack, a blade lock, or an earned counter window.
+        if std::mem::take(&mut self.protected_heal)
+            || self.intercepts >= MAX_INTERCEPTS
+            || self.hp == MAX_HP
+            || !matches!(
+                self.action,
+                RUN | LEFT | RIGHT | GUARD | DODGE_LEFT | DODGE_RIGHT | RECOVER
+            )
+        {
+            return false;
+        }
         let mut x =
             self.time.to_bits() ^ self.decisions.rotate_left(13) ^ u32::from(self.heal_uses);
         x = (x ^ (x >> 16)).wrapping_mul(0x7feb352d);
         x = (x ^ (x >> 15)).wrapping_mul(0x846ca68b);
-        if x >> 31 == 0 {
+        if x >> 30 != 0 {
             return false;
         }
-        self.hp = MAX_HP.min(self.hp + if kit { 1500 } else { 2500 });
+        self.intercepts += 1;
+        self.protected_heal = true;
+        self.hp = MAX_HP.min(self.hp + if kit { 300 } else { 500 });
         self.line = if kit { 27 } else { 26 };
         self.speech = 2.3;
         self.start(if kit { 42 } else { 41 }, 0.85);
@@ -1090,6 +1110,19 @@ impl RedMoonBoss {
         self.read.observe(s.wind, outcome);
     }
 
+    fn regenerate(&mut self, dt: f32) {
+        if self.delay > 0. || self.hp >= MAX_HP || self.regen >= REGEN_LIMIT {
+            return;
+        }
+        // Save whole healing already paid out plus the fractional remainder.
+        // Crossing a phase boundary never replenishes this reserve.
+        let paid = self.regen as i32;
+        self.regen = (self.regen + dt * (28. + 15. * self.phase as f32))
+            .min(REGEN_LIMIT)
+            .min((paid + MAX_HP - self.hp) as f32);
+        self.hp += self.regen as i32 - paid;
+    }
+
     /// Advance one fixed tick. A strike produces at most one damage receipt.
     /// The runtime handles the player's active guard before applying that receipt.
     pub fn tick(&mut self, dt: f32, player: Vec2) -> u16 {
@@ -1149,12 +1182,7 @@ impl RedMoonBoss {
         self.counters = (self.counters - dt * 0.08).max(0.);
         self.defense_cd = (self.defense_cd - dt).max(0.);
         self.delay = (self.delay - dt).max(0.);
-        if self.delay == 0. && self.hp < MAX_HP {
-            self.regen += dt * (28. + 15. * self.phase as f32);
-            let heal = self.regen as i32;
-            self.regen -= heal as f32;
-            self.hp = (self.hp + heal).min(MAX_HP);
-        }
+        self.regenerate(dt);
         let next_phase = if self.hp <= 30_000 {
             3
         } else if self.hp <= 66_000 {
@@ -1177,7 +1205,7 @@ impl RedMoonBoss {
         if self.parries >= 3 {
             self.say_once(19);
         }
-        if self.delay == 0. && self.hp < MAX_HP {
+        if self.delay == 0. && self.hp < MAX_HP && self.regen < REGEN_LIMIT {
             self.say_once(20);
         }
         let old = self.elapsed;
@@ -1318,7 +1346,11 @@ impl RedMoonBoss {
             bits(self.evade_cd),
             bits(self.counter_cd),
             bits(self.magic_cd),
-            (self.spoken | (u32::from(self.heal_uses) << 16)) as i32,
+            // v10 uses four free bits below the legacy item use counter.
+            (self.spoken
+                | (u32::from(self.intercepts) << 10)
+                | (u32::from(self.protected_heal) << 13)
+                | (u32::from(self.heal_uses) << 16)) as i32,
             self.parries as i32,
         ]
     }
@@ -1335,6 +1367,7 @@ impl RedMoonBoss {
                     | V6_TAG
                     | V7_TAG
                     | V8_TAG
+                    | V9_TAG
                     | SAVE_TAG
             )
         {
@@ -1392,7 +1425,9 @@ impl RedMoonBoss {
             evade_cd: f(27),
             counter_cd: f(28),
             magic_cd: f(29),
-            spoken: words[30] as u32 & 0xffff,
+            spoken: words[30] as u32 & 0x3ff,
+            intercepts: ((words[30] as u32 >> 10) & 7) as u8,
+            protected_heal: words[30] & 0x2000 != 0,
             heal_uses: (words[30] as u32 >> 16) as u16,
             parries: words[31] as u32,
         };
@@ -1426,11 +1461,15 @@ impl RedMoonBoss {
             && (0..=33).contains(&b.line)
             && (0..=2).contains(&b.route)
             && (0..=3).contains(&b.spare)
-            && (words[0] >= SAVE_TAG || (0..=2).contains(&words[15]))
+            && (words[0] >= V9_TAG || (0..=2).contains(&words[15]))
             && (b.spare != 1 || b.action == TALK && b.line == 1)
+            && (0.0..=REGEN_LIMIT).contains(&b.regen)
+            && (words[0] >= SAVE_TAG || (b.regen < 1. && words[30] & 0xfc00 == 0))
+            && words[30] & 0xc000 == 0
+            && b.intercepts <= MAX_INTERCEPTS
+            && (!b.protected_heal || b.intercepts > 0)
             && [
                 b.delay,
-                b.regen,
                 b.pressure,
                 b.flash,
                 b.defense_cd,
@@ -1460,7 +1499,7 @@ impl RedMoonBoss {
             )
             && (0..=2).contains(&b.combo)
             && b.orbit.abs() <= 9.;
-        if !valid || b.spoken > 0x3ff {
+        if !valid {
             return None;
         }
         // An ongoing v1 duel has not yet played the mandatory disarm. Never
@@ -1508,7 +1547,9 @@ mod tests {
         assert!(!b.intercept(false));
         assert!(!b.intercept(true));
         let mut hits = 0;
+        let original = b;
         for i in 0..1000 {
+            b = original;
             b.hp = 90000;
             b.time = i as f32;
             let mut copy = RedMoonBoss::restore(&b.save()).unwrap();
@@ -1518,17 +1559,69 @@ mod tests {
             assert_eq!(copy.save(), b.save());
             if hit {
                 hits += 1;
-                assert_eq!(b.hp, if kit { 91500 } else { 92500 });
+                assert_eq!(b.hp, if kit { 90300 } else { 90500 });
             }
         }
-        assert!((440..560).contains(&hits));
+        assert!((210..290).contains(&hits));
+        let before = b.hp;
         assert!(b.reject_grant());
-        assert_eq!(b.hp, MAX_HP);
+        assert_eq!(b.hp, before);
         b.hp = 0;
         b.start(OFFER, 1.);
         assert!(!b.intercept(true));
         assert!(b.reject_grant());
         assert_eq!(b.hp, 0);
+    }
+
+    #[test]
+    fn unlimited_supplies_and_reloads_cannot_reset_the_seven_thousand_ceiling() {
+        let mut b = RedMoonBoss::new();
+        b.line = 0;
+        b.hp = 12000;
+        for i in 0..600 {
+            b.start(RUN, 1.);
+            b.time = i as f32;
+            if b.intercept(false) {
+                assert!(i >= 2);
+                assert!(b.protected_heal);
+                b = RedMoonBoss::restore(&b.save()).unwrap();
+                b.start(RUN, 1.);
+                assert!(!b.intercept(true));
+                assert!(!b.protected_heal);
+            }
+            b.phase = 1 + i % 3;
+            b.regenerate(0.45);
+            b = RedMoonBoss::restore(&b.save()).unwrap();
+        }
+        assert_eq!(b.intercepts, MAX_INTERCEPTS);
+        assert_eq!((b.hp, b.regen), (19000, REGEN_LIMIT));
+        b.hp -= 100;
+        b.regenerate(1.);
+        assert_eq!(b.hp, 18900);
+        let mut corrupt = b.save();
+        corrupt[30] |= 7 << 10;
+        assert!(RedMoonBoss::restore(&corrupt).is_none());
+    }
+
+    #[test]
+    fn no_theft_during_telegraphs_or_stagger_and_v9_story_survives_migration() {
+        let mut b = RedMoonBoss::new();
+        b.offer_spare();
+        b.choose(1);
+        let mut old = b.save();
+        old[0] = V9_TAG;
+        let mut b = RedMoonBoss::restore(&old).unwrap();
+        assert!(b.borrowed());
+        b.hp = 50000;
+        b.heal_uses = 2;
+        for action in [STAGGER, BLADE_LOCK, WIND_FANG, WIND_SPIN + 1, 41, 42] {
+            b.start(action, 1.);
+            for _ in 0..128 {
+                assert!(!b.intercept(true));
+            }
+            assert_eq!(b.action, action);
+        }
+        assert_eq!(b.hp, 50000);
     }
 
     #[test]

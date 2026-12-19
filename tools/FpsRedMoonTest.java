@@ -216,10 +216,15 @@ public final class FpsRedMoonTest {
             }
             check(court.bossState()[5]==action,"late-phase checkpoint lost");
         }
+        int[] wounded = court.bossState();
+        wounded[5]=2;
+        wounded[6]=0;
+        wounded[14]=0;
+        court.syncBossState(wounded,false);
         try (RustFpsBridge duel = new RustFpsBridge(floor)) {
             check(RustFpsBridge.devGrant(true,true,0,1,1)==0, "DEV grant bypass");
             duel.syncPotionVitals(1, Dungeon.hero.HT);
-            check(duel.useMedkit(1)==1 && duel.moonBossFrame()[MOON_HP]==100000, "duel protection");
+            check(duel.useMedkit(1)==1 && duel.moonBossFrame()[MOON_HP]==wounded[1], "grant and first aid must not refill Dzek");
             check(duel.useMedkit(1)==1 && court.bossState()[30] >>> 16 == 2, "safe kit allowance");
             boolean caught=false;
             for (int i=0;i<20 && !caught;i++) {
@@ -227,6 +232,8 @@ public final class FpsRedMoonTest {
                 caught = duel.useMedkit(1)==-2;
             }
             check(caught && duel.state()[PLAYER_HP]==1 && court.bossState()[5]==42, "kit interception");
+            check(duel.moonBossFrame()[MOON_HP]==wounded[1]+300, "stolen kit cap");
+            check(duel.useMedkit(1)==1,"next heal protected");
         }
         // Save directly at the choice, and prove the release has an atomic
         // one-scroll debit, survives scene recreation, and grants the real Amulet.
