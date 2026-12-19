@@ -151,7 +151,18 @@ impl Judgment {
             let mut longest = 0.;
             let mut nearest = distance(s.origin, eye);
             for pair in &s.arc {
-                nearest = nearest.min(distance(pair[1], eye));
+                let [base, tip] = *pair;
+                let mut dot = 0.;
+                let mut norm = 0.;
+                for axis in 0..3 {
+                    let d = tip[axis] - base[axis];
+                    dot += (eye[axis] - base[axis]) * d;
+                    norm += d * d;
+                }
+                nearest = nearest.min(distance(
+                    mix(base, tip, (dot / norm.max(1e-6)).clamp(0., 1.)),
+                    eye,
+                ));
             }
             for (j, pair) in s.arc.windows(2).enumerate() {
                 let [a, b] = pair[0];
@@ -200,7 +211,8 @@ impl Judgment {
             };
             s.center = center;
             s.angle = angle;
-            let gain = (1. - 0.14 * distance(s.origin, eye) - 0.18 * nearest).clamp(0., 1.);
+            // A long Fang still leaves a visible scar at the end of its lane.
+            let gain = 1. / (1. + 0.09 * distance(s.origin, eye) + 0.18 * nearest);
             let power = gain * s.intensity;
             let (sin, cos) = angle.sin_cos();
             packet[4 * i..4 * i + 4].copy_from_slice(&[
@@ -236,6 +248,26 @@ mod tests {
         assert!(project(&P, [0., 0., -0.01], [0.01, 0., -0.02]).is_none());
         assert!(project(&P, [f32::NAN; 3], front).is_none());
     }
+    #[test]
+    fn a_distant_fang_still_projects_and_the_camera_changes_the_cut() {
+        let mut fx = Judgment::default();
+        fx.strike([0., 0., -8.], 0., 51, 2., 0.48, 3);
+        let mut packet = [0.; WORDS];
+        fx.present([0.; 3], &P, 1.8, &mut packet, &mut []);
+        let far = packet;
+        assert!(far[12] > 0. && far[15] > 0.);
+        let mut roll = P;
+        roll[0] = 0.;
+        roll[1] = 1.;
+        roll[4] = -1.;
+        roll[5] = 0.;
+        fx.present([0.; 3], &roll, 1.8, &mut packet, &mut []);
+        assert_ne!(packet[..4], far[..4]);
+        fx.strike([0., 0., -2.], 0., 51, 2., 0.48, 3);
+        fx.present([0.; 3], &P, 1.8, &mut packet, &mut []);
+        assert!(packet[12] > far[12]);
+    }
+
     #[test]
     fn fixed_pause_three_echoes_two_presented_flashes_then_expire() {
         let mut fx = Judgment::default();

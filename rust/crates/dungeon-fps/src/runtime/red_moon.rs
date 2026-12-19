@@ -482,16 +482,19 @@ mod tests {
 
     #[test]
     fn timed_guards_and_leaving_waves_can_win_the_complete_duel_and_unlock_firearms() {
-        for katana in [false, true] {
-            win_duel(katana);
+        // The loaned sword and all seven personal blades must finish a full
+        // campaign duel with the same timing and no invulnerability.
+        for profile in 0..=7 {
+            win_duel(profile);
         }
     }
 
-    fn win_duel(katana: bool) {
+    fn win_duel(profile: u8) {
         let map = [false; 32 * 30];
         let collision = GridCollision::new(32, 30, &map).unwrap();
         let mut game = duel(10.5);
-        game.equip_blade(true, katana);
+        game.equip_blade(true, profile == 5);
+        game.personal_blade = if profile == 5 { 0 } else { profile };
         challenge(&mut game);
         let mut guards = 0;
         let mut counters = 0;
