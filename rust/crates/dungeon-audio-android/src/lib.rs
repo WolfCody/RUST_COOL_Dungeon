@@ -13,6 +13,8 @@ mod jack;
 mod signature;
 #[cfg(target_os = "android")]
 mod vehicle_audio;
+#[cfg(any(target_os = "android", test))]
+mod wf516;
 
 /// Pick a small deterministic playback-rate variation for repeated firearm reports.
 /// Kira's playback rate changes both speed and pitch. Keep it within +/-3%

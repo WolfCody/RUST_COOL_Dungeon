@@ -317,6 +317,14 @@ public final class RustFpsScene extends PixelScene {
     private String[] bladeParryLabels;
     private String personalName, bladeName, bladeSweep, bladeHeavy, katanaName, katanaCut, katanaThrust;
 
+    private boolean sightToggle;
+    private static final FpsHudLayout.Rect SIGHT_PAD = new FpsHudLayout.Rect(.720f, .495f, .105f, .106f);
+
+    private boolean hasSight() {
+        return !dartsEquipped && bridge != null && !bridge.moonCinematic()
+                && (int)bridge.state()[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.WF516;
+    }
+
     private boolean katanaEquipped() {
         return (int)bridge.state()[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.KATANA;
     }
@@ -1239,6 +1247,7 @@ public final class RustFpsScene extends PixelScene {
         carShownPedal = carShownSteer = 0f;
         carShownBrake = false;
         fireInput.clear();
+        sightToggle = false;
         reloadPressed = false;
         jumpPressed = false;
         throwPressed = resetShelvesPressed = false;
@@ -5068,6 +5077,10 @@ public final class RustFpsScene extends PixelScene {
             FpsHudLayout.Controls previousLayout = controls();
             validateTacticalScroll();
             importCampaignBarrier();
+            boolean canAim = fireAllowed && hasSight() && !weaponSwitch && !tacticalWheelOpen;
+            if (!canAim) sightToggle = false;
+            bridge.requestSight(canAim && (sightToggle || Gdx.input.isKeyPressed(Input.Keys.C)
+                    || Gdx.input.isButtonPressed(Input.Buttons.RIGHT)));
             bridge.step(inCabin ? 0f : Game.elapsed, forward, right,
                     lookDeltaX, lookDeltaY, leanAxis, sprint, fire, reload,
                     flashlightToggle, weaponSwitch, jump, canFallThroughCampaignChasm(), parry, lift, shelf,
@@ -5985,6 +5998,12 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
 
+            if (hasSight() && !tacticalWheelOpen && (button == Input.Buttons.RIGHT
+                    || SIGHT_PAD.contains(screenX, screenY, width, height))) {
+                if (button != Input.Buttons.RIGHT) sightToggle = !sightToggle;
+                consumePointer(pointer);
+                return true;
+            }
             if (canResetShop() && (claw ? route == 9 : pads.reset.contains(screenX, screenY, width, height))) {
                 resetShelvesPressed = true;
                 consumePointer(pointer);
@@ -6310,7 +6329,7 @@ public final class RustFpsScene extends PixelScene {
         private final BitmapFont radioUiFont = new BitmapFont();
         private final Texture inventoryIcons = loadTavernIcon("sprites/rust_item_icons.png");
         private final Texture watchIcons = loadTavernIcon(WatchIcons.PATH);
-        private final Texture akInventoryIcon = loadTavernIcon(Assets.Sprites.AK102_ITEM);
+        private final Texture wf516Icon = loadTavernIcon(Assets.Sprites.WF516_PACK);
         private final Texture radioTexture = createRadioTexture();
         private final Texture tavernAleIcon = loadTavernIcon("sprites/tavern_ale.png");
         private final Texture tavernWolfIcon = loadTavernIcon("sprites/tavern_green_wolf.png");
@@ -6593,7 +6612,11 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private void drawCrosshair(float width, float height) {
-            FpsClawHud.reticle(shapes, width, height, hitMarkerSeconds > 0f);
+            if (hasSight() && bridge.state()[RustFpsBridge.WF516_SIGHT] >= .89f) {
+                if (hitMarkerSeconds > 0f) FpsClawHud.hitMarker(shapes, width, height);
+            } else {
+                FpsClawHud.reticle(shapes, width, height, hitMarkerSeconds > 0f);
+            }
         }
 
         private void drawMovementHint(float width, float height) {
@@ -6953,6 +6976,8 @@ public final class RustFpsScene extends PixelScene {
 
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             drawCrosshair(width, height);
+            if (hasSight()) drawFieldButton(shapes, SIGHT_PAD, width, height, true,
+                    sightToggle || state[RustFpsBridge.WF516_SIGHT] > .5f);
             drawMovementHint(width, height);
             if (touchLeanEnabled) {
                 drawFieldButton(shapes, pads.leanLeft, width, height, false, leanLeftHeld);
@@ -7037,7 +7062,7 @@ public final class RustFpsScene extends PixelScene {
                     case 2: weaponName = "PM"; break;
                     case 3: weaponName = "DESERT EAGLE"; break;
                     case 4: weaponName = "MK14 EBR"; break;
-                    default: weaponName = "AK-102"; break;
+                    default: weaponName = "WF516"; break;
                 }
                 CharSequence ammo = hudText.counter(pads.clawPacket != null ? "AMMO" : weaponName,
                         magazine, reserve, reserve >= 65_000);
@@ -7122,6 +7147,7 @@ public final class RustFpsScene extends PixelScene {
                 drawLabel(batch, font, "LEAN L", pads.leanLeft, width, height);
                 drawLabel(batch, font, "LEAN R", pads.leanRight, width, height);
             }
+            if (hasSight()) drawLabel(batch, font, "ADS", SIGHT_PAD, width, height);
             if (canResetShop()) drawLabel(batch, font, "RESET", pads.reset, width, height);
             if (blade && (!bridge.moonSealed() && (throwStack != null || bridge.throwVisible()))) {
                 drawLabel(batch, font, hudText.begin().append("F-1 ").append(throwStack == null ? 0 : throwStack.quantity()),
@@ -7386,6 +7412,7 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private int customIconIndex(Item item, int image) {
+            if (item instanceof AK102) return -1;
             if (item instanceof OperatorRadio) return 0;
             if (item instanceof RadioMedkit) return 1;
             if (item instanceof TavernBottle) return ((TavernBottle)item).strength == 1 ? 3 : 4;
@@ -7409,8 +7436,8 @@ public final class RustFpsScene extends PixelScene {
             int index = customIconIndex(item);
             if (index >= 0 && inventoryIcons != null) {
                 drawCustomIcon(target, index, x, y, size);
-            } else if (item instanceof AK102 && akInventoryIcon != null) {
-                target.draw(akInventoryIcon, x, y, size, size);
+            } else if (item instanceof AK102 && wf516Icon != null) {
+                target.draw(wf516Icon, x, y, size, size);
             } else {
                 gpuRenderer.drawInventoryIcon(target, item.image(), x, y, size);
             }
@@ -7613,7 +7640,7 @@ public final class RustFpsScene extends PixelScene {
                 if (item != null) {
                     int image = item.image();
                     int custom = inventoryIcons == null ? -1 : customIconIndex(item, image);
-                    int source = custom >= 0 ? 2 : item instanceof AK102 && akInventoryIcon != null ? 3 : 1;
+                    int source = custom >= 0 ? 2 : item instanceof AK102 && wf516Icon != null ? 3 : 1;
                     slotSprite[slot] = custom >= 0 ? custom : image;
                     sources |= source << (slot * 2);
                 }
@@ -7669,7 +7696,7 @@ public final class RustFpsScene extends PixelScene {
                 float x = box.x(width) + (w - size) * .5f, y = box.bottom(height) + (h - size) * .5f;
                 int source = (sources >>> (slot * 2)) & 3;
                 if (source == 2) drawCustomIcon(radioUiBatch, slotSprite[slot], x, y, size);
-                else if (source == 3) radioUiBatch.draw(akInventoryIcon, x, y, size, size);
+                else if (source == 3) radioUiBatch.draw(wf516Icon, x, y, size, size);
                 else gpuRenderer.drawInventoryIcon(radioUiBatch, slotSprite[slot], x, y, size);
             }
             slotBadgeCache.draw(radioUiBatch);
@@ -7889,7 +7916,7 @@ public final class RustFpsScene extends PixelScene {
             radioTexture.dispose();
             if (inventoryIcons != null) inventoryIcons.dispose();
             if (watchIcons != null) watchIcons.dispose();
-            if (akInventoryIcon != null) akInventoryIcon.dispose();
+            if (wf516Icon != null) wf516Icon.dispose();
             if (tavernAleIcon != null) tavernAleIcon.dispose();
             if (tavernWolfIcon != null) tavernWolfIcon.dispose();
             radioStaticSound.dispose();

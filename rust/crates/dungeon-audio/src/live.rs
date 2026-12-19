@@ -6,6 +6,9 @@ use std::f32::consts::TAU;
 /// insert events from the legacy recordings. Java packs this at bit 30.
 pub const JACK_AUDIO: u32 = 1 << 6;
 
+/// Top bit in the second exact f32 word, outside the boss and blade lanes.
+pub const WF516_RELOAD: u32 = 1 << 23;
+
 /// Independent bits in the second, exactly representable f32 event word.
 /// The JNI audio adapter joins both words only after conversion to integers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

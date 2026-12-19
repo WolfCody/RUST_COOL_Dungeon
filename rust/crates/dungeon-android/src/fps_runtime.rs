@@ -372,6 +372,8 @@ const BARRIER_OUTPUT_FLOATS: usize = ARCANE_ARMOR_OUTPUT_FLOATS + 2;
 const ANTI_MAGIC_OUTPUT_FLOATS: usize = BARRIER_OUTPUT_FLOATS + 1;
 const DREAD_OUTPUT_FLOATS: usize = ANTI_MAGIC_OUTPUT_FLOATS + MAX_RENDERED_ENEMIES;
 const ICY_TOUCH_OUTPUT_FLOATS: usize = DREAD_OUTPUT_FLOATS + 1;
+const SIGHT_OUTPUT_FLOATS: usize = ICY_TOUCH_OUTPUT_FLOATS + 1;
+const SIGHT_INPUT: i32 = 32;
 
 fn nearby_secret_door(tiles: &[i32], width: usize, height: usize, pos: Vec2) -> Option<usize> {
     const SECRET_DOOR: i32 = 16; // Legacy campaign Terrain.SECRET_DOOR.
@@ -439,11 +441,12 @@ fn valid_output_len(len: usize) -> bool {
         || len == ANTI_MAGIC_OUTPUT_FLOATS
         || len == DREAD_OUTPUT_FLOATS
         || len == ICY_TOUCH_OUTPUT_FLOATS
+        || len == SIGHT_OUTPUT_FLOATS
 }
 
-fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; ICY_TOUCH_OUTPUT_FLOATS - OUTPUT_FLOATS] {
+fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; SIGHT_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    let mut tail = [0.0; ICY_TOUCH_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    let mut tail = [0.0; SIGHT_OUTPUT_FLOATS - OUTPUT_FLOATS];
     tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
         session
             .runtime
@@ -561,6 +564,7 @@ fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; ICY_TOUCH_OUTPUT_FLOATS
         &mut tail[ANTI_MAGIC_OUTPUT_FLOATS - OUTPUT_FLOATS..DREAD_OUTPUT_FLOATS - OUTPUT_FLOATS],
     );
     tail[DREAD_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.icy_touch_remaining();
+    tail[ICY_TOUCH_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.sight;
     tail
 }
 
@@ -652,8 +656,9 @@ const PISTOL_PM_RELOAD: u32 = 8;
 const PISTOL_DE_RELOAD: u32 = 16;
 const PISTOL_DE_IMPACT: u32 = 32;
 
-fn pistol_reload_flag(weapon: ViewmodelKind) -> u32 {
+fn weapon_reload_flag(weapon: ViewmodelKind) -> u32 {
     match weapon {
+        ViewmodelKind::Ak102 => dungeon_audio::live::WF516_RELOAD,
         ViewmodelKind::Makarov => PISTOL_PM_RELOAD,
         ViewmodelKind::DesertEagle => PISTOL_DE_RELOAD,
         _ => 0,
@@ -856,6 +861,7 @@ struct AndroidFpsSession {
     camera_impact: f32,
     /// Smoothed manual shoulder lean, negative left and positive right.
     manual_lean: f32,
+    sight: f32,
     manual_lean_target: f32,
     /// Pending ejection/landing events retain their original weapon type.
     casing_events: Vec<(f32, u32)>,
@@ -1460,6 +1466,7 @@ impl AndroidFpsSession {
             tavern_roll_scale: 1.0,
             camera_impact: 0.0,
             manual_lean: 0.0,
+            sight: 0.,
             manual_lean_target: 0.0,
             casing_events: Vec::with_capacity(4),
             shell_casings: Vec::with_capacity(MAX_RENDERED_CASINGS),
@@ -1795,6 +1802,7 @@ impl AndroidFpsSession {
             self.muzzle_flash_remaining = 0.;
             self.bolt_cycle_remaining = 0.;
         }
+        self.sight = 0.;
         self.active_weapon = kind;
         self.refresh_training();
         self.dzek_motion.clear_kick();
@@ -2838,6 +2846,7 @@ impl AndroidFpsSession {
         let camera_pitch = ray.direction.z.clamp(-1.0, 1.0).asin();
         let pose = ViewmodelPose {
             avatar: self.avatar,
+            sight: self.sight,
             idle_seconds: self.jack_idle_seconds,
             shot_elapsed: weapon.cycle_elapsed(),
             recoil: weapon.viewmodel_kick(),
@@ -3024,8 +3033,9 @@ impl AndroidFpsSession {
             return Ok(());
         }
 
-        let look_x_per_step = accumulated_look_x / advance.fixed_steps as f32;
-        let look_y_per_step = accumulated_look_y / advance.fixed_steps as f32;
+        let precision = 1. - 0.28 * self.sight;
+        let look_x_per_step = precision * accumulated_look_x / advance.fixed_steps as f32;
+        let look_y_per_step = precision * accumulated_look_y / advance.fixed_steps as f32;
         self.pending_look_x = 0.0;
         self.pending_look_y = 0.0;
 
@@ -3040,7 +3050,7 @@ impl AndroidFpsSession {
                 // Jack's insert cue follows the actual transfer, including interrupted reloads.
                 if !jack {
                     self.frame_event_flags |= EVENT_RELOAD_STARTED;
-                    self.extra_audio_flags |= pistol_reload_flag(self.active_weapon);
+                    self.extra_audio_flags |= weapon_reload_flag(self.active_weapon);
                 }
                 self.last_reload_progress = 0.0;
             }
@@ -3139,6 +3149,18 @@ impl AndroidFpsSession {
                 self.height_field.floor_at(x, y).map(|sample| sample.height)
             });
 
+            let aiming = vertical_input & SIGHT_INPUT != 0
+                && self.active_weapon == ViewmodelKind::Ak102
+                && !controls.sprint
+                && !self.runtime.weapon().is_reloading()
+                && !self.runtime.hands_busy()
+                && !self.throw_busy()
+                && !self.darts.equipped()
+                && self.ride.is_none()
+                && self.runtime.player_health().vitals().is_alive();
+            // One input bit in the existing V2 packet. Sight motion is a matrix
+            // change only; it never forces a vertex upload on a look frame.
+            self.sight = (self.sight + fixed_delta * if aiming { 5. } else { -7.5 }).clamp(0., 1.);
             let desired_camera_sway =
                 (-look_x_per_step * LOOK_SENSITIVITY_RADIANS_PER_PIXEL * 0.36).clamp(-0.075, 0.075);
             let sway_response = 1.0 - (-18.0 * fixed_delta).exp();
@@ -3583,11 +3605,11 @@ impl AndroidFpsSession {
                 && frame.weapon.reload_progress >= MAGAZINE_INSERT_PROGRESS
             {
                 self.frame_event_flags |= EVENT_MAGAZINE_INSERTED;
-                self.extra_audio_flags |= pistol_reload_flag(self.active_weapon);
+                self.extra_audio_flags |= weapon_reload_flag(self.active_weapon);
             }
             if !jack && frame.weapon.reload_finished {
                 self.frame_event_flags |= EVENT_BOLT_RELEASED;
-                self.extra_audio_flags |= pistol_reload_flag(self.active_weapon);
+                self.extra_audio_flags |= weapon_reload_flag(self.active_weapon);
                 if self.active_weapon == ViewmodelKind::Mk14 {
                     self.frame_event_flags |= EVENT_MK14_RELOAD_END;
                 }
@@ -4008,6 +4030,7 @@ impl AndroidFpsSession {
         snapshot[VIEWMODEL_MATRIX_START + 15] = 1.0;
         let viewmodel_pose = ViewmodelPose {
             avatar: self.avatar,
+            sight: self.sight,
             idle_seconds: self.jack_idle_seconds,
             shot_elapsed: weapon.cycle_elapsed(),
             recoil: weapon.viewmodel_kick(),
@@ -5909,6 +5932,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let mut snapshot = session.state_snapshot();
     let pose = ViewmodelPose {
         avatar: session.avatar,
+        sight: session.sight,
         idle_seconds: session.jack_idle_seconds,
         shot_elapsed: session.runtime.weapon().cycle_elapsed(),
         recoil: session.runtime.weapon().viewmodel_kick(),
@@ -7271,7 +7295,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if !session.live
         || env.get_array_length(&policies).ok() != Some(len as jint)
         || !env.get_array_length(&output).ok().is_some_and(|len| {
-            len == DREAD_OUTPUT_FLOATS as jint || len == ICY_TOUCH_OUTPUT_FLOATS as jint
+            len == DREAD_OUTPUT_FLOATS as jint
+                || len == ICY_TOUCH_OUTPUT_FLOATS as jint
+                || len == SIGHT_OUTPUT_FLOATS as jint
         })
     {
         return 0;
@@ -7319,7 +7345,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if !session.live
         || env.get_array_length(&remaining).ok() != Some(len as jint)
         || !env.get_array_length(&output).ok().is_some_and(|len| {
-            len == DREAD_OUTPUT_FLOATS as jint || len == ICY_TOUCH_OUTPUT_FLOATS as jint
+            len == DREAD_OUTPUT_FLOATS as jint
+                || len == ICY_TOUCH_OUTPUT_FLOATS as jint
+                || len == SIGHT_OUTPUT_FLOATS as jint
         })
     {
         return 0;
@@ -11239,6 +11267,62 @@ mod tests {
         assert_eq!(session.runtime.weapon().magazine(), magazine - 1);
         assert_ne!(session.frame_event_flags & EVENT_SHOT, 0);
         assert!(session.last_frame.as_ref().unwrap().tracer.is_some());
+    }
+
+    #[test]
+    fn wolf_sight_is_fixed_step_and_clears_on_reload_and_swap() {
+        let mut session = test_session();
+        let look = FrameControls {
+            move_forward: 0.,
+            move_right: 0.,
+            look_x: 0.,
+            look_y: 0.,
+            sprint: false,
+            trigger_held: false,
+        };
+        let hold = |session: &mut AndroidFpsSession, reload: bool| {
+            session
+                .step_with_defense(
+                    0.05,
+                    look,
+                    reload,
+                    false,
+                    SIGHT_INPUT,
+                    FpsHitModifiers {
+                        player_defense_skill: 5,
+                        player_defense_roll_multiplier: 1.,
+                        enemy_attack_roll_multipliers: &[],
+                    },
+                )
+                .unwrap()
+        };
+        for _ in 0..5 {
+            hold(&mut session, false);
+        }
+        assert_eq!(session.sight, 1.);
+        assert_eq!(
+            effect_hud_tail(&session)[ICY_TOUCH_OUTPUT_FLOATS - OUTPUT_FLOATS],
+            1.
+        );
+        session
+            .step(
+                0.05,
+                FrameControls {
+                    trigger_held: true,
+                    ..look
+                },
+                false,
+                false,
+            )
+            .unwrap();
+        for i in 0..4 {
+            hold(&mut session, i == 0);
+        }
+        assert!(session.runtime.weapon().is_reloading());
+        assert_eq!(session.sight, 0.);
+        session.select_weapon(ViewmodelKind::Saiga12);
+        hold(&mut session, false);
+        assert_eq!(session.sight, 0.);
     }
 
     #[test]

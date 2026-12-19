@@ -184,7 +184,7 @@ public class Assets {
 		public static final String HIT_ARROW        = "sounds/hit_arrow.mp3";
 		public static final String ATK_SPIRITBOW    = "sounds/atk_spiritbow.mp3";
 		public static final String ATK_CROSSBOW     = "sounds/atk_crossbow.mp3";
-		public static final String ATK_AK102       = "sounds/atk_ak102.wav";
+		public static final String ATK_AK102       = "sounds/atk_wf516.wav";
 		public static final String HEALTH_WARN      = "sounds/health_warn.mp3";
 		public static final String HEALTH_CRITICAL  = "sounds/health_critical.mp3";
 
@@ -273,7 +273,8 @@ public class Assets {
 	public static class Sprites {
 		public static final String ITEMS        = "sprites/items.png";
 		public static final String ITEM_ICONS   = "sprites/item_icons.png";
-		public static final String AK102_ITEM   = "sprites/ak102_item.png";
+		public static final String AK102_ITEM   = "sprites/wf516_item.png";
+        public static final String WF516_PACK   = "sprites/wf516_pack.png";
 
 		public static final String WARRIOR  = "sprites/warrior.png";
 		public static final String MAGE     = "sprites/mage.png";

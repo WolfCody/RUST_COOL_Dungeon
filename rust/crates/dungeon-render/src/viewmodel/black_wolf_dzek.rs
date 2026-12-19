@@ -119,6 +119,10 @@ fn adapted_mesh(kind: ViewmodelKind) -> Result<ViewmodelMesh, ViewmodelError> {
                     scale,
                 );
                 *point = std::array::from_fn(|axis| anchor[axis] + fitted[axis]);
+            } else if kind == ViewmodelKind::Ak102 {
+                // Close the support fingers down the vertical taped grip.
+                let fitted = firearm_grip_point(*point, -0.70, 0.69, scale);
+                *point = std::array::from_fn(|axis| anchor[axis] + fitted[axis]);
             } else {
                 for (axis, value) in point.iter_mut().enumerate() {
                     *value = anchor[axis] + *value * scale;
@@ -126,6 +130,10 @@ fn adapted_mesh(kind: ViewmodelKind) -> Result<ViewmodelMesh, ViewmodelError> {
             }
             point[0] -= (0.42 + (anchor[0] - 0.65).max(0.0) * 0.60) * reach;
             point[1] -= 0.34 * reach;
+            if kind == ViewmodelKind::Ak102 {
+                // The elbow flares left of the magazine. The palm stays locked.
+                point[2] -= 0.32 * reach;
+            }
         }
         triangles.push(triangle);
     }

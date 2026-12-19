@@ -56,7 +56,7 @@ struct WeaponAudioEngine {
     local_body_track: TrackHandle,
     transient_emitters: Vec<TransientSpatialEmitter>,
     shots: Vec<StaticSoundData>,
-    ak_game_shots: Vec<StaticSoundData>,
+    wf516: crate::wf516::Bank,
     mk14_shots: Vec<StaticSoundData>,
     pistol_bank: Option<PistolBank>,
     de_alternate: bool,
@@ -92,7 +92,7 @@ impl WeaponAudioEngine {
             .map(decode_sound)
             .collect::<Result<Vec<_>, _>>()?;
         let jack = JackBank::decode()?;
-        let ak_game_shots = shots.iter().map(prepare_ak_game_sound).collect();
+        let wf516 = crate::wf516::Bank::decode()?;
         let magazine_release = decode_sound(reload_bytes)?;
         let ak47_mechanical = decode_sound(mechanical_click_bytes)?;
         let saiga_shot = decode_sound(saiga_shot_bytes)?;
@@ -159,7 +159,7 @@ impl WeaponAudioEngine {
             local_body_track,
             transient_emitters: Vec::with_capacity(MAX_LIVE_TRANSIENT_EMITTERS),
             shots,
-            ak_game_shots,
+            wf516,
             mk14_shots: Vec::new(),
             pistol_bank: None,
             de_alternate: false,
@@ -330,6 +330,12 @@ impl WeaponAudioEngine {
             });
         }
 
+        let indoors = flags & crate::AK_GAME_REPORT_EVENT != 0
+            && self.listener_room(pose).kind != RoomKind::Outdoor;
+        let flags = self.wf516.emit(events, flags, indoors, |voice| {
+            let _ = self.local_report_track.play(voice);
+        });
+
         // These flags are edge-triggered by the Rust fixed-step simulation.
         // The listener pose is also refreshed independently on every FPS frame.
         use crate::RifleReportRoute;
@@ -410,13 +416,7 @@ impl WeaponAudioEngine {
             };
             if let Some(selected) = crate::next_rifle_report_variant(rng, self.shots.len(), indoors)
             {
-                let shot = if flags & crate::AK_GAME_REPORT_EVENT != 0
-                    && route == RifleReportRoute::AkBank
-                {
-                    self.ak_game_shots[selected].clone()
-                } else {
-                    self.shots[selected].clone()
-                };
+                let shot = self.shots[selected].clone();
                 // Do not layer the metallic click on top of every muzzle report:
                 // it rings like a small bell on the phone speaker. Keep the
                 // recorded mechanism sample for the explicit reload keyframes.
@@ -506,24 +506,6 @@ struct PistolBank {
     de: StaticSoundData,
     de_impact: StaticSoundData,
     de_slide: StaticSoundData,
-}
-
-fn prepare_ak_game_sound(source: &StaticSoundData) -> StaticSoundData {
-    let mut frames: Vec<[f32; 2]> = source
-        .frames
-        .iter()
-        .map(|frame| [frame.left, frame.right])
-        .collect();
-    if dungeon_audio::dsp::prepare_ak_game_report(&mut frames, source.sample_rate).is_err() {
-        return source.clone();
-    }
-    StaticSoundData {
-        frames: frames
-            .into_iter()
-            .map(|[left, right]| kira::Frame::new(left, right))
-            .collect(),
-        ..source.clone()
-    }
 }
 
 fn decode_sound(bytes: Vec<u8>) -> Result<StaticSoundData, String> {

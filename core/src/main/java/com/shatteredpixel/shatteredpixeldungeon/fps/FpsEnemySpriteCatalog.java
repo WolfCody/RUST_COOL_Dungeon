@@ -207,7 +207,7 @@ public final class FpsEnemySpriteCatalog {
     public static final Sheet TOWN_WEAPON = new Sheet(-3, "sprites/items.png",
             16, 16, 0.62f, 1, 1, 1, 1, new int[]{0}, null, null, null);
 
-    public static final Sheet TOWN_RIFLE = new Sheet(-4, "sprites/ak102_item.png",
+    public static final Sheet TOWN_RIFLE = new Sheet(-4, "sprites/wf516_item.png",
             16, 16, 0.62f, 1, 1, 1, 1, new int[]{0}, null, null, null);
 
     public static Sheet townResidentSheet(com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident.Role role) {

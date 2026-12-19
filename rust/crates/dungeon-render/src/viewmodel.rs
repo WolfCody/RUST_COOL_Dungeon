@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Low-poly first-person weapon viewmodel loading and perspective projection.
 //!
-//! AK-102 and Saiga-12 geometry load from original low-poly OBJ assets with defensive procedural fallbacks.
+//! WF516 uses original geometry built from the operator art. Saiga-12 loads from OBJ.
 //! Rust owns the receiver/bolt/magazine parts, reload motion, imported black-wolf
 //! arms, flat shading, face culling and per-vertex perspective depth. Android uploads
 //! the model-space mesh to a dedicated depth-tested GLES foreground pass.
 
 mod berserk;
 mod forge;
+mod wf516;
 pub use forge::{render_field_blade, update_field_palette};
 mod black_wolf_dzek;
 pub use black_wolf_dzek::{DzekMotion, ViewmodelAvatar};
@@ -52,6 +53,8 @@ pub struct ViewmodelPose {
     pub avatar: ViewmodelAvatar,
     /// Weapon kick from 0 (settled) to 1 (maximum shot impulse).
     pub recoil: f32,
+    /// Smoothed shoulder presentation. Does not invalidate the cached vertex buffer.
+    pub sight: f32,
     /// Normalized movement phase in radians.
     pub bob_phase: f32,
     /// Camera pitch in radians.
@@ -101,7 +104,7 @@ impl core::fmt::Display for ViewmodelError {
             Self::InvalidViewport => f.write_str("viewmodel viewport must be positive"),
             Self::NonFinitePose => f.write_str("viewmodel pose contains a non-finite value"),
             Self::OutputBufferTooSmall => f.write_str("viewmodel output buffer is too small"),
-            Self::InvalidObjAsset => f.write_str("embedded AK-102 OBJ asset is invalid"),
+            Self::InvalidObjAsset => f.write_str("embedded weapon OBJ asset is invalid"),
             Self::InvalidWolfArmAsset => f.write_str("embedded Black Wolf arm asset is invalid"),
             Self::UnsupportedScrollRig => {
                 f.write_str("scroll pose requires an unskinned free support paw")
@@ -127,6 +130,7 @@ struct ViewmodelMesh {
     muzzle_socket: [f32; 3],
     /// Local-space XY pivot at the center of the detachable magazine.
     magazine_pivot: [f32; 2],
+    wf516: bool,
     /// Reload hand offsets are model-specific because imported assets place
     /// the magazine and charging handle at different points than the old proxy.
     support_magazine_shift_x: f32,
@@ -153,6 +157,7 @@ struct PistolRig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ViewmodelKind {
+    /// WF516 Dzek. Historical slot name retained for campaign and JNI compatibility.
     Ak102 = 0,
     Saiga12 = 1,
     Makarov = 2,
@@ -200,12 +205,12 @@ static MAKAROV_MESH: OnceLock<Result<ViewmodelMesh, ViewmodelError>> = OnceLock:
 static DESERT_EAGLE_MESH: OnceLock<Result<ViewmodelMesh, ViewmodelError>> = OnceLock::new();
 static MK14_MESH: OnceLock<Result<ViewmodelMesh, ViewmodelError>> = OnceLock::new();
 
-static AK47_MESH: OnceLock<Result<ViewmodelMesh, ViewmodelError>> = OnceLock::new();
+static WF516_MESH: OnceLock<Result<ViewmodelMesh, ViewmodelError>> = OnceLock::new();
 static SAIGA12_MESH: OnceLock<Result<ViewmodelMesh, ViewmodelError>> = OnceLock::new();
 static BLACK_WOLF_ARM_MESH: OnceLock<Result<Vec<MeshTriangle>, ViewmodelError>> = OnceLock::new();
 
-fn ak47_mesh() -> Result<&'static ViewmodelMesh, ViewmodelError> {
-    match AK47_MESH.get_or_init(build_ak102_mesh) {
+fn wf516_mesh() -> Result<&'static ViewmodelMesh, ViewmodelError> {
+    match WF516_MESH.get_or_init(wf516::build) {
         Ok(mesh) => Ok(mesh),
         Err(error) => Err(*error),
     }
@@ -225,7 +230,7 @@ fn selected_mesh(kind: ViewmodelKind) -> Result<&'static ViewmodelMesh, Viewmode
         ViewmodelKind::JackTheRipper | ViewmodelKind::Berserk | ViewmodelKind::Katana => {
             return Err(ViewmodelError::InvalidObjAsset)
         }
-        ViewmodelKind::Ak102 => return ak47_mesh(),
+        ViewmodelKind::Ak102 => return wf516_mesh(),
         ViewmodelKind::Saiga12 => return saiga12_mesh(),
         ViewmodelKind::Makarov => (
             &MAKAROV_MESH,
@@ -308,7 +313,7 @@ fn build_owner_firearm_mesh(
                 if vertices.len() >= MAX_VIEWMODEL_TRIANGLES * 3 {
                     return Err(ViewmodelError::OutputBufferTooSmall);
                 }
-                vertices.push(transform_ak102_source_vertex(asset_triplet(fields)?));
+                vertices.push(transform_firearm_source_vertex(asset_triplet(fields)?));
             }
             Some("o" | "g") => {
                 object = fields.next().ok_or(ViewmodelError::InvalidObjAsset)?;
@@ -401,6 +406,7 @@ fn build_owner_firearm_mesh(
     }
 
     Ok(ViewmodelMesh {
+        wf516: false,
         triangles: triangles.into_boxed_slice(),
         muzzle_socket: [
             muzzle_hi[0],
@@ -995,219 +1001,6 @@ fn append_flashlight_tube_x(triangles: &mut Vec<MeshTriangle>, tube: WeaponTubeX
     }
 }
 
-fn append_ak102_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
-    const STEEL: [f32; 3] = [0.105, 0.120, 0.132];
-    const DARK_STEEL: [f32; 3] = [0.045, 0.054, 0.061];
-    const EDGE_STEEL: [f32; 3] = [0.175, 0.188, 0.196];
-    const BLACK: [f32; 3] = [0.024, 0.028, 0.032];
-    const POLYMER: [f32; 3] = [0.026, 0.030, 0.035];
-
-    // Dust cover step and the raised top rail.
-    append_weapon_box(
-        triangles,
-        [-0.18, 0.285, 0.0],
-        [0.48, 0.035, 0.145],
-        DARK_STEEL,
-    );
-    append_weapon_box(triangles, [-0.08, 0.335, 0.0], [0.42, 0.018, 0.105], STEEL);
-    for rib in 0..9 {
-        let x = -0.43 + rib as f32 * 0.085;
-        append_weapon_box(
-            triangles,
-            [x, 0.361, 0.0],
-            [0.018, 0.012, 0.112],
-            EDGE_STEEL,
-        );
-    }
-
-    // Rear tangent sight: two ears and a narrow central notch.
-    append_weapon_box(
-        triangles,
-        [-0.56, 0.345, -0.105],
-        [0.060, 0.105, 0.026],
-        DARK_STEEL,
-    );
-    append_weapon_box(
-        triangles,
-        [-0.56, 0.345, 0.105],
-        [0.060, 0.105, 0.026],
-        DARK_STEEL,
-    );
-    append_weapon_box(triangles, [-0.56, 0.445, 0.0], [0.065, 0.018, 0.13], STEEL);
-    append_weapon_box(triangles, [-0.56, 0.455, 0.0], [0.032, 0.008, 0.038], BLACK);
-
-    // Gas tube and upper handguard retain the same axis as the original barrel.
-    append_weapon_tube_x(
-        triangles,
-        WeaponTubeX {
-            start_x: 0.40,
-            end_x: 1.27,
-            center_y: 0.335,
-            center_z: 0.0,
-            radius_y: 0.035,
-            radius_z: 0.044,
-            color: DARK_STEEL,
-        },
-    );
-    append_weapon_box(triangles, [0.69, 0.185, 0.0], [0.42, 0.026, 0.128], POLYMER);
-    for rib in 0..7 {
-        let x = 0.38 + rib as f32 * 0.095;
-        append_weapon_box(
-            triangles,
-            [x, 0.214, 0.0],
-            [0.021, 0.012, 0.135],
-            [0.052, 0.059, 0.066],
-        );
-    }
-
-    // Front sight block and protective ears.
-    append_weapon_box(
-        triangles,
-        [1.245, 0.335, 0.0],
-        [0.085, 0.125, 0.092],
-        DARK_STEEL,
-    );
-    append_weapon_box(
-        triangles,
-        [1.245, 0.465, -0.078],
-        [0.030, 0.085, 0.024],
-        STEEL,
-    );
-    append_weapon_box(
-        triangles,
-        [1.245, 0.465, 0.078],
-        [0.030, 0.085, 0.024],
-        STEEL,
-    );
-    append_weapon_box(
-        triangles,
-        [1.245, 0.545, 0.0],
-        [0.018, 0.040, 0.018],
-        EDGE_STEEL,
-    );
-    append_weapon_box(triangles, [1.245, 0.579, 0.0], [0.027, 0.009, 0.027], BLACK);
-
-    // A distinct stepped muzzle brake with side ports and a dark bore.
-    append_weapon_tube_x(
-        triangles,
-        WeaponTubeX {
-            start_x: 2.13,
-            end_x: 2.31,
-            center_y: 0.235,
-            center_z: 0.0,
-            radius_y: 0.073,
-            radius_z: 0.073,
-            color: DARK_STEEL,
-        },
-    );
-    append_weapon_tube_x(
-        triangles,
-        WeaponTubeX {
-            start_x: 2.31,
-            end_x: 2.39,
-            center_y: 0.235,
-            center_z: 0.0,
-            radius_y: 0.061,
-            radius_z: 0.061,
-            color: EDGE_STEEL,
-        },
-    );
-    append_weapon_tube_x(
-        triangles,
-        WeaponTubeX {
-            start_x: 2.392,
-            end_x: 2.397,
-            center_y: 0.235,
-            center_z: 0.0,
-            radius_y: 0.038,
-            radius_z: 0.038,
-            color: BLACK,
-        },
-    );
-    for side in [-1.0_f32, 1.0_f32] {
-        append_weapon_box(
-            triangles,
-            [2.235, 0.245, side * 0.072],
-            [0.052, 0.022, 0.008],
-            BLACK,
-        );
-    }
-
-    // Side-mounted tactical weapon light: clamp, matte tube, bezel and lens.
-    append_flashlight_box(triangles, [0.79, 0.255, 0.176], [0.10, 0.032, 0.060], BLACK);
-    append_flashlight_box(triangles, [0.93, 0.120, 0.185], [0.19, 0.052, 0.052], BLACK);
-    append_flashlight_tube_x(
-        triangles,
-        WeaponTubeX {
-            start_x: 0.99,
-            end_x: 1.18,
-            center_y: 0.12,
-            center_z: 0.185,
-            radius_y: 0.048,
-            radius_z: 0.048,
-            color: DARK_STEEL,
-        },
-    );
-    append_flashlight_tube_x(
-        triangles,
-        WeaponTubeX {
-            start_x: 1.18,
-            end_x: 1.225,
-            center_y: 0.12,
-            center_z: 0.185,
-            radius_y: 0.044,
-            radius_z: 0.044,
-            color: EDGE_STEEL,
-        },
-    );
-    append_flashlight_tube_x(
-        triangles,
-        WeaponTubeX {
-            start_x: 1.226,
-            end_x: 1.230,
-            center_y: 0.12,
-            center_z: 0.185,
-            radius_y: 0.031,
-            radius_z: 0.031,
-            color: [0.23, 0.26, 0.25],
-        },
-    );
-
-    // Receiver pins, selector lever and safety markings add a readable side profile.
-    for z in [-0.164_f32, 0.164_f32] {
-        for (x, y, radius) in [
-            (-0.39, 0.035, 0.028),
-            (0.25, 0.018, 0.026),
-            (-0.13, -0.12, 0.021),
-        ] {
-            append_weapon_tube_x(
-                triangles,
-                WeaponTubeX {
-                    start_x: x - radius,
-                    end_x: x + radius,
-                    center_y: y,
-                    center_z: z,
-                    radius_y: radius * 0.42,
-                    radius_z: radius * 0.42,
-                    color: EDGE_STEEL,
-                },
-            );
-        }
-    }
-    append_weapon_box(
-        triangles,
-        [-0.36, -0.015, -0.178],
-        [0.085, 0.018, 0.012],
-        STEEL,
-    );
-    append_weapon_box(
-        triangles,
-        [-0.32, -0.055, -0.185],
-        [0.013, 0.060, 0.009],
-        EDGE_STEEL,
-    );
-}
-
 /// Derive both contact targets from named parts of the imported OBJ.
 /// The source pistol grip and underside of the fore-end are authoritative;
 /// the old procedural-rifle paw offsets are not.
@@ -1311,41 +1104,20 @@ fn reload_reach(rest: [f32; 3], target: [f32; 3], angle: f32) -> (f32, f32) {
     )
 }
 
-/// Coordinate conversion for the authored graphite AK-102 OBJ source.
+/// Coordinate conversion for the authored graphite WF516 OBJ source.
 ///
 /// The OBJ uses X as weapon width, Y as up and Z from muzzle (-Z) to stock (+Z).
 /// The FPS viewmodel contract is +X stock-to-muzzle, +Y up, +Z width. The
 /// source dimensions are metres; 4.8 converts them to the existing model-space
 /// scale used by the bodycam foreground projection.
-const AK102_SOURCE_SCALE: f32 = 4.8;
+const FIREARM_SOURCE_SCALE: f32 = 4.8;
 
-fn transform_ak102_source_vertex(vertex: [f32; 3]) -> [f32; 3] {
+fn transform_firearm_source_vertex(vertex: [f32; 3]) -> [f32; 3] {
     [
-        -vertex[2] * AK102_SOURCE_SCALE,
-        (vertex[1] - 0.02) * AK102_SOURCE_SCALE,
-        vertex[0] * AK102_SOURCE_SCALE,
+        -vertex[2] * FIREARM_SOURCE_SCALE,
+        (vertex[1] - 0.02) * FIREARM_SOURCE_SCALE,
+        vertex[0] * FIREARM_SOURCE_SCALE,
     ]
-}
-
-fn ak102_obj_material_color(material: &str) -> [f32; 3] {
-    // Matte graphite/polymer and restrained steel, derived from the source MTL
-    // diffuse values with a small reduction to match the project's dark finish.
-    match material {
-        "graphite" => [0.066, 0.070, 0.076],
-        "polymer" => [0.039, 0.041, 0.044],
-        "steel" => [0.125, 0.133, 0.140],
-        _ => [0.060, 0.064, 0.070],
-    }
-}
-
-fn ak102_obj_mesh_part(object: &str) -> MeshPart {
-    if object == "charging_handle" {
-        MeshPart::Bolt
-    } else if object == "magazine" || object.starts_with("mag_rib") {
-        MeshPart::Magazine
-    } else {
-        MeshPart::Receiver
-    }
 }
 
 fn parse_obj_vertex_index(token: &str, vertex_count: usize) -> Result<usize, ViewmodelError> {
@@ -1366,432 +1138,6 @@ fn parse_obj_vertex_index(token: &str, vertex_count: usize) -> Result<usize, Vie
         return Err(ViewmodelError::InvalidObjAsset);
     }
     Ok(index as usize)
-}
-
-fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
-    const SOURCE: &str = include_str!("../assets/models/ak102/ak102_v2.obj");
-    let mut source_vertices: Vec<[f32; 3]> = Vec::with_capacity(1_100);
-    let mut triangles = Vec::with_capacity(2_300);
-    let mut object = String::new();
-    let mut material = String::from("graphite");
-    let mut magazine_points: Vec<[f32; 3]> = Vec::with_capacity(128);
-    let mut grip_points = Vec::new();
-    let mut fore_end_points = Vec::new();
-    let mut bolt_points = Vec::new();
-    let mut saw_magazine = false;
-    let mut saw_charging_handle = false;
-
-    for line in SOURCE.lines() {
-        let mut fields = line.split_whitespace();
-        let Some(kind) = fields.next() else {
-            continue;
-        };
-        match kind {
-            "v" => {
-                let mut values = fields.map(str::parse::<f32>);
-                let x = values
-                    .next()
-                    .ok_or(ViewmodelError::InvalidObjAsset)?
-                    .map_err(|_| ViewmodelError::InvalidObjAsset)?;
-                let y = values
-                    .next()
-                    .ok_or(ViewmodelError::InvalidObjAsset)?
-                    .map_err(|_| ViewmodelError::InvalidObjAsset)?;
-                let z = values
-                    .next()
-                    .ok_or(ViewmodelError::InvalidObjAsset)?
-                    .map_err(|_| ViewmodelError::InvalidObjAsset)?;
-                if !x.is_finite() || !y.is_finite() || !z.is_finite() {
-                    return Err(ViewmodelError::InvalidObjAsset);
-                }
-                source_vertices.push([x, y, z]);
-            }
-            "o" | "g" => {
-                object = fields.collect::<Vec<_>>().join("_");
-            }
-            "usemtl" => {
-                material = fields.next().unwrap_or("graphite").to_owned();
-            }
-            "f" => {
-                let indices = fields
-                    .map(|token| parse_obj_vertex_index(token, source_vertices.len()))
-                    .collect::<Result<Vec<_>, _>>()?;
-                if indices.len() < 3 {
-                    return Err(ViewmodelError::InvalidObjAsset);
-                }
-                let part = ak102_obj_mesh_part(&object);
-                let base_color = ak102_obj_material_color(&material);
-                if object == "magazine" || object.starts_with("mag_rib") {
-                    saw_magazine = true;
-                }
-                if object == "charging_handle" {
-                    saw_charging_handle = true;
-                }
-
-                // Triangulate polygon faces as a fan while preserving OBJ winding.
-                for corner in 1..indices.len() - 1 {
-                    let source = [
-                        source_vertices[indices[0]],
-                        source_vertices[indices[corner]],
-                        source_vertices[indices[corner + 1]],
-                    ];
-                    let points = source.map(transform_ak102_source_vertex);
-                    if points.iter().flatten().any(|value| !value.is_finite()) {
-                        return Err(ViewmodelError::InvalidObjAsset);
-                    }
-                    if part == MeshPart::Magazine {
-                        magazine_points.extend(points);
-                    }
-                    if object == "pistol_grip" {
-                        grip_points.extend(points);
-                    }
-                    if object == "handguard_low" {
-                        fore_end_points.extend(points);
-                    }
-                    if object == "charging_handle" {
-                        bolt_points.extend(points);
-                    }
-                    triangles.push(MeshTriangle {
-                        points,
-                        base_color,
-                        uv: None,
-                        part,
-                    });
-                }
-            }
-            _ => {}
-        }
-    }
-
-    if source_vertices.len() < 8
-        || triangles.is_empty()
-        || !saw_magazine
-        || !saw_charging_handle
-        || magazine_points.is_empty()
-    {
-        return Err(ViewmodelError::InvalidObjAsset);
-    }
-
-    let magazine_min_x = magazine_points
-        .iter()
-        .map(|p| p[0])
-        .fold(f32::INFINITY, f32::min);
-    let magazine_max_x = magazine_points
-        .iter()
-        .map(|p| p[0])
-        .fold(f32::NEG_INFINITY, f32::max);
-    let magazine_min_y = magazine_points
-        .iter()
-        .map(|p| p[1])
-        .fold(f32::INFINITY, f32::min);
-    let magazine_max_y = magazine_points
-        .iter()
-        .map(|p| p[1])
-        .fold(f32::NEG_INFINITY, f32::max);
-
-    let magazine_pivot = [
-        (magazine_min_x + magazine_max_x) * 0.5,
-        (magazine_min_y + magazine_max_y) * 0.5,
-    ];
-
-    // Add the existing bodycam-style compact weapon light as a separate
-    // attached accessory. The source OBJ has the side rail but no flashlight;
-    // keeping this small light preserves the established FPS silhouette.
-    append_flashlight_box(
-        &mut triangles,
-        [1.16, -0.105, 0.148],
-        [0.17, 0.038, 0.044],
-        [0.024, 0.028, 0.032],
-    );
-    append_flashlight_tube_x(
-        &mut triangles,
-        WeaponTubeX {
-            start_x: 1.28,
-            end_x: 1.39,
-            center_y: -0.105,
-            center_z: 0.148,
-            radius_y: 0.037,
-            radius_z: 0.037,
-            color: [0.045, 0.052, 0.060],
-        },
-    );
-    append_flashlight_box(
-        &mut triangles,
-        [1.405, -0.105, 0.148],
-        [0.018, 0.032, 0.032],
-        [0.175, 0.188, 0.196],
-    );
-
-    // Keep the imported Black Wolf arms attached to the same viewmodel. The import
-    // only replaces firearm geometry; hand anchors and support-arm reload motion
-    // stay in model space and are uploaded in the same GPU stream.
-    let (dzek_anchors, rest, dzek_grip_rotation, dzek_grip_scale) =
-        anchor_black_wolf_arms(&mut triangles, &grip_points, &fore_end_points)?;
-    let (mag_x, _) = reload_reach(rest, [magazine_pivot[0], 0.0, 0.0], -0.34);
-    let (bolt_lo, bolt_hi) = contact_bounds(&bolt_points)?;
-    let bolt_target = [
-        (bolt_lo[0] + bolt_hi[0]) * 0.5,
-        (bolt_lo[1] + bolt_hi[1]) * 0.5,
-        0.0,
-    ];
-    let (bolt_x, bolt_y) = reload_reach(rest, bolt_target, 0.22);
-
-    if triangles.len() > MAX_VIEWMODEL_TRIANGLES {
-        return Err(ViewmodelError::OutputBufferTooSmall);
-    }
-
-    Ok(ViewmodelMesh {
-        triangles: triangles.into_boxed_slice(),
-        muzzle_socket: transform_ak102_source_vertex([0.0, 0.028, -0.520]),
-        magazine_pivot,
-        // The source magazine is farther forward than the old procedural proxy.
-        // Keep the support paw on the handguard, then lower it into the new well.
-        support_magazine_shift_x: mag_x,
-        support_bolt_shift_x: bolt_x,
-        support_bolt_shift_y: bolt_y,
-        support_bolt_side_shift: None,
-        pistol_rig: None,
-        dzek_anchors,
-        dzek_grip_rotation,
-        dzek_grip_scale,
-    })
-}
-
-/// Prefer the authored, named-part OBJ mesh. The procedural implementation
-/// remains a defensive fallback if a future asset update is malformed.
-fn build_ak102_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
-    match build_ak102_imported_mesh() {
-        Ok(mesh) => Ok(mesh),
-        Err(_) => build_ak102_mesh_procedural(),
-    }
-}
-
-/// Build a self-contained AK-102-style viewmodel from original low-poly primitives.
-/// Local +X points from stock to muzzle, +Y is up, and +Z is weapon width.
-fn build_ak102_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
-    const RECEIVER: [f32; 3] = [0.066, 0.076, 0.083];
-    const UPPER_STEEL: [f32; 3] = [0.105, 0.119, 0.130];
-    const POLYMER: [f32; 3] = [0.026, 0.030, 0.035];
-    const DARK: [f32; 3] = [0.038, 0.045, 0.052];
-    const MAGAZINE: [f32; 3] = [0.031, 0.037, 0.043];
-    const BOLT: [f32; 3] = [0.112, 0.125, 0.135];
-
-    let mut triangles = Vec::with_capacity(2_600);
-
-    // Forged lower receiver and raised dust-cover shoulder. Overlapping
-    // primitives are deliberate: each component has a stable, readable silhouette.
-    append_weapon_box_part(
-        &mut triangles,
-        [-0.08, 0.055, 0.0],
-        [0.69, 0.165, 0.155],
-        0.0,
-        RECEIVER,
-        MeshPart::Receiver,
-    );
-    append_weapon_box_part(
-        &mut triangles,
-        [-0.10, 0.235, 0.0],
-        [0.57, 0.070, 0.142],
-        0.0,
-        UPPER_STEEL,
-        MeshPart::Receiver,
-    );
-    append_weapon_box_part(
-        &mut triangles,
-        [0.54, 0.125, 0.0],
-        [0.31, 0.102, 0.145],
-        0.0,
-        RECEIVER,
-        MeshPart::Receiver,
-    );
-    append_weapon_box_part(
-        &mut triangles,
-        [-0.66, 0.105, 0.0],
-        [0.23, 0.155, 0.142],
-        0.0,
-        RECEIVER,
-        MeshPart::Receiver,
-    );
-    append_weapon_box_part(
-        &mut triangles,
-        [-0.10, -0.105, 0.0],
-        [0.45, 0.052, 0.132],
-        0.0,
-        DARK,
-        MeshPart::Receiver,
-    );
-
-    // Barrel sits on the receiver axis and terminates exactly at the muzzle socket.
-    append_weapon_tube_x(
-        &mut triangles,
-        WeaponTubeX {
-            start_x: 0.70,
-            end_x: 2.13,
-            center_y: 0.235,
-            center_z: 0.0,
-            radius_y: 0.039,
-            radius_z: 0.039,
-            color: UPPER_STEEL,
-        },
-    );
-
-    // Pistol grip, stippled side panels and a guarded trigger opening.
-    append_weapon_box_part(
-        &mut triangles,
-        [-0.405, -0.315, 0.0],
-        [0.118, 0.225, 0.108],
-        -0.22,
-        POLYMER,
-        MeshPart::Receiver,
-    );
-    for side in [-1.0_f32, 1.0_f32] {
-        append_weapon_box_part(
-            &mut triangles,
-            [-0.405, -0.325, side * 0.111],
-            [0.078, 0.145, 0.009],
-            -0.22,
-            DARK,
-            MeshPart::Receiver,
-        );
-    }
-    append_weapon_box_part(
-        &mut triangles,
-        [-0.235, -0.205, -0.133],
-        [0.145, 0.018, 0.010],
-        0.0,
-        DARK,
-        MeshPart::Receiver,
-    );
-    append_weapon_box_part(
-        &mut triangles,
-        [-0.105, -0.285, -0.133],
-        [0.018, 0.082, 0.010],
-        0.0,
-        DARK,
-        MeshPart::Receiver,
-    );
-    append_weapon_box_part(
-        &mut triangles,
-        [-0.365, -0.365, -0.133],
-        [0.018, 0.082, 0.010],
-        0.0,
-        DARK,
-        MeshPart::Receiver,
-    );
-
-    // Continuous stock tang, adjustable polymer stock and butt pad.
-    append_weapon_box_part(
-        &mut triangles,
-        [-0.98, -0.025, 0.0],
-        [0.33, 0.072, 0.080],
-        0.12,
-        DARK,
-        MeshPart::Receiver,
-    );
-    append_weapon_box_part(
-        &mut triangles,
-        [-1.33, -0.115, 0.0],
-        [0.23, 0.132, 0.132],
-        0.0,
-        POLYMER,
-        MeshPart::Receiver,
-    );
-    append_weapon_box_part(
-        &mut triangles,
-        [-1.575, -0.115, 0.0],
-        [0.045, 0.158, 0.142],
-        0.0,
-        DARK,
-        MeshPart::Receiver,
-    );
-    append_weapon_box_part(
-        &mut triangles,
-        [-1.33, 0.032, 0.0],
-        [0.14, 0.025, 0.105],
-        0.0,
-        POLYMER,
-        MeshPart::Receiver,
-    );
-
-    // Curved 30-round polymer magazine: three overlapping sections form a
-    // shallow rearward curve while remaining one independently animated part.
-    append_weapon_box_part(
-        &mut triangles,
-        [0.040, -0.365, 0.0],
-        [0.184, 0.112, 0.126],
-        -0.015,
-        MAGAZINE,
-        MeshPart::Magazine,
-    );
-    append_weapon_box_part(
-        &mut triangles,
-        [0.005, -0.555, 0.0],
-        [0.169, 0.122, 0.116],
-        -0.105,
-        POLYMER,
-        MeshPart::Magazine,
-    );
-    append_weapon_box_part(
-        &mut triangles,
-        [-0.050, -0.735, 0.0],
-        [0.145, 0.052, 0.109],
-        -0.105,
-        DARK,
-        MeshPart::Magazine,
-    );
-    append_weapon_box_part(
-        &mut triangles,
-        [0.045, -0.255, 0.0],
-        [0.155, 0.026, 0.118],
-        0.0,
-        UPPER_STEEL,
-        MeshPart::Magazine,
-    );
-
-    // Separate bolt carrier and left-side charging handle for reload/fire animation.
-    append_weapon_box_part(
-        &mut triangles,
-        [-0.145, 0.305, 0.0],
-        [0.315, 0.026, 0.091],
-        0.0,
-        BOLT,
-        MeshPart::Bolt,
-    );
-    append_weapon_box_part(
-        &mut triangles,
-        [-0.405, 0.292, -0.150],
-        [0.070, 0.035, 0.050],
-        0.0,
-        UPPER_STEEL,
-        MeshPart::Bolt,
-    );
-    append_weapon_box_part(
-        &mut triangles,
-        [-0.405, 0.292, -0.196],
-        [0.035, 0.028, 0.026],
-        0.0,
-        DARK,
-        MeshPart::Bolt,
-    );
-
-    append_ak102_detail_geometry(&mut triangles);
-    append_black_wolf_arms(&mut triangles)?;
-    let dzek_anchors = [[-0.405, -0.315, 0.12], [0.65, -0.12, -0.30]];
-    let dzek_grip_rotation = -0.93;
-    let dzek_grip_scale = 0.72;
-    Ok(ViewmodelMesh {
-        triangles: triangles.into_boxed_slice(),
-        muzzle_socket: [2.397, 0.235, 0.0],
-        magazine_pivot: [0.02, -0.29],
-        support_magazine_shift_x: -0.67,
-        support_bolt_shift_x: -0.98,
-        support_bolt_shift_y: 0.43,
-        support_bolt_side_shift: None,
-        pistol_rig: None,
-        dzek_anchors,
-        dzek_grip_rotation,
-        dzek_grip_scale,
-    })
 }
 
 /// Build the Saiga-12 as a separate shotgun silhouette rather than deforming
@@ -1968,6 +1314,7 @@ fn build_saiga12_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
     }
 
     Ok(ViewmodelMesh {
+        wf516: false,
         triangles: triangles.into_boxed_slice(),
         muzzle_socket: transform_saiga12_source_vertex([0.0, 0.028, -0.640]),
         magazine_pivot,
@@ -2254,6 +1601,7 @@ fn build_saiga12_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
     let dzek_grip_rotation = -0.93;
     let dzek_grip_scale = 0.72;
     Ok(ViewmodelMesh {
+        wf516: false,
         triangles: triangles.into_boxed_slice(),
         muzzle_socket: [2.47, 0.205, 0.0],
         magazine_pivot: [0.02, -0.29],
@@ -2374,6 +1722,9 @@ fn animate_support_paw_with_offsets(
 /// Apply the common animation and the optional model-specific side reach.
 /// Only the Mk14 has a side shift; legacy viewmodels remain byte-identical.
 fn animate_mesh_support_paw(point: [f32; 3], progress: f32, mesh: &ViewmodelMesh) -> [f32; 3] {
+    if mesh.wf516 {
+        return wf516::hand(point, progress);
+    }
     if let Some(rig) = mesh.pistol_rig {
         return animate_pistol_support(point, progress, rig);
     }
@@ -2424,6 +1775,9 @@ fn animate_pistol_support(mut point: [f32; 3], progress: f32, rig: PistolRig) ->
 }
 
 fn animate_mesh_magazine(mut point: [f32; 3], progress: f32, mesh: &ViewmodelMesh) -> [f32; 3] {
+    if mesh.wf516 {
+        return wf516::magazine(point, progress);
+    }
     if let Some(rig) = mesh.pistol_rig {
         point[1] -= pistol_magazine_drop(progress, rig);
         point
@@ -2560,9 +1914,9 @@ fn transform_vertex(
     )
 }
 
-/// Number of triangles in the original procedural AK-102 mesh and wolf paws.
+/// Number of triangles in the original procedural WF516 mesh and wolf paws.
 pub fn ak47_viewmodel_triangle_count() -> Result<usize, ViewmodelError> {
-    Ok(ak47_mesh()?.triangles.len())
+    Ok(wf516_mesh()?.triangles.len())
 }
 
 pub fn saiga12_viewmodel_triangle_count() -> Result<usize, ViewmodelError> {
@@ -2609,7 +1963,7 @@ pub fn fps_viewmodel_triangle_count() -> Result<usize, ViewmodelError> {
     })
 }
 
-/// Project the procedural AK-102 and attached wolf paws into a depth-tested screen-space mesh.
+/// Project the procedural WF516 and attached wolf paws into a depth-tested screen-space mesh.
 ///
 /// Each triangle occupies twelve floats: (x, y, depth) for three vertices,
 /// followed by RGB. The final three floats contain the muzzle socket and flash.
@@ -2633,7 +1987,7 @@ pub fn render_ak47_viewmodel(
         return Err(ViewmodelError::NonFinitePose);
     }
 
-    let mesh = ak47_mesh()?;
+    let mesh = wf516_mesh()?;
     let max_triangle_floats = mesh
         .triangles
         .len()
@@ -3072,6 +2426,7 @@ pub fn bodycam_viewmodel_transform_for(
         pose.idle_seconds,
         pose.shot_elapsed.unwrap_or(0.0),
         load,
+        pose.sight,
     ];
     if values.iter().any(|value| !value.is_finite()) {
         return Err(ViewmodelError::NonFinitePose);
@@ -3111,7 +2466,7 @@ pub fn bodycam_viewmodel_transform_for(
         ViewmodelKind::Ak102 => 0.78,
     };
 
-    let weapon_position = add3(
+    let hip = add3(
         add3(
             add3(
                 camera_position,
@@ -3135,6 +2490,8 @@ pub fn bodycam_viewmodel_transform_for(
                     0.265
                 } else if jack {
                     0.38
+                } else if kind == ViewmodelKind::Ak102 {
+                    0.32
                 } else {
                     0.27
                 }) + bob_x
@@ -3152,6 +2509,8 @@ pub fn bodycam_viewmodel_transform_for(
                 -0.10
             } else if jack {
                 -0.37 - 0.055 * load
+            } else if kind == ViewmodelKind::Ak102 {
+                -0.384
             } else if active_saiga12 {
                 -0.20
             } else {
@@ -3162,16 +2521,33 @@ pub fn bodycam_viewmodel_transform_for(
         ),
     );
 
+    let sight = if kind == ViewmodelKind::Ak102 {
+        smooth_reload_edge(0., 1., pose.sight)
+    } else {
+        0.
+    };
+    let free = 1. - sight;
+    // Shoulder the rifle about the lens centre. Retain axial kick but keep
+    // the camera recoil as the only source of angular movement at full aim.
+    let shouldered = add3(
+        add3(
+            camera_position,
+            scale3(forward, 0.43 - lag.rearward * 0.32 - recoil * 0.07),
+        ),
+        scale3(up, -scale * wf516::SIGHT_HEIGHT),
+    );
+    let weapon_position = add3(scale3(hip, free), scale3(shouldered, sight));
     // The HUD reticle is exactly at the camera viewport centre. Keep the
     // visible +X bore on that same centre ray; a legacy +1.74 vertical offset
     // made the rendered barrel disagree with the reticle by several percent.
     let reticle_target = add3(camera_position, scale3(forward, 30.0));
     let reticle_forward =
         normalize3(sub3(reticle_target, weapon_position)).ok_or(ViewmodelError::NonFinitePose)?;
-    let mut weapon_forward = rotate3(rotate3(reticle_forward, up, lag.yaw), right, lag.pitch);
+    let aim = add3(scale3(reticle_forward, free), scale3(forward, sight));
+    let mut weapon_forward = rotate3(rotate3(aim, up, lag.yaw * free), right, lag.pitch * free);
     weapon_forward = normalize3(weapon_forward).ok_or(ViewmodelError::NonFinitePose)?;
-    let mut weapon_up = rotate3(up, right, lag.pitch);
-    weapon_up = rotate3(weapon_up, weapon_forward, lag.roll + load * 0.22);
+    let mut weapon_up = rotate3(up, right, lag.pitch * free);
+    weapon_up = rotate3(weapon_up, weapon_forward, lag.roll * free + load * 0.22);
     weapon_up = normalize3(sub3(
         weapon_up,
         scale3(weapon_forward, dot3(weapon_up, weapon_forward)),
@@ -3186,7 +2562,7 @@ pub fn bodycam_viewmodel_transform_for(
     ))
     .ok_or(ViewmodelError::NonFinitePose)?;
 
-    let kick_angle = recoil * 0.47;
+    let kick_angle = recoil * 0.47 * free;
     let (kick_sin, kick_cos) = kick_angle.sin_cos();
     let axis_x = scale3(
         add3(
@@ -3243,6 +2619,14 @@ pub fn bodycam_viewmodel_transform_for(
     );
     let flashlight_position = if blade {
         camera_position
+    } else if kind == ViewmodelKind::Ak102 {
+        add3(
+            add3(
+                add3(weapon_position, scale3(axis_x, 1.997)),
+                scale3(axis_y, -0.015),
+            ),
+            scale3(axis_z, 0.148),
+        )
     } else if jack {
         muzzle_position
     } else {
@@ -3603,7 +2987,7 @@ mod tests {
     #[test]
     fn imported_arms_contact_both_guns_instead_of_floating() {
         for mesh in [
-            build_ak102_imported_mesh().unwrap(),
+            wf516::build().unwrap(),
             build_saiga12_imported_mesh().unwrap(),
         ] {
             assert!(mesh
@@ -3623,36 +3007,8 @@ mod tests {
     }
 
     #[test]
-    fn imported_ak102_support_paw_reaches_real_magazine_and_charging_handle() {
-        let fingertip = [1.248, -0.1114, -0.1254];
-        let mesh = build_ak102_imported_mesh().unwrap();
-        let magazine_contact = animate_support_paw_with_offsets(
-            fingertip,
-            0.35,
-            mesh.support_magazine_shift_x,
-            mesh.support_bolt_shift_x,
-            mesh.support_bolt_shift_y,
-        );
-        let bolt_contact = animate_support_paw_with_offsets(
-            fingertip,
-            0.82,
-            mesh.support_magazine_shift_x,
-            mesh.support_bolt_shift_x,
-            mesh.support_bolt_shift_y,
-        );
-
-        // The imported magazine spans x=0.36..0.89 and y=-0.92..-0.096.
-        assert!((0.36..=0.89).contains(&magazine_contact[0]));
-        assert!((-0.92..=-0.096).contains(&magazine_contact[1]));
-
-        // The source charging handle is centered at x≈0.475, y≈0.108.
-        assert!((0.38..=0.57).contains(&bolt_contact[0]));
-        assert!((0.04..=0.19).contains(&bolt_contact[1]));
-    }
-
-    #[test]
-    fn imported_graphite_ak102_obj_keeps_magazine_bolt_and_muzzle_sockets_separate() {
-        let mesh = build_ak102_imported_mesh().unwrap();
+    fn wf516_keeps_magazine_bolt_and_muzzle_sockets_separate() {
+        let mesh = wf516::build().unwrap();
         let magazine_triangles = mesh
             .triangles
             .iter()
@@ -3712,7 +3068,7 @@ mod tests {
         let vertex_floats = written * 3 * GPU_VIEWMODEL_VERTEX_STRIDE;
         assert_eq!(output.len(), vertex_floats + GPU_VIEWMODEL_METADATA_FLOATS);
         assert!(output.iter().all(|value| value.is_finite()));
-        let muzzle_socket = ak47_mesh().unwrap().muzzle_socket;
+        let muzzle_socket = wf516_mesh().unwrap().muzzle_socket;
         for axis in 0..3 {
             assert!((output[vertex_floats + axis] - muzzle_socket[axis]).abs() < 1.0e-6);
         }
@@ -3760,15 +3116,15 @@ mod tests {
     #[test]
     fn selected_weapon_meshes_share_positive_x_muzzle_forward_axis() {
         assert_eq!(VIEWMODEL_FORWARD_AXIS, [1.0, 0.0, 0.0]);
-        let ak = ak47_mesh().unwrap();
+        let ak = wf516_mesh().unwrap();
         let saiga = saiga12_mesh().unwrap();
         assert!(ak.muzzle_socket[0] > 0.0);
         assert!(saiga.muzzle_socket[0] > 0.0);
     }
 
     #[test]
-    fn ak102_and_saiga_have_independent_receiver_and_barrel_geometry() {
-        let ak = ak47_mesh().unwrap();
+    fn wf516_and_saiga_have_independent_receiver_and_barrel_geometry() {
+        let ak = wf516_mesh().unwrap();
         let saiga = saiga12_mesh().unwrap();
         assert_ne!(
             ak.triangles.len(),
@@ -3868,7 +3224,7 @@ mod tests {
 
         assert!(
             ak_count > 0 && ak_count <= MAX_VIEWMODEL_TRIANGLES,
-            "AK-102 viewmodel has {ak_count} triangles; Android budget is {MAX_VIEWMODEL_TRIANGLES}"
+            "WF516 viewmodel has {ak_count} triangles; Android budget is {MAX_VIEWMODEL_TRIANGLES}"
         );
         assert!(
             saiga_count > 0 && saiga_count <= MAX_VIEWMODEL_TRIANGLES,
@@ -4131,12 +3487,12 @@ mod tests {
     }
 
     #[test]
-    fn imported_ak102_uses_custom_black_wolf_arms_and_camo_palette() {
-        let mesh = ak47_mesh().unwrap();
+    fn wf516_uses_custom_black_wolf_arms_and_camo_palette() {
+        let mesh = wf516_mesh().unwrap();
         assert!(mesh.triangles.len() > 700);
         assert!(
             mesh.triangles.len() < 4_000,
-            "AK-102 and Black Wolf arms must stay within the 4,000-triangle mobile viewmodel budget; got {}",
+            "WF516 and Black Wolf arms must stay within the 4,000-triangle mobile viewmodel budget; got {}",
             mesh.triangles.len()
         );
         assert!(mesh
@@ -4219,7 +3575,7 @@ mod tests {
             .flat_map(|triangle| triangle.base_color)
             .collect::<Vec<_>>();
         assert!(!weapon_finish.is_empty());
-        assert!(weapon_finish.iter().all(|component| *component <= 0.23));
+        assert!(weapon_finish.iter().all(|component| *component <= 1. / 3.2));
         assert!(mesh.triangles.iter().any(
             |triangle| triangle.part == MeshPart::Flashlight && triangle.base_color[0] >= 0.15
         ));
@@ -4227,7 +3583,7 @@ mod tests {
             .triangles
             .iter()
             .filter(|triangle| !is_black_wolf_arm_part(triangle.part))
-            .all(|triangle| triangle.base_color[0] <= triangle.base_color[1] * 1.25));
+            .any(|triangle| triangle.base_color[0] > 0.24 && triangle.base_color[1] < 0.06));
         assert!(mesh.triangles.iter().any(|triangle| {
             triangle.part == MeshPart::Receiver
                 && triangle.base_color[0] < 0.12
@@ -4349,7 +3705,7 @@ mod tests {
 
     #[test]
     fn muzzle_projects_left_of_stock_toward_the_aim_corridor() {
-        let mesh = ak47_mesh().unwrap();
+        let mesh = wf516_mesh().unwrap();
         let pose = ViewmodelPose::default();
         let (muzzle, _) = transform_vertex(mesh.muzzle_socket, 1080.0, 2400.0, pose);
         let (stock, _) = transform_vertex([-1.57, -0.17, 0.0], 1080.0, 2400.0, pose);
@@ -4363,7 +3719,7 @@ mod tests {
 
     #[test]
     fn bodycam_viewmodel_keeps_the_support_paw_and_grip_paw_in_the_lower_frame() {
-        let mesh = ak47_mesh().unwrap();
+        let mesh = wf516_mesh().unwrap();
         let pose = ViewmodelPose::default();
         let mut paw_min_y = f32::INFINITY;
         let mut paw_max_y = f32::NEG_INFINITY;
@@ -4400,7 +3756,7 @@ mod tests {
 
     #[test]
     fn both_black_wolf_arms_share_weapon_bob_sway_and_recoil_transform() {
-        let mesh = ak47_mesh().unwrap();
+        let mesh = wf516_mesh().unwrap();
         let paw = mesh
             .triangles
             .iter()
@@ -4624,7 +3980,7 @@ mod tests {
             assert!(value.is_finite());
         }
 
-        let local = ak47_mesh().unwrap().muzzle_socket;
+        let local = wf516_mesh().unwrap().muzzle_socket;
         let matrix = transform.matrix;
         let expected = Vec3::new(
             matrix[12] + matrix[0] * local[0] + matrix[4] * local[1] + matrix[8] * local[2],

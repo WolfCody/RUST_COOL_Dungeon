@@ -453,6 +453,15 @@ public final class WolfJniTest {
                 false, false, false, false, true, 0, 5, 1f,
                 modifiers, state, model, out) >= 0);
         check(state[ACTIVE_WEAPON] == 0);
+        // ADS changes only the model matrix and optional HUD tail.
+        float beforeSight = state[WEAPON_GEOMETRY_REVISION];
+        model[0] = 123f;
+        for (int i = 0; i < 16; i++) {
+            check(nativeStepV2(session, 1f / 60f, 0f, 0f, 0f, 0f, 0f,
+                    false, false, false, false, false, 32, 5, 1f,
+                    modifiers, state, model, out) >= 0);
+        }
+        check(state[WF516_SIGHT] == 1f && state[WEAPON_GEOMETRY_REVISION] == beforeSight && model[0] == 123f);
         System.out.println("Eight JNI slots, Jack contacts, Berserk skin, sweep and heavy cues OK");
     }
 

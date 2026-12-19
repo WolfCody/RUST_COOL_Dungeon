@@ -8,7 +8,7 @@ import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 
 /**
- * A turn-based AK-102 abstraction for the Wolf Operator.
+ * WF516 Dzek. Keep the historical class name and sprite index for existing saves.
  *
  * It intentionally reuses the game's target-selection and projectile pipeline:
  * each use consumes a turn, fires one accurate ranged shot, and does not consume

@@ -41,6 +41,7 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int BACKPACK_ITEMS_START = BACKPACK_DATA_START;
     public static final int BACKPACK_ITEM_STRIDE = 3;
     public static final int MAX_BACKPACK_ITEMS = 32;
+    public static final int WF516 = 0;
     public static final int JACK_THE_RIPPER = 5;
     public static final int BERSERK = 6, KATANA = 7;
     public static boolean blade(int slot) { return slot == BERSERK || slot == KATANA; }
@@ -166,7 +167,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int ANTI_MAGIC_SECONDS = BARRIER_PARTIAL_LOSS + 1;
     public static final int DREAD_START = ANTI_MAGIC_SECONDS + 1;
     public static final int ICY_TOUCH_SECONDS = DREAD_START + MAX_ENEMIES;
-    public static final int STATE_FLOATS = ICY_TOUCH_SECONDS + 1;
+    public static final int WF516_SIGHT = ICY_TOUCH_SECONDS + 1;
+    public static final int STATE_FLOATS = WF516_SIGHT + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -1223,6 +1225,12 @@ public final class RustFpsBridge implements AutoCloseable {
         return ak47GpuVertices;
     }
 
+    private boolean sightRequested;
+
+    public void requestSight(boolean requested) {
+        sightRequested = requested;
+    }
+
     /** One JNI call advances Rust simulation and returns all per-frame GPU state. */
     public void step(float deltaSeconds, float moveForward, float moveRight,
                      float lookX, float lookY, float leanAxis, boolean sprint,
@@ -1244,7 +1252,7 @@ public final class RustFpsBridge implements AutoCloseable {
                      int playerDefenseSkill, float playerDefenseRollMultiplier,
                      float[] enemyAttackRollMultipliers) {
         requireOpen();
-        final int verticalInput = (jumpPressed ? 1 : 0) | (allowChasm ? 2 : 0)
+        final int verticalInput = (sightRequested ? 32 : 0) | (jumpPressed ? 1 : 0) | (allowChasm ? 2 : 0)
                 | (parry ? 4 : 0) | (lift ? 8 : 0) | (shelf ? 16 : 0);
         int diagnosticStep = diagnosticStepCount + 1;
         boolean checkpoint = diagnosticStep <= 8;

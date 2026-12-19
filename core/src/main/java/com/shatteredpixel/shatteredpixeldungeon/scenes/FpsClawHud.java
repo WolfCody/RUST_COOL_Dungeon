@@ -44,11 +44,17 @@ final class FpsClawHud {
                 r.rect(x - half, y + start - edge, half * 2, arm + edge * 2);
             }
         }
-        if (hit) {
-            for (int i = 4; i < STEPS; i += 8) {
-                r.rectLine(x + X[i] * arm, y + Y[i] * arm,
-                        x + X[i] * (arm + gap), y + Y[i] * (arm + gap), 1.4f * unit);
-            }
+        if (hit) hitMarker(r, width, height);
+    }
+
+    static void hitMarker(ShapeRenderer r, float width, float height) {
+        float x = width * .5f, y = height * .5f;
+        float unit = Math.max(1f, height / 360f);
+        float gap = 3.6f * unit, arm = 7f * unit;
+        r.setColor(1f, .67f, .29f, 1f);
+        for (int i = 4; i < STEPS; i += 8) {
+            r.rectLine(x + X[i] * arm, y + Y[i] * arm,
+                    x + X[i] * (arm + gap), y + Y[i] * (arm + gap), 1.4f * unit);
         }
     }
 

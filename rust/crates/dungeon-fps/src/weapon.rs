@@ -1,6 +1,6 @@
 //! Real-time weapon timers and recoil state. Values are game-balance units.
 
-/// Bodycam-style AK-102 profile: sharp per-shot impulse, sustained automatic
+/// WF516 retains the original slot-zero balance and save identifier: sharp per-shot impulse, sustained automatic
 /// climb and a deliberately damped return to the sight line.
 pub const AK102_GAMEPLAY_PROFILE: WeaponSpec = WeaponSpec {
     magazine_capacity: 30,

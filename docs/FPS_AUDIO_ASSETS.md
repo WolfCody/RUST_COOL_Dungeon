@@ -116,3 +116,16 @@ A dedicated AK-only event identity (bit 23 of the legacy exact integer float eve
 ## Desert Eagle consistent report variants (owner correction)
 
 Both muzzle variants now use the louder approved areniporgen recording, with identical 0.65 playback gain and alternating original / 0.985 playback rate in Rust/Kira. Last-round muzzle playback follows the same pair, eliminating the previous different recording on the final shot. The original last-round file remains packaged and validated for future use. The existing quieter vabadus impact cue and slide/reload playback are unchanged. No additional samples, layers, re-encoding or dependencies. Device audition is needed to assess perceived similarity and loudness.
+
+## WF516 Dzek · Wolf Operator
+
+Slot zero now uses an original designed sound inspired by the short, sharp report of a 5.56 carbine. It is a game mix. There is no verified HK416 field recording in this bank. The older AK-only EQ experiment above no longer runs for the operator. The old packaged recordings remain intact for other fallback paths.
+
+Rebuild with `python3 tools/pack_wf516.py` (NumPy, SciPy, FFmpeg with libvorbis). All sampled layers come from the CC0 material documented above.
+
+- Prepared SFX Library `AK-47/C_28P.wav` via the four archived near takes provides the high transient and the filtered low band. The body and outdoor decay come from the two [Felix Blume range cuts](https://freesound.org/s/136399/). The packer stops before the secondary range impulse.
+- [ricexzeeb](https://freesound.org/s/262598/) and [serøutōnin--deprivəd](https://freesound.org/s/674742/) supply replica handling. Short resampled segments form the action, magazine release, seating and bolt cues. A decaying low transient, asymmetric reflections and diffuse room return are created offline.
+- The 48 kHz stereo Vorbis file contains four one-second dry takes, their four indoor versions, three half-second reload cues and 50 ms of padding. Kira decodes it once. A non-repeating selector uses the existing acoustic classification. The three handling events follow the runtime reload edges. Legacy campaign playback uses the separately exported mono `atk_wf516.wav`.
+- Bit 23 of the first word marks the WF516 report. Bit 23 of the second word marks WF516 reload edges. Both words fit the exact 24-bit integer range of a float and use the existing JNI event call.
+
+On Android, tap ADS in the Wolf HUD or hold C or the right mouse button. Check the sight at rest, while leaning and after a burst. Check the return from sprint, the empty reload, and a quick swap to the blade. Compare the indoor and outdoor tails at moderate volume on a device.
