@@ -99,7 +99,9 @@ impl Judgment {
         for (i, s) in self.cuts.iter_mut().take(count).enumerate() {
             let (start, end) = match i {
                 0 => (contact * 0.38, contact + 0.12),
-                1 => (contact, (contact + 0.34).min(1.)),
+                // Include the incoming edge. At point blank the follow-through
+                // alone can be entirely beneath the bodycam's frustum.
+                1 => (contact * 0.65, (contact + 0.34).min(1.)),
                 _ => (contact * 0.76, contact + 0.065),
             };
             let mut arc = [[[0.; 3]; 2]; SAMPLES];
@@ -148,7 +150,7 @@ impl Judgment {
                 continue;
             }
             let mut line = None;
-            let mut longest = 0.;
+            let mut best = 0.;
             let mut nearest = distance(s.origin, eye);
             for pair in &s.arc {
                 let [base, tip] = *pair;
@@ -182,26 +184,45 @@ impl Judgment {
                     n += 42;
                 }
             }
-            // Choose the longest visible chord of this curved track.
-            // A transverse echo follows the moving blade from heel to tip.
-            for radial in [i == 2, i != 2] {
+            // Keep the first cut on the tip track. For echoes prefer visible
+            // blade chords crossing the previous projected tracks in-frame.
+            // The score never modifies the chosen 3D endpoints or their angle.
+            for radial in [false, true] {
                 for (j, p) in s.arc.iter().enumerate() {
                     for q in &s.arc[j..] {
                         let a = if radial { p[0] } else { mix(p[0], p[1], 0.82) };
                         let b = if radial { q[1] } else { mix(q[0], q[1], 0.82) };
-                        if let Some([[x, y], [u, v]]) = project(vp, a, b) {
-                            let len = ((x - u) * aspect).hypot(y - v);
-                            if len > longest {
-                                line = Some((
-                                    [0.5 * (x + u), 0.5 * (y + v)],
-                                    (v - y).atan2((u - x) * aspect),
-                                ));
-                                longest = len;
+                        let Some([[x, y], [u, v]]) = project(vp, a, b) else {
+                            continue;
+                        };
+                        let dx = (u - x) * aspect;
+                        let dy = v - y;
+                        let length = dx.hypot(dy);
+                        let mut score = if i == 0 { length } else { length.sqrt() };
+                        for k in 0..i {
+                            if packet[12 + k] <= 0. {
+                                continue;
                             }
+                            let prev = &packet[4 * k..4 * k + 4];
+                            let dot = dx * prev[2] + dy * prev[3];
+                            let separation =
+                                dot.abs() / (length * prev[2].hypot(prev[3])).max(1e-8);
+                            let origin = (x - prev[0]) * aspect * prev[2] + (y - prev[1]) * prev[3];
+                            let inside = dot.abs() > 1e-8 && {
+                                let t = -origin / dot;
+                                (0.0..=1.).contains(&(x + t * (u - x)))
+                                    && (0.0..=1.).contains(&(y + t * dy))
+                            };
+                            score *=
+                                (0.14 + separation * separation) * if inside { 1. } else { 0.23 };
+                        }
+                        if score > best {
+                            line = Some(([0.5 * (x + u), 0.5 * (y + v)], dy.atan2(dx)));
+                            best = score;
                         }
                     }
                 }
-                if longest > 0.045 {
+                if i == 0 && best > 0.045 {
                     break;
                 }
             }
@@ -248,6 +269,39 @@ mod tests {
         assert!(project(&P, [0., 0., -0.01], [0.01, 0., -0.02]).is_none());
         assert!(project(&P, [f32::NAN; 3], front).is_none());
     }
+    #[test]
+    fn close_rush_and_distant_fang_cross_in_a_wide_bodycam() {
+        // Camera at +X looking back at Dzek, with +Z up.
+        for (action, count, key, d) in [(30, 2, 0.74, 1.3), (30, 2, 0.74, 2.1), (51, 3, 0.48, 8.)] {
+            let mut fx = Judgment::default();
+            fx.strike([0.; 3], 0., action, 10., key, count);
+            fx.advance(0.2);
+            let mut packet = [0.; WORDS];
+            let vp = [
+                0.,
+                0.,
+                -1.01,
+                -1.,
+                0.54,
+                0.,
+                0.,
+                0.,
+                0.,
+                1.2,
+                0.,
+                0.,
+                0.,
+                -1.8,
+                d * 1.01 - 0.1,
+                d,
+            ];
+            fx.present([d, 0., 1.5], &vp, 2.22, &mut packet, &mut []);
+            assert!(packet[12..12 + count].iter().all(|&p| p > 0.));
+            let [first, second, ..] = fx.cuts;
+            assert!((first.angle - second.angle).sin().abs() > 0.45);
+        }
+    }
+
     #[test]
     fn a_distant_fang_still_projects_and_the_camera_changes_the_cut() {
         let mut fx = Judgment::default();
