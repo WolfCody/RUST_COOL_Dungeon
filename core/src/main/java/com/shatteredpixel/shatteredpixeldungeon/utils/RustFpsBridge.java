@@ -332,7 +332,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native boolean nativeGunTestFrame(long handle, int action, float[] packet);
 
     private RustFpsBridge(FpsLevelSnapshot levelSnapshot, boolean redMoon, boolean blackWolfDzek, boolean drill) {
-        gunTest = drill ? new float[96] : null;
+        gunTest = drill ? new float[100] : null;
         level = levelSnapshot;
         this.blackWolfDzek = blackWolfDzek;
         RuntimeDiagnostics.mark("RustFpsBridge: ensure Rust library loaded");

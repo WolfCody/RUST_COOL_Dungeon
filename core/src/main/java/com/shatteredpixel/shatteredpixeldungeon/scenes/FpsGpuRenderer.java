@@ -515,7 +515,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "        albedo += (.055+grit*.28)*(gloss.x+vec3(2.,.05,.03)*gloss.y);",
             "      }",
             "    } else {",
-            "      light += .46*hardLight + .31*pow(1.-abs(dot(normal,normalize(p-u_cameraPos))),3.);",
+            "      light += .46*hardLight + .31*pow(max(0.,1.-abs(dot(normal,normalize(p-u_cameraPos)))),3.);",
             "    }",
             "    lit = albedo * light;",
             "  }",
@@ -2722,14 +2722,23 @@ public final class FpsGpuRenderer implements AutoCloseable {
             part(color, f, l, z, a, b, c, 0f, 0f);
         }
 
+        // Chamfer helmet, cloth and plate edges. Reuse two octagonal rings.
+        private final float[][] points = new float[16][3];
+        private static final float[][] BEVEL = {
+                {-.6f,-1},{.6f,-1},{1,-.6f},{1,.6f},{.6f,1},{-.6f,1},{-1,.6f},{-1,-.6f}
+        };
+
         private void part(int color, float f, float l, float z, float a, float b, float c,
                           float rake, float skew) {
-            float[][] p = out.primitivePoints;
-            for (int i = 0; i < BOX_SIGNS.length; i++) {
-                float[] sign = BOX_SIGNS[i];
-                float u = f + sign[0]*a + sign[2]*rake;
-                float h = z + sign[2]*c;
-                float v = l + sign[1]*b + sign[2]*skew
+            boolean rounded = a>.051f && b>.051f && c>.014f;
+            int count = rounded ? 8 : 4;
+            float[][] p = points;
+            for (int i = 0; i < count*2; i++) {
+                float[] sign = rounded ? BEVEL[i%8] : BOX_SIGNS[i];
+                float up = i<count ? -1f : 1f;
+                float u = f + sign[0]*a + up*rake;
+                float h = z + up*c;
+                float v = l + sign[1]*b + up*skew
                         + lean*Math.min(1f, Math.max(0f,(h-.63f)/.56f));
                 float d = u*upright - (h-.53f)*fall;
                 p[i][0] = x + fx*d - fy*v;
@@ -2738,8 +2747,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
             }
             float red = (color >> 16)/255f, green = (color >> 8 & 255)/255f, blue = (color & 255)/255f;
             int start = out.size;
-            for (int[] face : BOX_FACES) {
-                appendEnemyTriangle(out, p[face[0]], p[face[1]], p[face[2]], red, green, blue);
+            for (int i = 0; i < count; i++) {
+                int j = (i+1)%count;
+                appendEnemyTriangle(out,p[i],p[j],p[j+count],red,green,blue);
+                appendEnemyTriangle(out,p[i],p[j+count],p[i+count],red,green,blue);
+                if (i>0 && j>0) {
+                    appendEnemyTriangle(out,p[0],p[j],p[i],red,green,blue);
+                    appendEnemyTriangle(out,p[count],p[i+count],p[j+count],red,green,blue);
+                }
             }
             float material = color == LENS || color == FLASH ? .641f : .646f;
             for (int i = start+11; i < out.size; i += STRIDE) out.data[i] = material;
@@ -2759,7 +2774,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             for (int i = -1; i <= 1; i += 2) {
                 float step = (stride+.04f)*i;
                 float knee = .065f+step*.69f;
-                float lift = Math.max(0f,i*(float)Math.cos(p[k+5]))*.046f;
+                float lift = Math.max(0f,i*(float)Math.cos(p[k+5]))*.023f;
                 part(BLACK, step+.028f, i*.131f, .074f+lift, .135f,.075f,.069f);
                 part(cloth,(step+knee)*.5f,i*.129f,.249f+lift,.07f,.071f,.154f,(knee-step)*.5f,0);
                 part(WEB,knee+.061f,i*.129f,.383f+lift,.038f,.071f,.068f);
@@ -2788,7 +2803,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
             part(BLACK,.072f,0,1.316f,.103f,.111f,.115f);
             part(WEB,.169f,0,1.305f,.041f,.069f,.055f,-.016f,0);
             part(0x10151B,.177f,0,1.386f,.034f,.124f,.045f);
-            part(fallen ? WEB : LENS,.212f,0,1.395f,.004f,.093f,.007f);
+            for (int side=-1; side<=1; side+=2) {
+                part(fallen ? WEB : LENS,.212f,side*.054f,1.395f,.004f,.043f,.006f);
+                part(IRON,.174f,side*.068f,1.292f,.034f,.022f,.025f);
+                part(BLACK,.208f,side*.068f,1.292f,.006f,.016f,.018f);
+                part(BLACK,.147f,side*.147f,1.148f,.028f,.025f,.079f);
+                part(IRON,.174f,side*.147f,1.128f,.008f,.022f,.016f);
+            }
+            part(0xADB0A7,.185f,.065f,1.109f,.004f,.04f,.014f);
+            for (int j=0; j<=id; j++) part(BLACK,.191f,.038f+.017f*j,1.11f,.004f,.004f,.013f);
             if (p[k+8]>0) {
                 part(cloth,.052f,0,1.453f,.156f,.151f,.045f);
                 part(IRON,.04f,0,1.51f,.127f,.128f,.018f);
@@ -2800,6 +2823,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             part(IRON,.316f,-.082f,gun+.082f,.045f,.03f,.032f);
             part(WEB,.35f,-.082f,gun-.116f-.08f*reload,.041f,.027f,.085f,-.013f,0);
             part(WEB,.536f,-.082f,gun,.109f,.034f,.038f);
+            for (int j=0; j<6; j++) part(IRON,.444f+j*.035f,-.082f,gun+.04f,.009f,.03f,.006f);
             part(BLACK,.712f,-.082f,gun,.085f,.017f,.017f);
             part(IRON,.795f,-.082f,gun,.044f,.026f,.026f);
             if (firing) {

@@ -70,7 +70,7 @@ public final class FpsRedMoonTest {
         try (RustFpsBridge lab = RustFpsBridge.gunTestLab()) {
             float[] triage = lab.gunTestFrame();
             check(lab.score()==12 && lab.worldMeshVertexCount()>1000, "range world and music");
-            check(triage.length==96 && triage[23]==100 && triage[44]==4, "GuNTest spawn");
+            check(triage.length==100 && triage[96]==68 && triage[23]==100 && triage[44]==4, "GuNTest spawn");
             lab.gunTestCare(1);
             tick(lab);
             check(lab.gunTestFrame()==triage && triage[31]<0 && triage[28]==4 && triage[40]>0,

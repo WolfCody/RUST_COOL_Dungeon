@@ -521,6 +521,9 @@ impl Drill {
             });
         }
         self.cleared = standing == 0 && self.patient.vitality() > 0;
+        if self.cleared {
+            self.patient.cancel();
+        }
         Ok(())
     }
 }

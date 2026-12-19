@@ -17,6 +17,7 @@ struct Action {
     part: usize,
     kit: usize,
     left: f32,
+    duration: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -31,6 +32,9 @@ pub struct Condition {
     shock: f32,
     breath: f32,
     relief: f32,
+    pulse: f32,
+    phase: f32,
+    strained: bool,
     kit: [u8; 3],
     action: Option<Action>,
     impact: f32,
@@ -49,6 +53,9 @@ impl Default for Condition {
             shock: 0.,
             breath: 100.,
             relief: 0.,
+            pulse: 68.,
+            phase: 0.,
+            strained: false,
             kit: [4, 2, 2],
             action: None,
             impact: 0.,
@@ -126,10 +133,13 @@ impl Condition {
         }
         let (kit, part) = (((cmd - 1) as usize) / PARTS, ((cmd - 1) as usize) % PARTS);
         if self.can_use(part, kit) {
+            let duration =
+                DURATION[kit] * (1. + 0.14 * self.loss(LEFT_ARM) + 0.17 * self.loss(RIGHT_ARM));
             self.action = Some(Action {
                 kit,
                 part,
-                left: DURATION[kit],
+                left: duration,
+                duration,
             });
         }
     }
@@ -153,7 +163,7 @@ impl Condition {
         !self.treating()
             && !self.fractured[LEFT_LEG]
             && !self.fractured[RIGHT_LEG]
-            && self.breath > 12.
+            && !self.strained
             && self.blood > 48.
     }
     pub fn tremor(&self) -> f32 {
@@ -161,8 +171,33 @@ impl Condition {
             + self.loss(RIGHT_ARM) * 0.55
             + self.active_pain() * 0.006
             + self.shock * 0.004
+            + self.faintness() * 0.37
             + (100. - self.breath) * 0.005
     }
+    fn faintness(&self) -> f32 {
+        ((62. - self.blood) / 45. + self.shock * 0.003 + self.loss(HEAD) * 0.21).clamp(0., 1.)
+    }
+
+    /// Extra HUD telemetry: the pulse phase is simulated, not linked to rendering FPS.
+    pub fn monitor(&self) -> [f32; 4] {
+        [
+            self.pulse,
+            self.phase,
+            self.faintness(),
+            self.strained as u8 as f32,
+        ]
+    }
+
+    fn priority(&self) -> usize {
+        let mut part = self.last_part;
+        for (i, rate) in self.leak.iter().enumerate() {
+            if *rate > self.leak[part] {
+                part = i;
+            }
+        }
+        part
+    }
+
     pub fn step(&mut self, dt: f32, running: bool) {
         if self.vitality() == 0 {
             self.cancel();
@@ -182,6 +217,18 @@ impl Condition {
             self.cancel();
             return;
         }
+        // Separate thresholds prevent single-frame sprint bursts on exhaustion.
+        self.strained = self.breath < if self.strained { 34. } else { 12. };
+        let drive = 68.
+            + self.shock * 0.49
+            + self.active_pain() * 0.24
+            + (100. - self.blood) * 0.62
+            + (100. - self.breath) * 0.51
+            + if running { 32. } else { 0. };
+        let target = drive.min(188.);
+        let gain = if target > self.pulse { 0.94 } else { 0.24 };
+        self.pulse += (target - self.pulse) * (dt * gain).min(1.);
+        self.phase = (self.phase + self.pulse * dt / 60.).fract();
         if let Some(a) = self.action.as_mut() {
             a.left -= dt;
             if a.left <= 0. {
@@ -216,9 +263,9 @@ impl Condition {
             self.kit[2] as f32,
             self.action.map_or(-1., |a| a.kit as f32),
             self.action.map_or(-1., |a| a.part as f32),
-            self.action.map_or(0., |a| 1. - a.left / DURATION[a.kit]),
+            self.action.map_or(0., |a| 1. - a.left / a.duration),
             self.impact,
-            self.last_part as f32,
+            self.priority() as f32,
             self.leak.iter().sum(),
             self.vitality() as f32,
             self.movement(),
@@ -267,6 +314,27 @@ mod tests {
         p.step(29., false);
         assert_eq!(p.relief, 0.);
     }
+    #[test]
+    fn triage_prioritizes_loss_and_exertion_needs_recovery() {
+        let mut p = Condition::default();
+        for _ in 0..320 {
+            p.step(1. / 60., true);
+        }
+        assert!(p.pulse > 110. && !p.can_run());
+        p.step(1., false);
+        assert!(!p.can_run());
+        p.step(2., false);
+        assert!(p.can_run());
+        p.wound(CORE, 23., 7);
+        p.wound(RIGHT_ARM, 18., 9);
+        p.wound(CHEST, 14., 9);
+        assert_eq!(p.priority(), CORE);
+        p.request(3);
+        p.step(2.5, false);
+        assert_eq!(p.priority(), RIGHT_ARM);
+        assert_eq!(p.kit[0], 3);
+    }
+
     #[test]
     fn bleeding_continues_until_treated_even_without_more_hits() {
         let mut p = Condition::default();

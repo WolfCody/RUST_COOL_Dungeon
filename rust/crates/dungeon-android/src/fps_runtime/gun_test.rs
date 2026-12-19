@@ -2,7 +2,8 @@
 use super::*;
 use dungeon_fps::runtime::guntest::{COUNT, FIRST, SPAWNS};
 use dungeon_render::world_mesh::gun_test as map;
-const PACKET: usize = 48 + COUNT * 12;
+const MONITOR: usize = 48 + COUNT * 12;
+const PACKET: usize = MONITOR + 4;
 
 fn create() -> Result<AndroidFpsSession, String> {
     let (width, height) = (map::WIDTH, map::HEIGHT);
@@ -77,7 +78,7 @@ fn packet(s: &mut AndroidFpsSession, command: i32) -> Option<[f32; PACKET]> {
         .filter(|e| e.health().vitals().is_alive())
         .count();
     let drill = s.runtime.gun_test.as_mut()?;
-    if ready || command == -1 {
+    if (ready && !drill.cleared) || command == -1 {
         drill.patient.request(command);
     }
     let mut out = [0.; PACKET];
@@ -94,7 +95,8 @@ fn packet(s: &mut AndroidFpsSession, command: i32) -> Option<[f32; PACKET]> {
         drill.shooter as f32,
         ready as u8 as f32,
     ]);
-    for (a, p) in drill.team.iter().zip(out[48..].chunks_exact_mut(12)) {
+    out[MONITOR..].copy_from_slice(&drill.patient.monitor());
+    for (a, p) in drill.team.iter().zip(out[48..MONITOR].chunks_exact_mut(12)) {
         p.copy_from_slice(&[
             a.pos.x,
             a.pos.y,

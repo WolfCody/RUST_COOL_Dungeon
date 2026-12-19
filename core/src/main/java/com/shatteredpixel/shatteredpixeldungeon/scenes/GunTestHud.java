@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
@@ -43,10 +45,11 @@ final class GunTestHud {
     boolean blockFire(float[] d) { return open || d[31]>=0 || d[45]>0; }
 
     void toggle(float[] d) {
+        if (d[37]<=0 || d[45]>0) return;
         open=!open;
         if (open) {
             selected=(int)d[35];
-            for (int i=0;i<7;i++) if (d[7+i]>d[7+selected]) selected=i;
+            if (d[36]==0) for (int i=0;i<7;i++) if (d[14+i]>0) { selected=i; break; }
         }
     }
 
@@ -85,19 +88,29 @@ final class GunTestHud {
     void draw(ShapeRenderer r,SpriteBatch b,BitmapFont f,FpsHudLayout.Controls pads,float[] d,float width,float height) {
         w=width; h=height;
         float scale=f.getData().scaleX;
-        float small=Math.min(h/540f,w/835f);
+        float small=Math.min(h/540f,w/900f);
         f.getData().setScale(small);
         boolean alive=d[37]>0, busy=d[31]>=0;
-        if (!alive) open=false;
+        if (!alive || d[45]>0) open=false;
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
         r.begin(ShapeRenderer.ShapeType.Filled);
         if (alive) {
-            float red=Math.min(.58f,d[34]*.44f+d[25]*.001f+Math.max(0,50-d[23])*.006f);
+            float beat=Math.max(0f,1f-d[97]*6f);
+            float red=Math.min(.58f,d[34]*.44f+d[25]*.001f+d[98]*(.14f+beat*.19f));
+            if (d[98]>.05f) {
+                for (int i=0; i<9; i++) {
+                    float a=d[98]*(.45f-.042f*i);
+                    rect(r,0,i*.021f,1,.021f,0x050607,a);
+                    rect(r,0,1-(i+1)*.021f,1,.021f,0x050607,a);
+                }
+            }
             for(int i=0;i<5;i++){
                 float q=i*.011f, a=red*(1f-i*.18f);
                 rect(r,q,q,1-2*q,.011f,0x971d20,a); rect(r,q,1-q-.011f,1-2*q,.011f,0x971d20,a);
                 rect(r,q,q,.011f,1-2*q,0x971d20,a); rect(r,1-q-.011f,q,.011f,1-2*q,0x971d20,a);
             }
-            pad(r,pads.pack,d[36]>0 ? 0x952929 : 0x163d3a);
+            if (d[45]==0) pad(r,pads.pack,d[36]>0 ? 0x952929 : 0x163d3a);
             if (busy) {
                 pad(r,CANCEL,0x14242c);
                 rect(r,CANCEL.left,CANCEL.top,CANCEL.width*d[33],.006f,MINT,1f);
@@ -116,13 +129,14 @@ final class GunTestHud {
         r.end();
         b.begin();
         if (alive) {
-            label(b,f,open ? "CLOSE" : "MED",pads.pack,WHITE);
+            if (d[45]==0) label(b,f,open ? "CLOSE" : "MED",pads.pack,WHITE);
             label(b,f,line("GuNTest   /   ").append((int)d[44]).append(" HOSTILES   /   ").append((int)d[40]).append(" s"),
                     .275f,.839f,.45f,d[45]>0?MINT:WHITE);
             if (!open) {
                 if (busy) label(b,f,line(CARE[(int)d[31]]).append("  /  CANCEL"),CANCEL,WHITE);
                 else if (d[45]>0) label(b,f,"SECTOR CLEAR   /   MENU TO EXIT",.28f,.32f,.44f,MINT);
                 else if (d[36]>0) label(b,f,line("BLEED   ").append(PART[(int)d[35]]).append("    BLOOD ").append(Math.round(d[23])).append("%    [MED]"),.29f,.78f,.42f,RED);
+                else if (d[99]>0) label(b,f,"WINDED   /   WALK TO RECOVER",.3f,.78f,.4f,AMBER);
                 else if (d[40]<6) label(b,f,"CLEAR THE SECTOR    /    MED = LIVE TRIAGE",.25f,.785f,.50f,MINT);
                 else if(d[38]<.91f || d[39]>.45f) label(b,f,"WOUNDED   /   CHECK MED",.3f,.78f,.4f,AMBER);
             }
@@ -131,7 +145,9 @@ final class GunTestHud {
             label(b,f,line(reason).append("   /   ").append((int)d[40]).append(" s"),.28f,.33f,.44f,RED);
         }
         if(open) {
-            label(b,f,"FIELD CARE   /   LIVE",.229f,.187f,.26f,MINT);
+            label(b,f,line("LIVE   /   ").append(Math.round(d[96])).append(" BPM"),.229f,.187f,.26f,d[96]>135?AMBER:MINT);
+            if (d[36]>0) label(b,f,line("LOSS   ").append(Math.round(d[36]*10)/10).append('.')
+                    .append(Math.round(d[36]*10)%10).append("% / s"),.506f,.464f,.258f,RED);
             label(b,f,d[47]==0?"HANDS BUSY":d[27]>0?line("RELIEF   ").append((int)d[27]).append("s"):"WOLF   /   01",.502f,.187f,.26f,WHITE);
             for(int i=0;i<7;i++){
                 line(PART[i]).append("  ").append(Math.round(d[i]*100)).append('%');
