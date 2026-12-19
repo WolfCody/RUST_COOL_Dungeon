@@ -9,6 +9,8 @@ mod berserk;
 mod boots;
 #[cfg(any(target_os = "android", test))]
 mod jack;
+#[cfg(any(target_os = "android", test))]
+mod signature;
 #[cfg(target_os = "android")]
 mod vehicle_audio;
 

@@ -3397,7 +3397,10 @@ impl AndroidFpsSession {
                     self.previous_render_camera = None;
                 }
                 if Some(boss.action) != previous_moon_action.map(|v| v.0) {
-                    self.extra_audio_flags |= moon::blade_cue(boss.action);
+                    self.extra_audio_flags = dungeon_audio::live::boss_event(
+                        self.extra_audio_flags,
+                        moon::blade_cue(boss.action),
+                    );
                 }
             }
             self.update_enemy_animations(&frame, fixed_delta);
@@ -3873,7 +3876,13 @@ impl AndroidFpsSession {
             0.
         };
         snapshot[COUNTER_STREAK] = self.runtime.counter_streak() as f32;
-        snapshot[EXTRA_AUDIO_FLAGS_INDEX] = self.extra_audio_flags as f32;
+        let mut audio = self.extra_audio_flags;
+        if audio & dungeon_audio::live::PLAYER_CUES != 0 {
+            if let Some(who) = self.field_blade() {
+                audio |= (who as u32) << dungeon_audio::live::BLADE_PROFILE_SHIFT;
+            }
+        }
+        snapshot[EXTRA_AUDIO_FLAGS_INDEX] = audio as f32;
         snapshot[LIFT_ACTION_INDEX] = self.lift_action() as f32;
         if let Some(ride) = &self.ride {
             snapshot[LIFT_HEIGHT_INDEX] = ride.platform(self.interpolation_alpha);

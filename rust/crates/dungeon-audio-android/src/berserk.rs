@@ -7,6 +7,8 @@ struct Takes {
     cue: BladeSound,
     samples: Vec<StaticSoundData>,
     next: usize,
+    field: [StaticSoundData; 7],
+    alternate: bool,
 }
 
 pub(super) struct BladeBank(Vec<Takes>);
@@ -26,7 +28,8 @@ impl BladeBank {
                     }
                     samples.push(voice.volume(20.0 * f32::log10($gain)));
                 }
-                groups.push(Takes { cue: BladeSound::$cue, samples, next: 0 });
+                let field=std::array::from_fn(|i|crate::signature::bake(&samples[0],BladeSound::$cue,i));
+                groups.push(Takes { cue: BladeSound::$cue, samples, next: 0,field, alternate:false });
             }};
         }
         takes!(Draw, 0.46, "draw");
@@ -63,8 +66,16 @@ impl BladeBank {
         if extra & BLADE_COUNTER != 0 {
             flags &= !(Cue::Parry as u32 | Cue::Counter as u32);
         }
+        let profile = (extra >> dungeon_audio::live::BLADE_PROFILE_SHIFT) & 7;
+        let boss = (extra >> dungeon_audio::live::BOSS_CUE_SHIFT) & 15;
         for group in &mut self.0 {
-            if extra & group.cue as u32 != 0 {
+            let local = extra & group.cue as u32 != 0;
+            if local && profile != 0 {
+                let rate = if group.alternate { 1.023 } else { 0.984 };
+                group.alternate = !group.alternate;
+                play(group.field[profile as usize - 1].playback_rate(rate));
+            }
+            if (local && profile == 0) || boss == (group.cue as u32).trailing_zeros() - 6 {
                 play(group.samples[group.next].clone());
                 group.next = (group.next + 1) % group.samples.len();
             }
@@ -76,6 +87,38 @@ impl BladeBank {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distinct_voices_and_boss_can_share_a_frame() {
+        use dungeon_audio::live::{boss_event, BLADE_PROFILE_SHIFT};
+        let mut bank = BladeBank::decode().unwrap();
+        for group in &bank.0 {
+            for (i, take) in group.field.iter().enumerate() {
+                let peak = take
+                    .frames
+                    .iter()
+                    .map(|f| f.left.abs().max(f.right.abs()))
+                    .fold(0f32, f32::max);
+                assert!((0.09..0.96).contains(&peak));
+                assert!(
+                    take.frames[0].left == 0. && take.frames.last().unwrap().right.abs() < 0.01
+                );
+                for other in &group.field[..i] {
+                    assert_ne!(take.frames[230].left, other.frames[230].left);
+                }
+            }
+        }
+        for profile in 1..=7 {
+            let flags = boss_event(
+                (profile << BLADE_PROFILE_SHIFT) | BladeSound::Sweep as u32,
+                BladeSound::Sweep as u32,
+            );
+            assert_eq!(flags as f32 as u32, flags);
+            let mut rates = Vec::new();
+            bank.emit(u64::from(flags) << 24, |v| rates.push(v.sample_rate));
+            assert_eq!(rates, [24000, 48000]);
+        }
+    }
 
     #[test]
     fn all_fourteen_takes_decode_and_rotate_without_losing_other_events() {

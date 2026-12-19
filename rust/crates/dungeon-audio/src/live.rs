@@ -23,6 +23,19 @@ pub enum BladeSound {
 
 /// Suppress only the procedural guard/counter cues for the animated sword.
 pub const BLADE_COUNTER: u32 = 1 << 15;
+// Bits 16..18 carry the player profile, 19..22 a separate boss cue.
+// The full packet stays exactly representable in the existing f32 slot.
+pub const BLADE_PROFILE_SHIFT: u32 = 16;
+pub const BOSS_CUE_SHIFT: u32 = 19;
+pub const PLAYER_CUES: u32 = 0x7f80;
+
+pub fn boss_event(flags: u32, cue: u32) -> u32 {
+    if cue & PLAYER_CUES == 0 {
+        return flags;
+    }
+    let code = cue.trailing_zeros() - 6;
+    (flags & !(15 << BOSS_CUE_SHIFT)) | (code << BOSS_CUE_SHIFT)
+}
 
 pub const SAMPLE_RATE: u32 = 24_000;
 
