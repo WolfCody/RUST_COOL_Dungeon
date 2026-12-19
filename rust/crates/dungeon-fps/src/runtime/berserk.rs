@@ -263,18 +263,29 @@ impl FpsRuntime {
         let old = blade.frame;
         // Keep the contact markers and the skin on one clock. Guard retains
         // its familiar real-time window even between faster katana cuts.
+        // Shared rig and deflect timing. Faster cuts trade reach and damage for recovery.
+        let (tempo, light, heavy, reach, thrust, perfect_damage) = match self.personal_blade {
+            1 => (0.88, 32, 72, 2.12, 2.35, 68), // Breaching cleaver
+            2 => (1.50, 21, 42, 2.04, 2.30, 62), // Sabre
+            3 => (1.98, 16, 35, 1.67, 1.92, 80), // Close-in dagger
+            4 => (1.12, 20, 62, 1.96, 2.78, 64), // Estoc
+            6 => (1.08, 27, 63, 1.95, 2.14, 66), // Ice axe
+            7 => (1.22, 25, 51, 2.07, 2.39, 70), // Wolf fang
+            _ => (1., 26, 55, 2.15, BERSERK_HEAVY_REACH, 64),
+        };
         let rate = match (self.katana, blade.action) {
+            (false, Sweep | Heavy) => tempo,
             (true, Sweep) => 2.4,
             (true, Heavy) => 1.85,
             (true, Riposte) if self.training == FieldTraining::Riposte => 1.8,
             (true, Deflect | Riposte) => 1.5,
             _ => 1.,
         };
-        let sweep_damage = if self.katana { 19 } else { 26 };
+        let sweep_damage = if self.katana { 19 } else { light };
         let sweep_damage = self
             .field_tree
             .slash(sweep_damage, self.training, true, false);
-        let sweep_reach = if self.katana { 2.0 } else { 2.15 };
+        let sweep_reach = if self.katana { 2.0 } else { reach };
         let sweep_reach = sweep_reach + self.field_tree.reach();
         blade.frame += f64::from(dt) * FPS * rate;
         let now = blade.frame;
@@ -380,6 +391,11 @@ impl FpsRuntime {
                     || (blade.action == Riposte && crossed(RIPOSTE_HIT))
                 {
                     let counter = blade.counter.take();
+                    let heavy_reach = if counter.is_some() {
+                        BERSERK_HEAVY_REACH
+                    } else {
+                        thrust
+                    };
                     let target = self
                         .enemies
                         .iter()
@@ -390,8 +406,7 @@ impl FpsRuntime {
                             {
                                 return None;
                             }
-                            let (distance, angle) =
-                                contact(enemy, aim, collision, BERSERK_HEAVY_REACH)?;
+                            let (distance, angle) = contact(enemy, aim, collision, heavy_reach)?;
                             let arc = if counter.is_some() {
                                 1.18
                             } else if self.katana {
@@ -408,16 +423,16 @@ impl FpsRuntime {
                         (true, Some(true)) => 82,
                         (true, Some(false)) => 44,
                         (true, None) => 46,
-                        (false, Some(true)) => 64,
+                        (false, Some(true)) => perfect_damage,
                         (false, Some(false)) => 48,
-                        (false, None) => 55,
+                        (false, None) => heavy,
                     };
                     let strength =
                         self.field_tree
                             .slash(strength, self.training, false, counter.is_some());
                     if self
                         .moon_hitbox()
-                        .and_then(|body| hitbox_contact(body, aim, collision, BERSERK_HEAVY_REACH))
+                        .and_then(|body| hitbox_contact(body, aim, collision, heavy_reach))
                         .is_some_and(|(d, angle)| {
                             angle.abs()
                                 <= if counter.is_some() {

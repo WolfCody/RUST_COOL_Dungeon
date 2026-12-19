@@ -7,6 +7,7 @@
 //! the model-space mesh to a dedicated depth-tested GLES foreground pass.
 
 mod berserk;
+pub use berserk::forge_field_blade;
 mod black_wolf_dzek;
 pub use black_wolf_dzek::{DzekMotion, ViewmodelAvatar};
 pub mod dart;

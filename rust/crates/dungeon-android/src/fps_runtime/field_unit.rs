@@ -26,6 +26,30 @@ impl Operator {
         Some(Self { species, specialty })
     }
 
+    pub(super) fn gun(self) -> ViewmodelKind {
+        if self.specialty.blade() {
+            ViewmodelKind::Makarov
+        } else {
+            self.specialty
+        }
+    }
+
+    pub(super) fn blade(self) -> ViewmodelKind {
+        if self.specialty.blade() {
+            self.specialty
+        } else {
+            ViewmodelKind::Berserk
+        }
+    }
+
+    pub(super) fn resolve(self, requested: ViewmodelKind, sealed: bool) -> ViewmodelKind {
+        if sealed || requested.blade() {
+            self.blade()
+        } else {
+            self.gun()
+        }
+    }
+
     pub(super) fn kick(self, equipped: ViewmodelKind, speed: f32) -> f32 {
         use ViewmodelKind::*;
         if equipped != self.specialty {
@@ -45,6 +69,20 @@ impl Operator {
 impl AndroidFpsSession {
     pub(super) fn refresh_training(&mut self) {
         use ViewmodelKind::*;
+        let profile = if self.active_weapon == Berserk
+            && !self
+                .runtime
+                .red_moon_boss()
+                .is_some_and(|boss| boss.borrowed())
+        {
+            self.operator.map_or(0, |op| op.species as u8)
+        } else {
+            0
+        };
+        if profile != self.runtime.personal_blade {
+            self.runtime.personal_blade = profile;
+            self.gpu_weapon_key = None;
+        }
         self.runtime.set_training(match self.operator {
             Some(op) if op.specialty == self.active_weapon => match op.specialty {
                 Saiga12 => FieldTraining::Breach,
@@ -66,11 +104,17 @@ impl AndroidFpsSession {
         };
         self.operator = Some(op);
         self.gpu_weapon_key = None;
-        self.refresh_training();
-        if fresh && self.depth == 1 && self.branch == 0 && !self.moon_court {
-            self.select_weapon(op.specialty);
-            self.extra_audio_flags = 0;
+        if op.blade() != ViewmodelKind::Katana {
+            self.runtime.offer_spare();
         }
+        let requested = if fresh && self.depth == 1 && self.branch == 0 && !self.moon_court {
+            op.specialty
+        } else {
+            self.active_weapon
+        };
+        self.select_weapon(requested);
+        self.refresh_training();
+        self.extra_audio_flags = 0;
         true
     }
 }
@@ -125,6 +169,54 @@ mod tests {
     use super::*;
 
     #[test]
+    fn campaign_keeps_one_pair_and_the_spare_is_a_real_persistent_choice() {
+        for id in 1..=7 {
+            let op = Operator::from_id(id).unwrap();
+            let mut field = super::super::tests::test_session();
+            assert!(field.bind_operator(id, true));
+            for kind in ViewmodelKind::ALL {
+                let mut legacy = field.campaign_loadout();
+                legacy[1] = kind as i32;
+                assert!(field.restore_campaign_loadout(legacy));
+                let pair = [op.gun(), op.blade()];
+                assert_eq!(field.active_weapon, pair[kind.blade() as usize]);
+                field.switch_weapon();
+                assert_eq!(field.active_weapon, pair[(!kind.blade()) as usize]);
+            }
+            for reply in [1, 2] {
+                let mut s = red_moon_session().unwrap();
+                assert!(s.bind_operator(id, true));
+                s.switch_weapon();
+                assert_eq!(s.active_weapon, op.blade());
+                let boss = s.runtime.red_moon_boss().unwrap();
+                if id == 5 {
+                    assert_eq!(boss.dialogue(), 1);
+                    continue;
+                }
+                assert_eq!(boss.dialogue(), 34);
+                assert_eq!(s.runtime.personal_blade, id as u8);
+                let start = boss.save();
+                assert!(s.runtime.restore_red_moon(&start));
+                assert!(!s.runtime.choose_red_moon(3));
+                assert!(s.runtime.choose_red_moon(reply));
+                s.refresh_training();
+                assert_eq!(
+                    s.runtime.personal_blade,
+                    if reply == 1 { 0 } else { id as u8 }
+                );
+                let checkpoint = s.runtime.red_moon_boss().unwrap().save();
+                assert!(s.runtime.restore_red_moon(&checkpoint));
+                assert!(s.bind_operator(id, false));
+                let boss = s.runtime.red_moon_boss().unwrap();
+                assert_eq!(boss.dialogue(), 1);
+                assert_eq!(boss.borrowed(), reply == 1);
+                assert!(s.runtime.choose_red_moon(3));
+                assert_eq!(s.runtime.red_moon_boss().unwrap().dialogue(), 30);
+            }
+        }
+    }
+
+    #[test]
     fn issue_specialty_only_once_and_keep_an_existing_save() {
         use ViewmodelKind::*;
         for (idx, kind) in [
@@ -147,7 +239,7 @@ mod tests {
             let training = s.runtime.training();
             assert_ne!(training, FieldTraining::None);
             let profile = s.campaign_loadout();
-            s.select_weapon(Berserk);
+            s.switch_weapon();
             assert_eq!(s.runtime.training(), FieldTraining::None);
             assert!(s.restore_campaign_loadout(profile));
             assert_eq!(s.runtime.training(), training);

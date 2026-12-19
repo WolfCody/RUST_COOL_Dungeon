@@ -48,6 +48,12 @@ impl FpsRuntime {
         true
     }
 
+    pub fn offer_spare(&mut self) {
+        if let Some(boss) = self.red_moon.as_mut() {
+            boss.offer_spare();
+        }
+    }
+
     pub fn choose_red_moon(&mut self, choice: i32) -> bool {
         let Some(boss) = self.red_moon.as_mut() else {
             return false;

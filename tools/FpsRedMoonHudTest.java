@@ -34,7 +34,7 @@ public final class FpsRedMoonHudTest {
         RenderedText health = (RenderedText)field(RedMoonHud.class, "health").get(hud);
         ColorBlock blood = (ColorBlock)field(RedMoonHud.class, "blood").get(hud);
         ColorBlock track = (ColorBlock)field(RedMoonHud.class, "track").get(hud);
-        for (int id = 1; id <= 22; id++) {
+        for (int id = 1; id <= 22 || id == 34; id = id == 22 ? 34 : id+1) {
             int action = id >= 10 && id <= 12 ? id + 10 : 1;
             hud.present(100_000, 1, action, .8f, id, lab, controls, true);
             localized(line, language);
@@ -50,10 +50,10 @@ public final class FpsRedMoonHudTest {
                 FpsHudLayout.Rect box = (FpsHudLayout.Rect)field(RedMoonHud.class,
                         j == 1 ? "leftBox" : "rightBox").get(hud);
                 float x = (box.left + box.width*.5f)*w, y = (box.top + box.height*.5f)*180;
-                check(hud.choiceAt(x, y, w, 180) == (id <= 3 ? j : 0), "choice routing");
+                check(hud.choiceAt(x, y, w, 180) == (id <= 3 || id == 34 ? j : 0), "choice routing");
                 check(!controls.exit.contains(x, y, w, 180) && !controls.jump.contains(x, y, w, 180),
                         "choice blocked another control");
-                if (id <= 3) localized((RenderedTextBlock)field(RedMoonHud.class,
+                if (id <= 3 || id == 34) localized((RenderedTextBlock)field(RedMoonHud.class,
                         j == 1 ? "first" : "second").get(hud), language);
             }
             check(hud.choiceAt(w * .5f, 90, w, 180) == 0, "reticle accepted a reply");

@@ -1615,7 +1615,18 @@ impl AndroidFpsSession {
                 &mut self.gpu_weapon_vertices,
             )?;
         } else {
-            render_selected_viewmodel_gpu(self.active_weapon, pose, &mut self.gpu_weapon_vertices)?;
+            let count = render_selected_viewmodel_gpu(
+                self.active_weapon,
+                pose,
+                &mut self.gpu_weapon_vertices,
+            )?;
+            if self.active_weapon == ViewmodelKind::Berserk && self.runtime.personal_blade != 0 {
+                dungeon_render::viewmodel::forge_field_blade(
+                    self.runtime.personal_blade,
+                    &mut self.gpu_weapon_vertices,
+                    count,
+                );
+            }
         }
         if rune.is_none() && drink.is_none() && self.active_weapon.blade() {
             self.update_blade_pose()?;
@@ -1675,6 +1686,9 @@ impl AndroidFpsSession {
             };
             *slot = restored;
         }
+        let kind = self
+            .operator
+            .map_or(kind, |op| op.resolve(kind, self.runtime.red_moon_sealed()));
         self.weapon_slots = slots;
         if self.runtime.red_moon_sealed() {
             // A restore must not temporarily select a gun while the seal owns
@@ -1726,13 +1740,27 @@ impl AndroidFpsSession {
         }
         let previous_events = self.frame_event_flags;
         let previous_audio = self.extra_audio_flags;
-        self.select_weapon(self.active_weapon.next());
+        let next = if let Some(op) = self.operator {
+            if self.runtime.red_moon_sealed() || self.runtime.blade_action_busy() {
+                return;
+            }
+            if self.active_weapon.blade() {
+                op.gun()
+            } else {
+                op.blade()
+            }
+        } else {
+            self.active_weapon.next()
+        };
+        self.select_weapon(next);
         self.frame_event_flags |= previous_events | EVENT_WEAPON_SWITCH;
         self.extra_audio_flags |= previous_audio;
     }
 
     fn select_weapon(&mut self, kind: ViewmodelKind) {
-        let kind = if self.runtime.red_moon_sealed() && !kind.blade() {
+        let kind = if let Some(op) = self.operator {
+            op.resolve(kind, self.runtime.red_moon_sealed())
+        } else if self.runtime.red_moon_sealed() && !kind.blade() {
             ViewmodelKind::Berserk
         } else {
             kind

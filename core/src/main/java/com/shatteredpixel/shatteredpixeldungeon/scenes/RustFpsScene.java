@@ -312,7 +312,7 @@ public final class RustFpsScene extends PixelScene {
     private boolean parryPressed;
     private String[] parryLabels;
     private String[] bladeParryLabels;
-    private String bladeName, bladeSweep, bladeHeavy, katanaName, katanaCut, katanaThrust;
+    private String personalName, bladeName, bladeSweep, bladeHeavy, katanaName, katanaCut, katanaThrust;
 
     private boolean katanaEquipped() {
         return (int)bridge.state()[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.KATANA;
@@ -1075,6 +1075,7 @@ public final class RustFpsScene extends PixelScene {
             if (!resumedAlchemy && loadoutOwner != null) {
                 bridge.bindOperator(loadoutOwner.heroClass.operatorId, loadoutOwner.fpsCampaignLoadout());
             }
+            if (loadoutOwner != null) personalName = townText("steel_" + loadoutOwner.heroClass.operatorId);
             bridge.fieldTree(loadoutOwner, -1);
         }
         if (live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor() && Dungeon.hero != null) {
@@ -6801,7 +6802,7 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private boolean lastBlade, lastKatana;
-        private int lastMagazine = -1, lastReserve = -1;
+        private int lastProfile = -1, lastMagazine = -1, lastReserve = -1;
         private float lastReadoutWidth;
 
         // A separate Noosa line keeps the Cyrillic name and ammo together.
@@ -6810,14 +6811,15 @@ public final class RustFpsScene extends PixelScene {
                                   float availableWidth, float lineHeight) {
             float w = Camera.main.width;
             float h = Camera.main.height;
-            if (blade != lastBlade || lastKatana != katanaEquipped() || magazine != lastMagazine || reserve != lastReserve
+            if (lastProfile != bridge.bladeProfile() || blade != lastBlade || lastKatana != katanaEquipped() || magazine != lastMagazine || reserve != lastReserve
                     || lastReadoutWidth != w * availableWidth) {
+                lastProfile = bridge.bladeProfile();
                 lastBlade = blade;
                 lastKatana = katanaEquipped();
                 lastMagazine = magazine;
                 lastReserve = reserve;
                 lastReadoutWidth = w * availableWidth;
-                weaponReadout.text(blade ? (lastKatana ? katanaName : bladeName) : "Джек Потрошитель  " + magazine + "/" + reserve);
+                weaponReadout.text(blade ? (lastKatana ? katanaName : lastProfile == 0 || personalName == null ? bladeName : personalName) : "Джек Потрошитель  " + magazine + "/" + reserve);
                 weaponReadout.zoom(1f);
                 float scale = Math.min(lastReadoutWidth / Math.max(1f, weaponReadout.width()),
                         lineHeight * h / Math.max(1f, weaponReadout.height()));

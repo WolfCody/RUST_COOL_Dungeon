@@ -381,7 +381,7 @@ public final class RustFpsBridge implements AutoCloseable {
             if (!moonLevel.defeated()) moonSave = new int[32];
         }
         if (moonLevel != null || (level == null && redMoon)) {
-            moonFrame = new float[MOON_CUT + 1];
+            moonFrame = new float[MOON_BORROWED + 1];
             try {
                 readMoon(0);
             } catch (RuntimeException error) {
@@ -421,7 +421,7 @@ public final class RustFpsBridge implements AutoCloseable {
             MOON_ACTION = 163, MOON_PROGRESS = 164, MOON_DEFEATED = 165, MOON_GLOW = 166,
             MOON_CINEMATIC = 167, MOON_DUST = 168, MOON_X = 169,
             MOON_Y = 170, MOON_Z = 171, MOON_YAW = 172, MOON_TIME = 173,
-            MOON_SEALED = 174, MOON_LETTERBOX = 175, MOON_GOLD = 176, MOON_STEP = 177, MOON_CUT = 178;
+            MOON_SEALED = 174, MOON_LETTERBOX = 175, MOON_GOLD = 176, MOON_STEP = 177, MOON_CUT = 178, MOON_BORROWED = 179;
     public static final int MOON_FX_FLOATS = 3072 * 7;
     private RedMoonLevel moonLevel;
     private int[] moonSave;
@@ -573,6 +573,9 @@ public final class RustFpsBridge implements AutoCloseable {
     private final float[] dzekInspectorFrame = new float[DZEK_INSPECTOR_FLIGHT + 1];
     private boolean dzekInspecting;
     private int fieldOperator;
+    public int bladeProfile() {
+        return moonFrame != null && moonFrame[MOON_BORROWED] > 0f ? 0 : fieldOperator;
+    }
 
     public boolean hasFieldOperator() { return fieldOperator != 0; }
     public boolean canInspectOperator() { return blackWolfDzek || hasFieldOperator(); }
@@ -626,6 +629,7 @@ public final class RustFpsBridge implements AutoCloseable {
         }
         fieldOperator = operatorId;
         restoreCampaignLoadout(snapshot);
+        if (moonFrame != null) readMoon(0);
     }
 
     public void restoreCampaignLoadout(int[] snapshot) {

@@ -5,7 +5,7 @@ use dungeon_render::{moon_avatar, world_mesh::red_moon as court};
 
 const SAVE: usize = 32;
 const HUD: usize = moon_avatar::PALETTE_FLOATS;
-const FRAME: usize = HUD + 19;
+const FRAME: usize = HUD + 20;
 
 // Cinematic presentation follows only the saved boss clock, not wall time.
 // Ease in/out on the first/last beats of the ritual so resuming a save
@@ -212,6 +212,7 @@ impl AndroidFpsSession {
             boss.gold_reward() as f32,
             self.runtime.player_controller().lab_step_readiness(),
             u8::from(self.judgment.active()) as f32,
+            u8::from(boss.borrowed()) as f32,
         ]);
         Some(boss.save())
     }
@@ -254,7 +255,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
     let size = env.get_array_length(&output).unwrap_or(0) as usize;
-    if !(FRAME - 1..=FRAME).contains(&size)
+    if !(FRAME - 2..=FRAME).contains(&size)
         || (!saved.is_null() && env.get_array_length(&saved).ok() != Some(SAVE as i32))
     {
         return 0;
@@ -265,8 +266,15 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         let Ok(session) = get_session_mut(&mut guard, handle) else {
             return 0;
         };
-        if matches!(choice, 1..=3) {
-            session.runtime.choose_red_moon(choice);
+        if matches!(choice, 1..=3) && session.runtime.choose_red_moon(choice) {
+            session.refresh_training();
+        }
+        if session.operator.is_some()
+            && session.active_weapon == ViewmodelKind::Berserk
+            && session.runtime.personal_blade == 0
+            && !session.runtime.red_moon_sealed()
+        {
+            session.refresh_training();
         }
         let Some(words) = session.moon_frame(&mut frame) else {
             return 0;

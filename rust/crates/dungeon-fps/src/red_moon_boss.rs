@@ -22,7 +22,8 @@ const V4_TAG: i32 = 0x524d_0004;
 const V5_TAG: i32 = 0x524d_0005;
 const V6_TAG: i32 = 0x524d_0006;
 const V7_TAG: i32 = 0x524d_0007;
-const SAVE_TAG: i32 = 0x524d_0008;
+const V8_TAG: i32 = 0x524d_0008;
+const SAVE_TAG: i32 = 0x524d_0009;
 pub const BLADE_LOCK: i32 = 52;
 const WIND_FANG: i32 = 50;
 const WIND_CLAWS: i32 = 43;
@@ -225,6 +226,7 @@ pub struct RedMoonBoss {
     phase: i32,
     line: i32,
     route: i32,
+    spare: i32, // 0 unavailable, 1 offered, 2 declined, 3 accepted
     delay: f32,
     regen: f32,
     pressure: f32,
@@ -265,6 +267,7 @@ impl RedMoonBoss {
             phase: 1,
             line: 1,
             route: 0,
+            spare: 0,
             delay: 0.,
             regen: 0.,
             pressure: 0.,
@@ -291,8 +294,20 @@ impl RedMoonBoss {
     pub fn phase(&self) -> i32 {
         self.phase
     }
+    pub fn offer_spare(&mut self) {
+        if self.action == TALK && self.line == 1 && self.spare == 0 {
+            self.spare = 1;
+        }
+    }
+    pub fn borrowed(&self) -> bool {
+        self.spare == 3 && self.sealed()
+    }
     pub fn dialogue(&self) -> i32 {
-        self.line
+        if self.spare == 1 {
+            34
+        } else {
+            self.line
+        }
     }
     pub fn progress(&self) -> f32 {
         (self.elapsed / self.duration).min(1.)
@@ -512,6 +527,14 @@ impl RedMoonBoss {
     }
 
     pub fn choose(&mut self, choice: i32) {
+        if self.spare == 1 {
+            match choice {
+                1 => self.spare = 3,
+                2 => self.spare = 2,
+                _ => (),
+            }
+            return;
+        }
         // The bridge verifies the actual backpack again on confirmation.
         // Opening the prompt does not commit the campaign to this route.
         if self.action == TALK {
@@ -1126,7 +1149,7 @@ impl RedMoonBoss {
             bits(self.velocity.y),
             self.phase,
             self.line,
-            self.route,
+            self.route | (self.spare << 2),
             bits(self.delay),
             bits(self.regen),
             bits(self.pressure),
@@ -1150,13 +1173,21 @@ impl RedMoonBoss {
         if words.len() != 32
             || !matches!(
                 words[0],
-                LEGACY_TAG | V2_TAG | V3_TAG | V4_TAG | V5_TAG | V6_TAG | V7_TAG | SAVE_TAG
+                LEGACY_TAG
+                    | V2_TAG
+                    | V3_TAG
+                    | V4_TAG
+                    | V5_TAG
+                    | V6_TAG
+                    | V7_TAG
+                    | V8_TAG
+                    | SAVE_TAG
             )
         {
             return None;
         }
         let f = |i: usize| f32::from_bits(words[i] as u32);
-        if words[0] < SAVE_TAG && words[5] > 51 {
+        if words[0] < V8_TAG && words[5] > 51 {
             return None;
         }
         if words[0] < V7_TAG && (words[5] > 49 || words[21] > WIND_FALL) {
@@ -1190,7 +1221,8 @@ impl RedMoonBoss {
             velocity: Vec2::new(f(11), f(12)),
             phase: words[13],
             line: words[14],
-            route: words[15],
+            route: words[15] & 3,
+            spare: words[15] >> 2,
             delay: f(16),
             regen: f(17),
             pressure: f(18),
@@ -1238,6 +1270,9 @@ impl RedMoonBoss {
             && (1..=3).contains(&b.phase)
             && (0..=33).contains(&b.line)
             && (0..=2).contains(&b.route)
+            && (0..=3).contains(&b.spare)
+            && (words[0] >= SAVE_TAG || b.spare == 0)
+            && (b.spare != 1 || b.action == TALK && b.line == 1)
             && [
                 b.delay,
                 b.regen,
