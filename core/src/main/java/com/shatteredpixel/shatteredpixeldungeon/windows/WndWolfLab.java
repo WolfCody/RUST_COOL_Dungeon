@@ -55,17 +55,25 @@ public final class WndWolfLab extends Window {
                 RustFpsScene.enterRedMoonFromLab();
             }
         };
-        redMoon.setRect(0, 138, 82, 20);
+        redMoon.setRect(0, 138, 68, 20);
+        RedButton gunTest = new RedButton("GuNTest", 7) {
+            @Override protected void onClick() {
+                hide();
+                RustFpsScene.enterGunTestFromLab();
+            }
+        };
+        gunTest.setRect(70, 138, 50, 20);
+        add(gunTest);
         add(redMoon);
         devButton = new RedButton(msg(SPDSettings.wolfDevConsole() ? "dev_on" : "dev_off"), 7) {
             @Override protected void onClick() { toggleDev(); }
         };
-        devButton.setRect(85, 138, 72, 20);
+        devButton.setRect(122, 138, 44, 20);
         add(devButton);
         leanButton = new RedButton(msg(SPDSettings.wolfTouchLean() ? "lean_on" : "lean_off"), 7) {
             @Override protected void onClick() { toggleLean(); }
         };
-        leanButton.setRect(160, 138, 50, 20);
+        leanButton.setRect(168, 138, 42, 20);
         add(leanButton);
         for (int i = 0; i < 3; i++) {
             final int index = i;

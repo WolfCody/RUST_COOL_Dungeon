@@ -171,10 +171,13 @@ public final class RustFpsScene extends PixelScene {
     private static FpsLevelSnapshot pendingLevelSnapshot;
     private static boolean pendingRedMoon;
     private boolean redMoon;
+    private static boolean pendingGunTest;
+    private GunTestHud drill;
+    private boolean inLab() { return redMoon || drill != null; }
     private boolean labPhotoRequested;
 
     private boolean labPhotoAvailable() {
-        return redMoon && Game.platform != null && Game.platform.supportsLabPhoto();
+        return inLab() && Game.platform != null && Game.platform.supportsLabPhoto();
     }
     private RedMoonHud moonHud;
     private final FpsScore score = new FpsScore();
@@ -869,7 +872,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private void useTavernBottle(TavernBottle bottle) {
-        if (!live || redMoon || Dungeon.hero == null || bridge == null || rejectSleepingAction()) return;
+        if (!live || inLab() || Dungeon.hero == null || bridge == null || rejectSleepingAction()) return;
         if (bottle.quantity() == 0 || !isCampaignItemOwned(bottle)) {
             showFpsHudFeedback(townText("no_bottles"));
         } else if (Dungeon.hero.startTavernDrink(bottle)) {
@@ -951,16 +954,21 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
-    public static void enterRedMoonFromLab() {
+    public static void enterGunTestFromLab() { enterLab(true); }
+    public static void enterRedMoonFromLab() { enterLab(false); }
+
+    private static void enterLab(boolean gunTest) {
+        pendingGunTest = gunTest;
         pendingLevelSnapshot = null;
         fpsLandingLevel = null;
         launchNewRunOnFirstFloor = false;
         launchFpsAfterGeneratedFloor = false;
-        pendingRedMoon = true;
+        pendingRedMoon = !gunTest;
         ShatteredPixelDungeon.switchNoFade(RustFpsScene.class);
     }
 
     public static boolean enterFromCurrentLevel() {
+        pendingGunTest = false;
         pendingRedMoon = false;
         fpsLandingLevel = null;
         launchNewRunOnFirstFloor = false;
@@ -1020,9 +1028,11 @@ public final class RustFpsScene extends PixelScene {
             throw new IllegalStateException("Rust refused the FPS mode transition");
         }
 
+        drill = pendingGunTest ? new GunTestHud() : null;
+        pendingGunTest = false;
         redMoon = pendingRedMoon;
         pendingRedMoon = false;
-        live = !redMoon && SPDSettings.wolfLive();
+        live = !inLab() && SPDSettings.wolfLive();
         if (live) {
             String counter = townText("counter");
             parryLabels = new String[] { townText("parry"), townText("now"),
@@ -1043,6 +1053,10 @@ public final class RustFpsScene extends PixelScene {
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: constructing RustFpsBridge");
         clearedShelves.clear();
         lastCleared = 0;
+        if (inLab() && paused != null) {
+            paused.close();
+            paused = null;
+        }
         boolean resumedAlchemy = paused != null && paused.isCurrentFloor();
         if (resumedAlchemy) {
             restoreAlchemyPause(paused);
@@ -1054,8 +1068,8 @@ public final class RustFpsScene extends PixelScene {
                 // The floor changed outside alchemy; never reuse its old handle.
                 activeLevelSnapshot = FpsLevelSnapshot.captureCurrentFloor();
             }
-            bridge = new RustFpsBridge(activeLevelSnapshot, redMoon,
-                    activeLevelSnapshot != null && !redMoon && Dungeon.hero != null
+            bridge = drill != null ? RustFpsBridge.gunTestLab() : new RustFpsBridge(activeLevelSnapshot, redMoon,
+                    activeLevelSnapshot != null && !inLab() && Dungeon.hero != null
                             && Dungeon.hero.heroClass == HeroClass.WOLF_OPERATOR);
             fieldHudStandard = FpsHudLayout.nativeOnFoot(false, RustFpsBridge.fieldHudLayout(false));
             fieldHudBlade = FpsHudLayout.nativeOnFoot(true, RustFpsBridge.fieldHudLayout(true));
@@ -1289,7 +1303,7 @@ public final class RustFpsScene extends PixelScene {
      * normal XP, loot rolls, badges and death effects are retained.
      */
     private int quickSlotAt(int screenX, int screenY, float width, float height) {
-        return redMoon ? -1 : FpsHudLayout.quickSlotAt(screenX, screenY, width, height, QuickSlot.SIZE, controls().quickStrip);
+        return inLab() ? -1 : FpsHudLayout.quickSlotAt(screenX, screenY, width, height, QuickSlot.SIZE, controls().quickStrip);
     }
 
     private void openTraining() {
@@ -1305,7 +1319,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private void setInventoryOpen(boolean open) {
-        if (open && (redMoon || bridge != null && bridge.moonCinematic())) return;
+        if (open && (inLab() || bridge != null && bridge.moonCinematic())) return;
         tacticalWheelOpen = false;
         inventoryOpen = open;
         assigningQuickSlotItem = null;
@@ -1382,7 +1396,7 @@ public final class RustFpsScene extends PixelScene {
     // The campaign owns Item references. Cache only presentation membership;
     // Rust still owns gesture decisions and all consumption/effects.
     private void refreshTacticalItems() {
-        if (!live || redMoon || Dungeon.hero == null || Dungeon.hero.belongings == null) return;
+        if (!live || inLab() || Dungeon.hero == null || Dungeon.hero.belongings == null) return;
         Item selected = tacticalItemAt(tacticalQuickSelection);
         java.util.Arrays.fill(tacticalScratch, null);
         for (int i = 0; i < Math.min(QuickSlot.SIZE, FIELD_THROW_SLOT); i++) {
@@ -1424,7 +1438,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private int tacticalQuickMask() {
-        if (redMoon || !live || Dungeon.hero == null) return 0;
+        if (inLab() || !live || Dungeon.hero == null) return 0;
         int mask = 0;
         for (int i = 0; i < 8; i++) {
             if (isTacticalQuickItem(tacticalItemAt(i))) mask |= 1 << i;
@@ -1493,7 +1507,7 @@ public final class RustFpsScene extends PixelScene {
 
     // DEV is opt-in from LAB; the profiler is independent.
     private boolean devAvailable() {
-        return SPDSettings.wolfDevConsole() && live && !redMoon && Dungeon.hero != null
+        return SPDSettings.wolfDevConsole() && live && !inLab() && Dungeon.hero != null
                 && Dungeon.hero.isAlive() && (bridge == null || !bridge.moonSealed())
                 && tacticalScrollToken == 0 && tacticalScrollSource == null;
     }
@@ -3535,14 +3549,14 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private void advanceForesight(int fixedSteps) {
-        if (!live || redMoon || Dungeon.hero == null) return;
+        if (!live || inLab() || Dungeon.hero == null) return;
         Foresight buff = Dungeon.hero.buff(Foresight.class);
         if (buff != null) buff.advanceForFps(fixedSteps);
         if (Dungeon.hero.buff(Foresight.class) == null) lastForesightCell = -1;
     }
 
     private void advanceFeatherFall(int fixedSteps) {
-        if (fixedSteps <= 0 || !live || redMoon || Dungeon.hero == null
+        if (fixedSteps <= 0 || !live || inLab() || Dungeon.hero == null
                 || Dungeon.hero.buff(ElixirOfFeatherFall.FeatherBuff.class) == null) return;
         for (var protection : Dungeon.hero.buffs(ElixirOfFeatherFall.FeatherBuff.class)) {
             protection.advanceForFps(fixedSteps);
@@ -4828,7 +4842,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private void requestThrow() {
-        if (redMoon || bridge == null || bridge.moonSealed()
+        if (inLab() || bridge == null || bridge.moonSealed()
                 || tacticalScrollSource != null || tacticalScrollToken != 0) return;
         if (activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) return;
         Hero owner = Dungeon.hero;
@@ -5018,7 +5032,11 @@ public final class RustFpsScene extends PixelScene {
                 && Gdx.input.isKeyJustPressed(Input.Keys.Q)) {
             resolveTacticalGesture(0f, 0f, 0f);
         }
-        boolean fireAllowed = controlsAvailable && !inventoryOpen && !radioShopOpen
+        if (drill != null && Gdx.input.isKeyJustPressed(Input.Keys.M)) {
+            clearInputState();
+            drill.toggle(bridge.gunTestFrame());
+        }
+        boolean fireAllowed = (drill == null || !drill.blockFire(bridge.gunTestFrame())) && controlsAvailable && !inventoryOpen && !radioShopOpen
                 && !playerAsleep() && bridge.state()[RustFpsBridge.PLAYER_ALIVE] > 0.5f;
         if (fireAllowed && Gdx.input.isKeyJustPressed(Input.Keys.SPACE)) {
             fireInput.queuePress();
@@ -5062,8 +5080,8 @@ public final class RustFpsScene extends PixelScene {
         boolean jump = fireAllowed && (jumpPressed || Gdx.input.isKeyJustPressed(Input.Keys.J));
         jumpPressed = false;
         try {
-            int playerDefenseSkill = !redMoon && Dungeon.hero != null ? Dungeon.hero.fpsDefenseSkill() : 5;
-            float playerDefenseRollMultiplier = !redMoon && Dungeon.hero != null
+            int playerDefenseSkill = !inLab() && Dungeon.hero != null ? Dungeon.hero.fpsDefenseSkill() : 5;
+            float playerDefenseRollMultiplier = !inLab() && Dungeon.hero != null
                     ? Dungeon.hero.fpsDefenseRollMultiplier() : 1.0f;
             float[] enemyAttackRollMultipliers = activeLevelSnapshot != null
                     && activeLevelSnapshot.isCurrentFloor()
@@ -5071,7 +5089,7 @@ public final class RustFpsScene extends PixelScene {
                     : NO_ENEMY_ROLLS;
             diagnosticFrames++;
             markEarlyFrame("simulation begin");
-            bridge.setTavernImpairment(redMoon || Dungeon.hero == null ? 0 : Dungeon.hero.tavernStrength());
+            bridge.setTavernImpairment(inLab() || Dungeon.hero == null ? 0 : Dungeon.hero.tavernStrength());
             bridge.setTavernRollScale(SPDSettings.screenShake() / 4f);
             FpsHudLayout.Controls previousLayout = controls();
             validateTacticalScroll();
@@ -5091,6 +5109,7 @@ public final class RustFpsScene extends PixelScene {
                 refreshTacticalItems();
             }
             score.present(bridge.score());
+            if (drill != null) drill.audio(bridge);
             if (katanaEquipped() && ((int)bridge.state()[RustFpsBridge.EVENT_FLAGS]
                     & RustFpsBridge.EVENT_WEAPON_SWITCH) != 0) {
                 showFpsHudFeedback(townText("katana_alloy"));
@@ -5152,7 +5171,7 @@ public final class RustFpsScene extends PixelScene {
                 }
                 showFpsHudFeedback(townText(clearedShelves.cardinality() > before ? "cleared" : "dented"));
             }
-            if (!redMoon && Dungeon.hero != null) {
+            if (!inLab() && Dungeon.hero != null) {
                 boolean wasImpaired = Dungeon.hero.tavernStrength() != 0;
                 Dungeon.hero.advanceTavernTicks((int)state[RustFpsBridge.FIXED_STEPS]);
                 if (wasImpaired && Dungeon.hero.tavernStrength() == 0) {
@@ -5831,6 +5850,11 @@ public final class RustFpsScene extends PixelScene {
                 }
                 return true;
             }
+            if (drill != null && drill.touch(bridge, controls(), screenX, screenY, width, height)) {
+                clearInputState();
+                consumePointer(pointer);
+                return true;
+            }
             if (bridge.state()[RustFpsBridge.PLAYER_ALIVE] < 0.5f) {
                 consumePointer(pointer);
                 if (FpsHudLayout.DEATH_EXIT.contains(screenX, screenY, width, height)) leaveMode();
@@ -5878,8 +5902,8 @@ public final class RustFpsScene extends PixelScene {
             boolean claw = pads.clawPacket != null;
             int route = -1;
             if (claw) {
-                int enabled = (1 << 2) | (!redMoon ? 1 << 1 : 0);
-                if (!redMoon) {
+                int enabled = (1 << 2) | (!inLab() ? 1 << 1 : 0);
+                if (!inLab()) {
                     for (int i = 0; i < Math.min(6, QuickSlot.SIZE); i++) {
                         Item item = Dungeon.quickslot.getItem(i);
                         if (inventoryOpen || radioShopOpen || (item != null && item.quantity() > 0))
@@ -5979,7 +6003,7 @@ public final class RustFpsScene extends PixelScene {
                 else leaveMode();
                 return true;
             }
-            if (!redMoon && (claw ? route == 1 : pads.pack.contains(screenX, screenY, width, height))) {
+            if (!inLab() && (claw ? route == 1 : pads.pack.contains(screenX, screenY, width, height))) {
                 consumePointer(pointer);
                 setInventoryOpen(!inventoryOpen);
                 return true;
@@ -6545,6 +6569,7 @@ public final class RustFpsScene extends PixelScene {
                     if (devAvailable() && !tacticalWheelOpen) drawDevButton(width, height);
                     showDevProfile = !tacticalWheelOpen && bridge.profileLine() != null;
                 }
+                if (drill != null) drill.draw(shapes, batch, font, controls(), bridge.gunTestFrame(), width, height);
                 if (labPhotoAvailable() && !chasmFalling()) drawLabPhotoButton(width, height);
                 if (stats != null) {
                     long hudEnd = System.nanoTime();
@@ -6648,7 +6673,7 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private void drawStepCharge(ShapeRenderer renderer, float x, float y, float radius) {
-            if (!redMoon || bridge == null || bridge.moonBossFrame() == null) return;
+            if (!inLab() || bridge == null || bridge.moonBossFrame() == null) return;
             float charge = bridge.moonBossFrame()[RustFpsBridge.MOON_STEP];
             if (charge >= 1f) renderer.setColor(.48f,.96f,.84f,.84f);
             else renderer.setColor(1f,.69f,.30f,.8f);
@@ -6790,7 +6815,7 @@ public final class RustFpsScene extends PixelScene {
         private void drawMenuButtons(float width, float height) {
             FpsHudLayout.Controls pads = controls();
             beginHudShapes(shapes);
-            if (!redMoon) drawFieldButton(shapes, pads.pack, width, height, inventoryOpen, false);
+            if (!inLab()) drawFieldButton(shapes, pads.pack, width, height, inventoryOpen, false);
             drawFieldButton(shapes, pads.exit, width, height, false, false);
             shapes.end();
             batch.begin();
@@ -6798,7 +6823,7 @@ public final class RustFpsScene extends PixelScene {
             float scale = font.getData().scaleX;
             if (pads.blade) font.getData().setScale(Math.min(scale * .8f, width / 855f));
             if (pads.readouts != null) font.getData().setScale(Math.min(scale * .80f, pads.pack.w(width) / 54f));
-            if (!redMoon) drawLabel(batch, font, inventoryOpen ? "CLOSE" : "PACK", pads.pack, width, height);
+            if (!inLab()) drawLabel(batch, font, inventoryOpen ? "CLOSE" : "PACK", pads.pack, width, height);
             drawLabel(batch, font, inventoryOpen && loadoutOwner != null ? Messages.get(OperatorTreeWindow.class, "open") : "MENU", pads.exit, width, height);
             font.getData().setScale(scale);
             batch.end();
@@ -7081,7 +7106,7 @@ public final class RustFpsScene extends PixelScene {
                 if (activeDebuffs.length() > 0) activeDebuffs.append(" / ");
                 activeDebuffs.append("SHIELD ").append((int)state[RustFpsBridge.BARRIER_POINTS]);
             }
-            if (!redMoon && Dungeon.hero != null && Dungeon.hero.tavernStrength() > 0) {
+            if (!inLab() && Dungeon.hero != null && Dungeon.hero.tavernStrength() > 0) {
                 if (activeDebuffs.length() > 0) activeDebuffs.append(" / ");
                 activeDebuffs.append("BUZZ x").append(Dungeon.hero.tavernStrength()).append(" ")
                         .append(Dungeon.hero.tavernSeconds()).append("s");
@@ -7605,12 +7630,12 @@ public final class RustFpsScene extends PixelScene {
         private static final int NATIVE_HOTBAR_SLOTS = 6;
 
         private void drawQuickSlots(float width, float height) {
-            if (redMoon) return;
+            if (inLab()) return;
             drawQuickSlots(width, height, inventoryOpen ? null : selectedTacticalQuickItem());
         }
 
         private void drawQuickSlots(float width, float height, Item tacticalSelected) {
-            if (redMoon) return;
+            if (inLab()) return;
             FpsHudLayout.Controls pads = controls();
             FpsHudLayout.Rect strip = pads.quickStrip;
             if (cachedQuickStrip != strip) {
@@ -8189,6 +8214,9 @@ public final class RustFpsScene extends PixelScene {
 
     @Override
     public void destroy() {
+        if (drill != null && Game.incomingScene() instanceof RustFpsScene && pendingLevelSnapshot == null && !pendingRedMoon) {
+            pendingGunTest = true;
+        }
         if (redMoon && Game.incomingScene() instanceof RustFpsScene && pendingLevelSnapshot == null) {
             pendingRedMoon = true; // Preserve the lab scene across resize/recreation.
         }

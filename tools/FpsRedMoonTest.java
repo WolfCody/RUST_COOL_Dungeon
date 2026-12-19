@@ -67,7 +67,21 @@ public final class FpsRedMoonTest {
         int[] saved = court.bossState().clone();
         int hp = Dungeon.hero.HP;
         int gold = Dungeon.gold;
+        try (RustFpsBridge lab = RustFpsBridge.gunTestLab()) {
+            float[] triage = lab.gunTestFrame();
+            check(lab.score()==12 && lab.worldMeshVertexCount()>1000, "range world and music");
+            check(triage.length==96 && triage[23]==100 && triage[44]==4, "GuNTest spawn");
+            lab.gunTestCare(1);
+            tick(lab);
+            check(lab.gunTestFrame()==triage && triage[31]<0 && triage[28]==4 && triage[40]>0,
+                    "reused packet and no supply lost on healthy head");
+            for(int i=0; i<600 && triage[37]>0; i++)
+                lab.step(1f/60f,i<118?1:0,0,0,0,0,false,i<24,false,false,false,5,1f,NO_ENEMIES);
+            check(triage[41]>0 && triage[37]<100,"live drill with hostile fire");
+            check(hp==Dungeon.hero.HP && gold==Dungeon.gold && !court.defeated(), "range changed campaign");
+        }
         try (RustFpsBridge lab = new RustFpsBridge(null,true)) {
+            check(lab.gunTestFrame()==null,"trauma state leaked");
             check(lab.moonBossFrame()[MOON_STEP]==1, "LAB sidestep not ready");
             check(lab.hasMoonCrown(), "LAB crown preview unavailable");
             lab.chooseMoonReply(3);
