@@ -1712,7 +1712,8 @@ impl AndroidFpsSession {
     fn field_blade(&self) -> Option<dungeon_render::operator::Species> {
         use dungeon_render::operator::Species;
         match self.active_weapon {
-            ViewmodelKind::Katana => Some(Species::Panther),
+            // The unbound LAB slot retains the selected avatar's own hands.
+            ViewmodelKind::Katana => self.operator.map(|op| op.species),
             ViewmodelKind::Berserk => Species::from_id(self.runtime.personal_blade.into()),
             _ => None,
         }
@@ -1723,6 +1724,12 @@ impl AndroidFpsSession {
         if let Some(who) = self.field_blade() {
             dungeon_render::viewmodel::update_field_palette(
                 who,
+                frame,
+                self.runtime.rising_cut(),
+                &mut self.gpu_weapon_vertices,
+            )
+        } else if self.active_weapon == ViewmodelKind::Katana {
+            dungeon_render::viewmodel::update_katana_palette(
                 frame,
                 self.runtime.rising_cut(),
                 &mut self.gpu_weapon_vertices,
@@ -3882,7 +3889,12 @@ impl AndroidFpsSession {
         snapshot[COUNTER_STREAK] = self.runtime.counter_streak() as f32;
         let mut audio = self.extra_audio_flags;
         if audio & dungeon_audio::live::PLAYER_CUES != 0 {
-            if let Some(who) = self.field_blade() {
+            let profile = if self.active_weapon == ViewmodelKind::Katana {
+                Some(dungeon_render::operator::Species::Panther)
+            } else {
+                self.field_blade()
+            };
+            if let Some(who) = profile {
                 audio |= (who as u32) << dungeon_audio::live::BLADE_PROFILE_SHIFT;
             }
         }
