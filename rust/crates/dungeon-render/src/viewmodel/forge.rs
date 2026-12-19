@@ -2,7 +2,7 @@
 //! The armoury is built directly into the persistent GPU stream on equip.
 //! Coordinates are distance from pommel, cutting edge, and relief above the flat.
 //! Only the ten existing skin matrices change during the animation.
-use super::{berserk, black_wolf_dzek, ViewmodelError, GPU_VIEWMODEL_METADATA_FLOATS as META};
+use super::{berserk, ViewmodelError, GPU_VIEWMODEL_METADATA_FLOATS as META};
 use crate::operator::Species::{self, *};
 use std::f32::consts::TAU;
 type P = [f32; 3];
@@ -16,7 +16,23 @@ const BRASS: Ink = 0xd38a43;
 const GOLD: Ink = 0xffcf76;
 const WHITE: Ink = 0xfafaff;
 const SILVER: Ink = 0x9faec3;
-const BASE: P = [0.22, 0., -0.085];
+// Upper hand beside the guard, support hand above the pommel.
+const GRIPS: [(f32, f32); 2] = [(0.312, -1.), (0.071, 1.)];
+// Roll the lower fist toward the operator, leaving space for the
+// upper wrist. Fingers, thenar pad and wrist share the same frame.
+fn hand(center: f32, side: f32, x: f32, y: f32, z: f32) -> P {
+    if side > 0. {
+        [center + x, 0.6 * y - 0.8 * z, 0.8 * y + 0.6 * z]
+    } else {
+        [center + x, y, -z]
+    }
+}
+fn finger_offset(j: usize) -> f32 {
+    (j as f32 - 1.5) * 0.041
+}
+fn wrist(center: f32, side: f32) -> P {
+    hand(center, side, -0.026, -0.014, 0.088)
+}
 fn dot(a: P, b: P) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -595,102 +611,94 @@ impl Smith<'_> {
         } else {
             SILVER
         };
-        self.band(0.04, 0.414, 0.036, DARK);
-        self.rod([0.006, 0., 0.], [0.067, 0., 0.], 0.02, 0.057, IRON);
-        self.band(0.054, 0.023, 0.058, trim);
+        self.band(-0.06, 0.484, 0.036, DARK);
+        self.rod([-0.085, 0., 0.], [-0.022, 0., 0.], 0.02, 0.057, IRON);
+        self.band(-0.035, 0.023, 0.058, trim);
         self.band(0.417, 0.023, 0.052, trim);
         for i in 0..12 {
             let x = 0.084 + i as f32 * 0.027;
             self.band(x, 0.017, 0.04, if i % 3 == 0 { c.cloth } else { IRON });
         }
-        self.gem(0.036, 0., 0.029, 0.05, c.eye);
-        // Four knuckles close around the handle. All phalanges and the opposing
-        // thumb remain on joint zero, including on the frame of impact.
-        self.rod(
-            [0.165, 0.006, -0.054],
-            [0.33, 0.006, -0.054],
-            0.064,
-            0.066,
-            c.plate,
-        );
-        for i in 0..4 {
-            let x = 0.166 + i as f32 * 0.052;
-            let a = [x, 0.032, -0.059];
-            let b = [x, 0.058, -0.009];
-            let k = [x, 0.042, 0.038];
-            let end = [x, -0.011, 0.054];
-            self.rod(a, b, 0.032, 0.028, c.fur);
-            self.rod(b, k, 0.028, 0.026, c.fur);
-            self.rod(k, end, 0.026, 0.021, c.fur);
-            self.rod(end, [x - 0.005, -0.047, 0.044], 0.021, 0.003, DARK);
-        }
-        self.rod(
-            [0.218, -0.047, -0.058],
-            [0.329, -0.061, 0.013],
-            0.045,
-            0.033,
-            c.fur,
-        );
-        self.rod(
-            [0.329, -0.061, 0.013],
-            [0.307, -0.027, 0.061],
-            0.035,
-            0.027,
-            c.fur,
-        );
-        self.rod(
-            [0.307, -0.027, 0.061],
-            [0.263, -0.017, 0.071],
-            0.024,
-            0.005,
-            IRON,
-        );
-        for j in 0..5 {
-            let t = j as f32 * 0.83 - 1.66;
-            let (sn, cs) = t.sin_cos();
+        self.gem(-0.049, 0., 0.029, 0.05, c.eye);
+        for (i, (center, side)) in GRIPS.into_iter().enumerate() {
+            // Mirror across the flat, keeping both index fingers toward the
+            // guard. All contact surfaces share the rigid shaft transform.
+            let p = |x: f32, y: f32, z: f32| hand(center, side, x, y, z);
             self.rod(
-                [0.211 + sn * 0.056, cs * 0.043, -0.081],
-                [0.128 + sn * 0.118, cs * 0.092, -0.143],
-                0.032,
-                0.003,
-                if j % 2 == 0 { c.trim } else { c.fur },
+                p(-0.054, 0., 0.071),
+                p(0.054, 0., 0.071),
+                0.046,
+                0.051,
+                c.plate,
             );
-        }
-        // Circular cross sections interpolate between an articulated wrist
-        // and the camera-side elbow. The sleeve never inherits a blade roll.
-        let sleeve = [
-            (0., 0.052, c.fur),
-            (0.085, 0.067, c.plate),
-            (0.116, 0.078, DARK),
-            (0.15, 0.082, c.cloth),
-            (0.17, 0.081, trim),
-            (0.185, 0.081, DARK),
-            (0.36, 0.092, c.plate),
-            (0.40, 0.099, c.cloth),
-            (0.43, 0.1, IRON),
-            (0.66, 0.102, c.plate),
-            (1., 0.121, DARK),
-        ];
-        for pair in sleeve.windows(2) {
-            let (t, r, _) = pair[0];
-            let (u, q, ink) = pair[1];
-            for i in 0..12 {
-                for (j, a, h) in [
-                    (i, r, t),
-                    (i, q, u),
-                    (i + 1, q, u),
-                    (i, r, t),
-                    (i + 1, q, u),
-                    (i + 1, r, t),
-                ] {
-                    let (sn, cs) = (j as f32 * TAU / 12.).sin_cos();
-                    self.vertex([a * cs, a * sn, 0.], ink, [1., 9., h]);
+            self.rod(
+                p(-0.033, -0.019, 0.083),
+                p(0.029, 0.026, 0.075),
+                0.051,
+                0.045,
+                c.fur,
+            );
+            for j in 0..4 {
+                let x = finger_offset(j);
+                let r = if j == 0 { 0.019 } else { 0.022 };
+                let a = p(x, 0.026, 0.069);
+                let b = p(x, 0.058, 0.019);
+                let d = p(x, 0.051, -0.032);
+                let e = p(x, 0.002, -0.056);
+                self.rod(a, b, r * 1.16, r, c.fur);
+                self.rod(b, d, r, r, c.fur);
+                self.rod(d, e, r, r * 0.87, c.fur);
+                self.rod(e, p(x - 0.003, -0.031, -0.044), r * 0.87, 0.004, DARK);
+            }
+            // Opposing thumb crosses the index and middle fingers.
+            let a = p(-0.018, -0.041, 0.072);
+            let b = p(0.054, -0.066, 0.024);
+            let d = p(0.05, -0.063, -0.042);
+            let e = p(0.013, -0.021, -0.078);
+            self.rod(a, b, 0.037, 0.029, c.fur);
+            self.rod(b, d, 0.03, 0.027, c.fur);
+            self.rod(d, e, 0.027, 0.021, c.fur);
+            self.rod(e, p(-0.012, 0.007, -0.078), 0.021, 0.004, DARK);
+            let joints = if i == 0 { [1., 9.] } else { [2., 3.] };
+            // Circular cross sections interpolate between an articulated wrist
+            // and the camera-side elbow. The sleeve never inherits a blade roll.
+            let sleeve = [
+                (0., 0.052, c.fur),
+                (0.085, 0.067, c.plate),
+                (0.116, 0.078, DARK),
+                (0.15, 0.082, c.cloth),
+                (0.17, 0.081, trim),
+                (0.185, 0.081, DARK),
+                (0.36, 0.092, c.plate),
+                (0.40, 0.099, c.cloth),
+                (0.43, 0.1, IRON),
+                (0.66, 0.102, c.plate),
+                (1., 0.121, DARK),
+            ];
+            for pair in sleeve.windows(2) {
+                let (t, r, _) = pair[0];
+                let (u, q, ink) = pair[1];
+                for i in 0..12 {
+                    for (j, a, h) in [
+                        (i, r, t),
+                        (i, q, u),
+                        (i + 1, q, u),
+                        (i, r, t),
+                        (i + 1, q, u),
+                        (i + 1, r, t),
+                    ] {
+                        let (sn, cs) = (j as f32 * TAU / 12.).sin_cos();
+                        self.vertex(
+                            [0.84 * a * cs, 0.84 * a * sn, 0.],
+                            ink,
+                            [joints[0], joints[1], h],
+                        );
+                    }
                 }
             }
         }
     }
 }
-
 /// Write a complete weapon and both hands. No source sword triangles survive.
 pub fn render_field_blade(who: Species, out: &mut [f32]) -> Result<usize, ViewmodelError> {
     let end = out
@@ -705,13 +713,11 @@ pub fn render_field_blade(who: Species, out: &mut [f32]) -> Result<usize, Viewmo
     mesh.blade(who);
     mesh.grip(who);
     let used = mesh.used;
-    let support = black_wolf_dzek::free_paw(
-        who,
-        out.get_mut(used..end)
-            .ok_or(ViewmodelError::OutputBufferTooSmall)?,
-    )?;
+    if used > end {
+        return Err(ViewmodelError::OutputBufferTooSmall);
+    }
     update_field_palette(who, 0., false, out)?;
-    Ok(used / 36 + support)
+    Ok(used / 36)
 }
 
 fn sleeve_matrix(dst: &mut [f32], s: P, w: P, n: P, center: P) {
@@ -759,6 +765,7 @@ pub fn update_field_palette(
     let (sn, cs) = (yaw * (1. - sweep)).sin_cos();
     let (sr, cr) = roll.sin_cos();
     let (sp, cp) = (0.125 * (1. - sweep) + 0.075 * heavy).sin_cos();
+    let lift_correction = 0.108 * pulse(118., 8.);
     let backswing = pulse(162., 8.);
     for col in m[..16].chunks_exact_mut(4) {
         let w = col[3];
@@ -767,25 +774,30 @@ pub fn update_field_palette(
         let y0 = col[1] + 0.18 * w;
         let (x, y) = (cp * x0 - sp * y0, sp * x0 + cp * y0);
         let right = sn * x + cs * z;
-        col[0] = cs * x - sn * z + (0.55 + thrust) * w;
-        col[1] = cr * y - sr * right + (-0.217 + 0.14 * thrust + 0.23 * heavy) * w;
-        col[2] = sr * y + cr * right + (0.24 - 0.235 * backswing) * w;
+        col[0] = cs * x - sn * z + (0.60 + thrust + 0.145 * backswing) * w;
+        col[1] =
+            cr * y - sr * right + (-0.165 + 0.14 * thrust + 0.23 * heavy - lift_correction) * w;
+        col[2] = sr * y + cr * right + (0.16 - 0.235 * backswing) * w;
     }
-    let vector = |p: P| std::array::from_fn(|i| m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2]);
-    let wrist = add(vector(bind(BASE)), [m[12], m[13], m[14]]);
-    let elbow = [0.045, -0.49, 0.415 + 0.18 * wrist[2]];
-    let normal = unit(sub(wrist, elbow));
-    let lateral = unit(cross(
-        normal,
-        if dot(unit(vector(AXIS)), normal).abs() > 0.97 {
-            vector(EDGE)
+    let mut blade = [0.; 16];
+    blade.copy_from_slice(&m[..16]);
+    for (i, (center, sign)) in GRIPS.into_iter().enumerate() {
+        let p = bind(wrist(center, sign));
+        let wrist = std::array::from_fn(|k| {
+            blade[k] * p[0] + blade[k + 4] * p[1] + blade[k + 8] * p[2] + blade[k + 12]
+        });
+        let elbow = if i == 0 {
+            [0.025, -0.425, 0.625 + 0.18 * wrist[2]]
         } else {
-            vector(AXIS)
-        },
-    ));
-    let across = cross(lateral, normal);
-    sleeve_matrix(&mut m[16..32], across, lateral, normal, wrist);
-    sleeve_matrix(&mut m[144..160], across, lateral, normal, elbow);
+            [0.06, -0.51, -0.59 + 0.16 * wrist[2]]
+        };
+        let normal = unit(sub(wrist, elbow));
+        let lateral = unit(cross(normal, [0., 0., 1.]));
+        let across = cross(lateral, normal);
+        let (a, b) = if i == 0 { (16, 144) } else { (32, 48) };
+        sleeve_matrix(&mut m[a..a + 16], across, lateral, normal, wrist);
+        sleeve_matrix(&mut m[b..b + 16], across, lateral, normal, elbow);
+    }
     Ok(())
 }
 
@@ -793,7 +805,7 @@ pub fn update_field_palette(
 mod tests {
     use super::*;
     #[test]
-    fn independent_steel_and_wrist_on_every_key() {
+    fn both_paws_wrap_the_shaft_on_every_key() {
         let mut out = vec![0.; 7208 * 36 + META];
         let mut shapes = Vec::new();
         for id in 1..=7 {
@@ -803,15 +815,59 @@ mod tests {
             assert!(!shapes.contains(&out[..n * 36].to_vec()));
             shapes.push(out[..n * 36].to_vec());
             assert!(out[n * 36..7208 * 36].iter().all(|&x| x == 0.));
-            for k in 0..272 {
-                update_field_palette(who, k as f32, k % 2 == 0, &mut out).unwrap();
-                let m = &out[7208 * 36 + 3..];
-                let [s, w, h] = bind(BASE);
-                for i in 0..3 {
-                    let expected = m[i] * s + m[i + 4] * w + m[i + 8] * h + m[i + 12];
-                    assert!((expected - m[28 + i]).abs() < 1e-5);
+            // Inspect actual skin vertices at each finger station. Both
+            // sides of the shaft must be enclosed by rigid grip geometry,
+            // with a pad reaching the 0.04 wrap. No free hand skin allowed.
+            let mesh = &out[..n * 36];
+            for (center, side) in GRIPS {
+                for finger in 0..4 {
+                    let x = center + finger_offset(finger);
+                    let axis = bind([x, 0., 0.]);
+                    let along = unit(sub(bind([x + 1., 0., 0.]), axis));
+                    let palm = unit(sub(
+                        bind(hand(center, side, 0., 0., 1.)),
+                        bind([center, 0., 0.]),
+                    ));
+                    let mut pads = [false; 2];
+                    let mut contact = false;
+                    for v in mesh.chunks_exact(12) {
+                        if v[3] != 0. {
+                            assert!(matches!((v[3], v[4]), (1., 9.) | (2., 3.)));
+                            continue;
+                        }
+                        if v[8..11]
+                            != [16, 8, 0]
+                                .map(|shift| ((who.coat().fur >> shift) & 255) as f32 / 255.)
+                        {
+                            continue;
+                        }
+                        let d = sub([v[0], v[1], v[2]], axis);
+                        if dot(d, along).abs() > 0.017 {
+                            continue;
+                        }
+                        let radial = dot(d, palm);
+                        if radial.abs() > 0.047 {
+                            pads[usize::from(radial > 0.)] = true;
+                        }
+                        contact |= dot(d, d) < 0.043 * 0.043;
+                    }
+                    assert!(
+                        pads == [true, true] && contact,
+                        "{who:?} {side} {finger} {pads:?} {contact}"
+                    );
                 }
-                for offset in [16, 144] {
+            }
+            for k in 0..=542 {
+                update_field_palette(who, k as f32 * 0.5, k % 2 == 0, &mut out).unwrap();
+                let m = &out[7208 * 36 + 3..];
+                for ((center, side), offset) in GRIPS.into_iter().zip([16, 32]) {
+                    let [s, w, h] = bind(wrist(center, side));
+                    for i in 0..3 {
+                        let expected = m[i] * s + m[i + 4] * w + m[i + 8] * h + m[i + 12];
+                        assert!((expected - m[offset + 12 + i]).abs() < 1e-5);
+                    }
+                }
+                for offset in [16, 32, 48, 144] {
                     for v in m[offset..offset + 12].chunks_exact(4) {
                         assert!((v.iter().map(|x| x * x).sum::<f32>() - 1.).abs() < 1e-4);
                     }
