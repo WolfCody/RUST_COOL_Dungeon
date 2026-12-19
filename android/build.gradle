@@ -1,5 +1,8 @@
 apply plugin: 'com.android.application'
 
+def wolfPublicAlpha = providers.gradleProperty('wolfPublicAlpha')
+        .map { it.toBoolean() }.getOrElse(false)
+
 // Ephemeral CI debug certificates cannot update a previous tester's APK.
 // Isolate playtests from the usual debug package and its saves.
 def wolfPlaytest = providers.gradleProperty('wolfPlaytest')
@@ -27,12 +30,17 @@ android {
                           'it', 'tr', 'vi', 'uk', 'id', 'cs', 'nl', 'sv', 'hu', 'fi', 'el', 'be', 'eo' ]
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
+        buildConfigField 'boolean', 'WOLF_PUBLIC_ALPHA', wolfPublicAlpha.toString()
         manifestPlaceholders = [appName:appName]
         applicationId appPackageName
 
-        versionCode appVersionCode
-        versionName appVersionName
+        versionCode(wolfPublicAlpha ? 935 : appVersionCode)
+        versionName(wolfPublicAlpha ? '4.0.3-alpha.29' : appVersionName)
 
         minSdkVersion appAndroidMinSDK
         targetSdkVersion appAndroidTargetSDK
@@ -40,7 +48,13 @@ android {
 
     buildTypes {
         debug {
-            if (wolfPlaytest) {
+            if (wolfPublicAlpha) {
+                // Alpha 28 was signed with a disposable CI certificate. Install
+                // alongside it so Android leaves the previous saves untouched.
+                applicationIdSuffix ".publicalpha29"
+                manifestPlaceholders = [appName: "Dzek Alpha 29"]
+                debuggable false
+            } else if (wolfPlaytest) {
                 applicationIdSuffix ".indev.wolflive2"
                 manifestPlaceholders = [appName: "Wolf Live 2"]
             } else if (dzekPlaytest) {
@@ -52,7 +66,7 @@ android {
             } else {
                 applicationIdSuffix ".indev"
             }
-            versionNameSuffix '-INDEV'
+            if (!wolfPublicAlpha) versionNameSuffix '-INDEV'
             dependencies {
                 debugImplementation project(':services:updates:debugUpdates')
                 debugImplementation project(':services:news:debugNews')
@@ -76,6 +90,7 @@ android {
     }
 
     sourceSets {
+        if (wolfPublicAlpha) debug.manifest.srcFile 'src/publicAlpha/AndroidManifest.xml'
         main {
             jniLibs.srcDirs = ['libs', "$buildDir/generated/rust-jni-libs", "$buildDir/generated/rust-audio-jni-libs"]
         }
@@ -138,6 +153,7 @@ tasks.register('buildRustAndroid', Exec) {
     inputs.files fileTree("${rootProject.projectDir}/rust") {
         include "**/*.rs", "**/Cargo.toml", "Cargo.lock", "crates/dungeon-render/assets/models/**/*.bin"
     }
+    inputs.property('wolfPublicAlpha', wolfPublicAlpha)
     outputs.dir rustJniLibsDir
 
     doFirst {
@@ -155,6 +171,7 @@ tasks.register('buildRustAndroid', Exec) {
         '--manifest-path', file("${rootProject.projectDir}/rust/Cargo.toml").absolutePath,
         '--package', 'dungeon-android',
         '--release'
+    if (wolfPublicAlpha) args '--features', 'public-alpha'
 }
 
 // Kira/CPAL links AAudio, which exists from Android API 26. Keep it in a

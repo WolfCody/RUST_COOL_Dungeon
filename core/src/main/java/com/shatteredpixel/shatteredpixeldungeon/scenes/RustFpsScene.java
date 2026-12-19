@@ -958,6 +958,7 @@ public final class RustFpsScene extends PixelScene {
     public static void enterRedMoonFromLab() { enterLab(false); }
 
     private static void enterLab(boolean gunTest) {
+        if (!SPDSettings.wolfDeveloperTools()) return;
         pendingGunTest = gunTest;
         pendingLevelSnapshot = null;
         fpsLandingLevel = null;
@@ -1028,9 +1029,9 @@ public final class RustFpsScene extends PixelScene {
             throw new IllegalStateException("Rust refused the FPS mode transition");
         }
 
-        drill = pendingGunTest ? new GunTestHud() : null;
+        drill = SPDSettings.wolfDeveloperTools() && pendingGunTest ? new GunTestHud() : null;
         pendingGunTest = false;
-        redMoon = pendingRedMoon;
+        redMoon = SPDSettings.wolfDeveloperTools() && pendingRedMoon;
         pendingRedMoon = false;
         live = !inLab() && SPDSettings.wolfLive();
         if (live) {

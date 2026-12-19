@@ -49,6 +49,9 @@ public final class WndWolfLab extends Window {
 
     public WndWolfLab() {
         super(W, 158);
+        if (!SPDSettings.wolfDeveloperTools()) {
+            throw new IllegalStateException("LAB is unavailable in the public build");
+        }
         RedButton redMoon = new RedButton(msg("red_moon"), 7) {
             @Override protected void onClick() {
                 hide();

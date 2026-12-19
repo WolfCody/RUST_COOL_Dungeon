@@ -1,0 +1,162 @@
+name: Public Android Alpha 29
+
+on:
+  push:
+    branches: [release/the-very-big-update]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-alpha-29
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: v4.0.3-alpha.29
+  RELEASE_APK: Dzek-The-Very-Big-Update-Alpha29.apk
+  PUBLIC_BASE: 67b76d483e4ad699a2cfa793d67c8b5344999dcd
+
+jobs:
+  verify:
+    if: github.repository == 'WolfCody/RUST_COOL_Dungeon'
+    name: Build and verify the exact public APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Validate the public source lineage
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$PUBLIC_BASE"
+          test "$(git ls-remote origin refs/heads/main0 | cut -f1)" = "$PUBLIC_BASE"
+          test -z "$(git ls-remote origin "refs/tags/$RELEASE_TAG")"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools"
+      - name: Install Android build tools
+        run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "ndk;27.2.12479018"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi, i686-linux-android, x86_64-linux-android
+          components: rustfmt, clippy
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Verify Rust and UI safeguards
+        run: |
+          cargo fmt --manifest-path rust/Cargo.toml --all -- --check
+          cargo test --locked --manifest-path rust/Cargo.toml --workspace
+          bash tools/test_fps_hud_layout.sh
+          python3 tools/check_fps_sprite_atlases.py
+
+      - name: Test campaign JNI and build public profile
+        shell: bash
+        run: |
+          chmod +x ./gradlew
+          for attempt in 1 2 3; do
+            log="$(mktemp)"
+            set +e
+            ./gradlew --no-daemon --stacktrace -PwolfPublicAlpha=true :core:testCampaignJni :core:testFpsPublicAlpha :android:assembleDebug 2>&1 | tee "$log"
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "$status" -eq 0 ]; then exit 0; fi
+            if [ "$attempt" -eq 3 ] || ! grep -Eiq 'HTTP.*429|status code 429|Too Many Requests' "$log"; then exit "$status"; fi
+            sleep "$((attempt * 15))"
+          done
+
+      - name: Validate package, signature, and contents
+        shell: bash
+        run: |
+          apk=android/build/outputs/apk/debug/android-debug.apk
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          test -s "$apk"
+          "$sdk/aapt" dump badging "$apk" > "$RUNNER_TEMP/alpha29.badging"
+          grep -F "package: name='com.shatteredpixel.shatteredpixeldungeon.publicalpha29' versionCode='935' versionName='4.0.3-alpha.29'" "$RUNNER_TEMP/alpha29.badging"
+          grep -F "application-label:'Dzek Alpha 29'" "$RUNNER_TEMP/alpha29.badging"
+          if grep -Fq application-debuggable "$RUNNER_TEMP/alpha29.badging"; then
+            echo 'Public APK must not be debuggable'
+            exit 1
+          fi
+          "$sdk/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/alpha29.signer"
+          "$sdk/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/alpha29.manifest"
+          if grep -Fq .labphotos "$RUNNER_TEMP/alpha29.manifest"; then
+            echo 'The retired LAB photo provider is still in the public manifest'
+            exit 1
+          fi
+          unzip -tq "$apk"
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/alpha29.files"
+          unzip -p "$apk" assets/fps_models/black_Wolf_Dzek.png | cmp - core/src/main/assets/fps_models/black_Wolf_Dzek.png
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            grep -Fx "lib/$abi/libdungeon_android.so" "$RUNNER_TEMP/alpha29.files"
+            grep -Fx "lib/$abi/libdungeon_audio_android.so" "$RUNNER_TEMP/alpha29.files"
+            unzip -p "$apk" "lib/$abi/libdungeon_android.so" > "$RUNNER_TEMP/alpha29-$abi.so"
+            llvm="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+            "$llvm" --dynamic --defined-only "$RUNNER_TEMP/alpha29-$abi.so" > "$RUNNER_TEMP/alpha29-$abi.sym"
+            grep -Eq 'RustFpsBridge_nativeCreateFromLevelV2$' "$RUNNER_TEMP/alpha29-$abi.sym"
+            grep -Eq 'RustFpsBridge_nativeEnterMoon$' "$RUNNER_TEMP/alpha29-$abi.sym"
+            if grep -Eq 'RustFpsBridge_native(CreateV2|CreateRedMoon|CreateGunTest|GunTestFrame|DevGrant|DevPreview|DzekInspect|DzekFly|DzekBody)$' "$RUNNER_TEMP/alpha29-$abi.sym"; then
+              echo "Unexpected LAB JNI entry point in $abi"
+              exit 1
+            fi
+          done
+          mkdir -p "$RUNNER_TEMP/public-alpha"
+          cp "$apk" "$RUNNER_TEMP/public-alpha/$RELEASE_APK"
+          (cd "$RUNNER_TEMP/public-alpha" && sha256sum "$RELEASE_APK" > SHA256SUMS.txt)
+          cp .github/release-notes/alpha29.md "$RUNNER_TEMP/public-alpha/release-notes.md"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dzek-alpha29-verified
+          path: ${{ runner.temp }}/public-alpha/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    if: github.repository == 'WolfCody/RUST_COOL_Dungeon'
+    name: Publish verified APK as a prerelease
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dzek-alpha29-verified
+          path: release
+
+      - name: Publish the tested binary to GitHub Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/main0" --jq .object.sha)" = "$PUBLIC_BASE"
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/release/the-very-big-update" --jq .object.sha)" = "$GITHUB_SHA"
+          cd release
+          sha256sum -c SHA256SUMS.txt
+          if gh release view "$RELEASE_TAG" --json name,isDraft,isPrerelease,targetCommitish >/tmp/alpha29-existing.json 2>/dev/null; then
+            jq -e --arg sha "$GITHUB_SHA" '.name == "The Very Big Update" and .isDraft and .isPrerelease and .targetCommitish == $sha' /tmp/alpha29-existing.json
+          else
+            gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --title "The Very Big Update" \
+              --notes-file release-notes.md --prerelease --draft --latest=false
+          fi
+          mkdir -p downloaded
+          for asset in "$RELEASE_APK" SHA256SUMS.txt; do
+            if ! gh release download "$RELEASE_TAG" -D downloaded -p "$asset"; then
+              gh release upload "$RELEASE_TAG" "$asset"
+              gh release download "$RELEASE_TAG" -D downloaded -p "$asset"
+            fi
+            cmp "$asset" "downloaded/$asset"
+          done
+          gh release edit "$RELEASE_TAG" --draft=false --latest=false
+          gh release view "$RELEASE_TAG" --json name,isDraft,isPrerelease,url,assets

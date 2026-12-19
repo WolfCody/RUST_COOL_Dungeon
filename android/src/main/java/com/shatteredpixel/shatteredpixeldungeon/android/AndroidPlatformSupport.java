@@ -71,13 +71,16 @@ public class AndroidPlatformSupport extends PlatformSupport {
 	}
 	
     @Override
+    public boolean isWolfPublicAlpha() { return BuildConfig.WOLF_PUBLIC_ALPHA; }
+
+    @Override
     public boolean supportsLabPhoto() {
-        return Gdx.app instanceof AndroidApplication;
+        return !isWolfPublicAlpha() && Gdx.app instanceof AndroidApplication;
     }
 
     @Override
     public void presentLabPhoto(Pixmap image) {
-        if (Gdx.app instanceof AndroidApplication) {
+        if (supportsLabPhoto()) {
             AndroidLabPhotos.present((AndroidApplication) Gdx.app, image);
         } else {
             super.presentLabPhoto(image);

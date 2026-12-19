@@ -52,7 +52,8 @@ public class DeviceCompat {
 	}
 	
 	public static boolean isDebug(){
-		return Game.version.contains("INDEV");
+		return (Game.platform == null || !Game.platform.isWolfPublicAlpha())
+				&& Game.version.contains("INDEV");
 	}
 	
 	public static void log( String tag, String message ){
