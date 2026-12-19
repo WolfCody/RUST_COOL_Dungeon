@@ -44,9 +44,9 @@ use dungeon_render::viewmodel::scroll::{Ash, PaperCell, ScrollVisual};
 use dungeon_render::viewmodel::{
     bodycam_viewmodel_transform_for, fps_viewmodel_triangle_count, render_drink_viewmodel_gpu,
     render_scroll_viewmodel_gpu, render_selected_viewmodel_gpu, update_berserk_palette,
-    update_jack_palette, update_katana_palette, BodycamViewmodelLag, DzekMotion, ViewmodelAvatar,
-    ViewmodelKind, ViewmodelLagOffsets, ViewmodelPose, GPU_VIEWMODEL_METADATA_FLOATS,
-    GPU_VIEWMODEL_VERTEX_STRIDE, MAX_VIEWMODEL_TRIANGLES,
+    update_jack_palette, BodycamViewmodelLag, DzekMotion, ViewmodelAvatar, ViewmodelKind,
+    ViewmodelLagOffsets, ViewmodelPose, GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE,
+    MAX_VIEWMODEL_TRIANGLES,
 };
 use dungeon_render::world_mesh::{build_campaign_grid_mesh_for_storey, DoorPanel, WorldMesh};
 use jni::objects::{
@@ -1614,19 +1614,10 @@ impl AndroidFpsSession {
                 &visual,
                 &mut self.gpu_weapon_vertices,
             )?;
+        } else if let Some(who) = self.field_blade() {
+            dungeon_render::viewmodel::render_field_blade(who, &mut self.gpu_weapon_vertices)?;
         } else {
-            let count = render_selected_viewmodel_gpu(
-                self.active_weapon,
-                pose,
-                &mut self.gpu_weapon_vertices,
-            )?;
-            if self.active_weapon == ViewmodelKind::Berserk && self.runtime.personal_blade != 0 {
-                dungeon_render::viewmodel::forge_field_blade(
-                    self.runtime.personal_blade,
-                    &mut self.gpu_weapon_vertices,
-                    count,
-                );
-            }
+            render_selected_viewmodel_gpu(self.active_weapon, pose, &mut self.gpu_weapon_vertices)?;
         }
         if rune.is_none() && drink.is_none() && self.active_weapon.blade() {
             self.update_blade_pose()?;
@@ -1718,10 +1709,20 @@ impl AndroidFpsSession {
         true
     }
 
+    fn field_blade(&self) -> Option<dungeon_render::operator::Species> {
+        use dungeon_render::operator::Species;
+        match self.active_weapon {
+            ViewmodelKind::Katana => Some(Species::Panther),
+            ViewmodelKind::Berserk => Species::from_id(self.runtime.personal_blade.into()),
+            _ => None,
+        }
+    }
+
     fn update_blade_pose(&mut self) -> Result<(), dungeon_render::viewmodel::ViewmodelError> {
         let frame = self.runtime.blade_frame();
-        if self.active_weapon == ViewmodelKind::Katana {
-            update_katana_palette(
+        if let Some(who) = self.field_blade() {
+            dungeon_render::viewmodel::update_field_palette(
+                who,
                 frame,
                 self.runtime.rising_cut(),
                 &mut self.gpu_weapon_vertices,
