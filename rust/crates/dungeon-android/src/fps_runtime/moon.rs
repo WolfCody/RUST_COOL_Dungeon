@@ -5,7 +5,7 @@ use dungeon_render::{moon_avatar, world_mesh::red_moon as court};
 
 const SAVE: usize = 32;
 const HUD: usize = moon_avatar::PALETTE_FLOATS;
-const FRAME: usize = HUD + 19;
+const FRAME: usize = HUD + 20;
 
 // Cinematic presentation follows only the saved boss clock, not wall time.
 // Ease in/out on the first/last beats of the ritual so resuming a save
@@ -211,7 +211,8 @@ impl AndroidFpsSession {
             cinematic_weight(boss.action, boss.progress()),
             boss.gold_reward() as f32,
             self.runtime.player_controller().lab_step_readiness(),
-            boss.screen_cut(),
+            u8::from(self.judgment.active()) as f32,
+            u8::from(boss.borrowed()) as f32,
         ]);
         Some(boss.save())
     }
@@ -254,7 +255,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
     let size = env.get_array_length(&output).unwrap_or(0) as usize;
-    if !(FRAME - 1..=FRAME).contains(&size)
+    if !(FRAME - 2..=FRAME).contains(&size)
         || (!saved.is_null() && env.get_array_length(&saved).ok() != Some(SAVE as i32))
     {
         return 0;
@@ -265,8 +266,15 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         let Ok(session) = get_session_mut(&mut guard, handle) else {
             return 0;
         };
-        if matches!(choice, 1..=3) {
-            session.runtime.choose_red_moon(choice);
+        if matches!(choice, 1..=3) && session.runtime.choose_red_moon(choice) {
+            session.refresh_training();
+        }
+        if session.operator.is_some()
+            && session.active_weapon == ViewmodelKind::Berserk
+            && session.runtime.personal_blade == 0
+            && !session.runtime.red_moon_sealed()
+        {
+            session.refresh_training();
         }
         let Some(words) = session.moon_frame(&mut frame) else {
             return 0;
@@ -317,6 +325,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     x: jfloat,
     y: jfloat,
     z: jfloat,
+    combined: JFloatArray<'_>,
+    aspect: jfloat,
+    packet: JFloatArray<'_>,
     output: JFloatArray<'_>,
 ) -> jint {
     use dungeon_render::moon_fx;
@@ -326,7 +337,18 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
     let mut frame = [0.; FRAME];
-    let target = {
+    let mut vertices = [0.; moon_fx::MAX_FLOATS];
+    let mut cuts = [0.; dungeon_render::moon_slash::WORDS];
+    let mut vp = [0.; 16];
+    let project = !combined.is_null() && !packet.is_null();
+    if project
+        && (env.get_array_length(&packet).ok() != Some(16)
+            || env.get_array_length(&combined).ok() != Some(16)
+            || env.get_float_array_region(&combined, 0, &mut vp).is_err())
+    {
+        return 0;
+    }
+    let n = {
         let mut guard = sessions();
         let Ok(session) = get_session_mut(&mut guard, handle) else {
             return 0;
@@ -336,10 +358,22 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         }
         let player = session.runtime.player_controller();
         let pos = player.position();
-        [pos.x, pos.y, player.floor_height()]
+        let mut n = moon_fx::write(
+            &frame,
+            [x, y, z],
+            [pos.x, pos.y, player.floor_height()],
+            &mut vertices,
+        );
+        if project && n <= vertices.len() {
+            n += session
+                .judgment
+                .present([x, y, z], &vp, aspect, &mut cuts, &mut vertices[n..]);
+        }
+        n
     };
-    let mut vertices = [0.; moon_fx::MAX_FLOATS];
-    let n = moon_fx::write(&frame, [x, y, z], target, &mut vertices);
+    if project && env.set_float_array_region(&packet, 0, &cuts).is_err() {
+        return 0;
+    }
     if n > vertices.len()
         || env
             .set_float_array_region(&output, 0, &vertices[..n])

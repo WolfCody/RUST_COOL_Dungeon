@@ -381,7 +381,7 @@ public final class RustFpsBridge implements AutoCloseable {
             if (!moonLevel.defeated()) moonSave = new int[32];
         }
         if (moonLevel != null || (level == null && redMoon)) {
-            moonFrame = new float[MOON_CUT + 1];
+            moonFrame = new float[MOON_BORROWED + 1];
             try {
                 readMoon(0);
             } catch (RuntimeException error) {
@@ -421,7 +421,7 @@ public final class RustFpsBridge implements AutoCloseable {
             MOON_ACTION = 163, MOON_PROGRESS = 164, MOON_DEFEATED = 165, MOON_GLOW = 166,
             MOON_CINEMATIC = 167, MOON_DUST = 168, MOON_X = 169,
             MOON_Y = 170, MOON_Z = 171, MOON_YAW = 172, MOON_TIME = 173,
-            MOON_SEALED = 174, MOON_LETTERBOX = 175, MOON_GOLD = 176, MOON_STEP = 177, MOON_CUT = 178;
+            MOON_SEALED = 174, MOON_LETTERBOX = 175, MOON_GOLD = 176, MOON_STEP = 177, MOON_CUT = 178, MOON_BORROWED = 179;
     public static final int MOON_FX_FLOATS = 3072 * 7;
     private RedMoonLevel moonLevel;
     private int[] moonSave;
@@ -447,7 +447,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native float[] nativeMoonVertices();
     public static native boolean nativeFreeDzekPose(float x, float y, float z, float time, float[] out);
     public static float[] freeDzekVertices() { return nativeMoonVertices(); }
-    private static native int nativeMoonFx(long handle, float x, float y, float z, float[] output);
+    private static native int nativeMoonFx(long handle, float x, float y, float z, float[] vp, float aspect, float[] cuts, float[] output);
 
     private static native int nativeWaygate(int depth, int branch, int flags, int anchor, boolean sealed);
     public static native int nativeGateFx(float x, float y, float z, float time, float[] output);
@@ -478,8 +478,13 @@ public final class RustFpsBridge implements AutoCloseable {
         return moonFrame == null ? 0f : moonFrame[MOON_LETTERBOX];
     }
     public int moonFx(float x, float y, float z, float[] out) {
-        return moonFrame == null || handle == 0 || moonFrame[MOON_DEFEATED] != 0f
-                || moonFrame[MOON_ACTION] < 18f ? 0 : nativeMoonFx(handle, x, y, z, out);
+        return moonFx(x,y,z,null,1f,null,out);
+    }
+
+    public int moonFx(float x,float y,float z,float[] vp,float aspect,float[] cuts,float[] out) {
+        if (moonFrame == null || handle == 0 || moonFrame[MOON_DEFEATED] != 0f) return 0;
+        if (moonFrame[MOON_CUT] > 0) return nativeMoonFx(handle,x,y,z,vp,aspect,cuts,out);
+        return moonFrame[MOON_ACTION] < 18f ? 0 : nativeMoonFx(handle,x,y,z,null,aspect,null,out);
     }
 
     private void readMoon(int choice) {
@@ -568,6 +573,9 @@ public final class RustFpsBridge implements AutoCloseable {
     private final float[] dzekInspectorFrame = new float[DZEK_INSPECTOR_FLIGHT + 1];
     private boolean dzekInspecting;
     private int fieldOperator;
+    public int bladeProfile() {
+        return moonFrame != null && moonFrame[MOON_BORROWED] > 0f ? 0 : fieldOperator;
+    }
 
     public boolean hasFieldOperator() { return fieldOperator != 0; }
     public boolean canInspectOperator() { return blackWolfDzek || hasFieldOperator(); }
@@ -621,6 +629,7 @@ public final class RustFpsBridge implements AutoCloseable {
         }
         fieldOperator = operatorId;
         restoreCampaignLoadout(snapshot);
+        if (moonFrame != null) readMoon(0);
     }
 
     public void restoreCampaignLoadout(int[] snapshot) {

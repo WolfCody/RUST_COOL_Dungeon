@@ -36,6 +36,20 @@ public final class FpsRedMoonTest {
         RedMoonLevel court = (RedMoonLevel)Dungeon.level;
         check(court.locked && !court.defeated(), "first visit must seal the stairs");
         FpsLevelSnapshot floor = FpsLevelSnapshot.captureCurrentFloor();
+        int[] opening;
+        for (int id : new int[]{5,7}) {
+            try (RustFpsBridge intro = new RustFpsBridge(floor)) {
+                opening = court.bossState();
+                intro.bindOperator(id, null);
+                check(intro.moonBossFrame()[MOON_LINE] == (id == 5 ? 1 : 34), "spare sword audience");
+                check(intro.bladeProfile() == id, "personal steel");
+                if (id == 7) {
+                    intro.chooseMoonReply(1);
+                    check(intro.bladeProfile() == 0 && intro.moonBossFrame()[MOON_LINE] == 1, "loan not equipped");
+                }
+            }
+            court.syncBossState(opening, false);
+        }
         int vertices;
         try (RustFpsBridge b = new RustFpsBridge(floor)) {
             vertices = b.worldMeshVertexCount();
@@ -137,6 +151,45 @@ public final class FpsRedMoonTest {
         }
         // Restore each new pose through the production native handle, not a mock.
         int[] checkpoint = court.bossState();
+        // Resume just before a Fang reaches a stationary player. The actual
+        // JNI packet should advance the cut while the boss pose is stopped.
+        try (RustFpsBridge seed = new RustFpsBridge(floor)) {
+            tick(seed);
+            float x = seed.state()[PLAYER_X], y = seed.state()[PLAYER_Y];
+            int[] hit = checkpoint.clone();
+            hit[1] = 20000;
+            hit[2] = Float.floatToIntBits(x - 2);
+            hit[3] = Float.floatToIntBits(y);
+            hit[4] = 0;
+            hit[5] = 51;
+            hit[6] = Float.floatToIntBits(.56f * .47f);
+            hit[7] = Float.floatToIntBits(.56f);
+            hit[13] = 3;
+            hit[14] = 0;
+            hit[21] = 50;
+            court.syncBossState(hit, false);
+            try (RustFpsBridge impact = new RustFpsBridge(floor)) {
+                impact.syncPotionVitals(100,100);
+                tick(impact);
+                float[] pose = impact.moonBossFrame();
+                check(pose[MOON_CUT] == 1, "missed heavy contact");
+                float progress = pose[MOON_PROGRESS];
+                float[] matrix = {0,0,-1.01f,-1, .54f,0,0,0, 0,1.2f,0,0, -.54f*y,-1.8f,1.01f*x-.1f,x};
+                float[] packet = new float[16], fx = new float[MOON_FX_FLOATS];
+                float strength = 2;
+                for (int frame = 0; frame < 3; ++frame) {
+                    int n = impact.moonFx(x,y,1.5f,matrix,2.22f,packet,fx);
+                    check(n >= 252 && n % 21 == 0 && packet[12] > 0 && packet[12] < strength, "slash mesh or decay");
+                    check((packet[15] > 0) == (frame < 2), "critical flash length");
+                    check(pose[MOON_PROGRESS] == progress, "boss moved in hitstop");
+                    strength = packet[12];
+                    tick(impact);
+                }
+                tick(impact);
+                check(pose[MOON_PROGRESS] > progress, "hitstop failed to end");
+            }
+            court.syncBossState(checkpoint, false);
+        }
         float[] durations = {.92f, .58f, .62f, .54f};
         for (int action : new int[]{32,33,34,35,41,42}) {
             float duration = action >= 41 ? .85f : durations[action-32];

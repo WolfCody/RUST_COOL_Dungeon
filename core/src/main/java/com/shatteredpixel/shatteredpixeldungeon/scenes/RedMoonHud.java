@@ -38,7 +38,7 @@ final class RedMoonHud extends Group {
     private final RenderedTextBlock first = label(7, 0x95F8ED);
     private final RenderedTextBlock second = label(7, 0xFFB5AC);
     private final String[] phases = new String[4], shortPhases = new String[4];
-    private final String[] lines = new String[34], cues = new String[53], replies = new String[8];
+    private final String[] lines = new String[35], cues = new String[53], replies = new String[10];
     private final String stepHint = msg("step");
     private final String returnHint = msg("lab"), descendHint = msg("descend"), withAmulet = msg("return_amulet"), noScroll = msg("no_scroll");
     private int width, height, lastHp = -1, lastLine = -1, lastPhase = -1, lastCue = -1;
@@ -193,7 +193,7 @@ final class RedMoonHud extends Group {
         int id = dialogue >= 1 && dialogue < lines.length ? dialogue : current == 0 ? -2 : 0;
         if (resized || id != lastLine) {
             lastLine = id;
-            boolean choices = offer || (!ritual && ((id >= 1 && id <= 3) || id == 30));
+            boolean choices = offer || (!ritual && ((id >= 1 && id <= 3) || id == 30 || id == 34));
             crown.visible = tribute.visible = id == 1 && hasCrown;
             if (crown.visible) reply(crown, tribute, crownBox, crownLabel);
             left.visible = right.visible = first.visible = second.visible = choices;
@@ -207,7 +207,7 @@ final class RedMoonHud extends Group {
                         .276f, top, .448f, panelHeight);
             }
             if (choices) {
-                int pair = id == 30 ? 6 : offer ? 4 : id == 1 ? 0 : 2;
+                int pair = id == 34 ? 8 : id == 30 ? 6 : offer ? 4 : id == 1 ? 0 : 2;
                 right.hardlight(id == 30 ? (hasCrown ? 0x573813 : 0x29232B) : offer && !canCleanse ? 0x29232B : 0x451F25);
                 reply(left, first, leftBox, replies[pair]);
                 reply(right, second, rightBox, offer && !canCleanse ? noScroll : replies[pair+1]);

@@ -117,6 +117,7 @@ public final class FpsMenuSettingsTest {
                 saved[1] = 6;
                 saved[2] = 7;
                 bridge.bindOperator(role.operatorId, saved);
+                if (role.operatorId == 5) saved[1] = 7; // Migrate an old sword slot to the katana.
                 check(java.util.Arrays.equals(bridge.campaignLoadout(), saved), "lost saved ammo or selected weapon");
             }
         }

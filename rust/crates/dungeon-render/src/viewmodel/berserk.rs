@@ -185,8 +185,81 @@ pub fn update_katana_palette(
     Ok(())
 }
 
+/// Reshape the shared rig in bind space on a geometry cache miss. The stock
+/// blade, katana, grips, arm mesh, outlines and skinning palette stay separate.
+pub fn forge_field_blade(profile: u8, out: &mut [f32], count: usize) {
+    if !matches!(profile, 1..=4 | 6 | 7) {
+        return;
+    }
+    let axis = [-0.29680, 0.55806, -0.77491];
+    let edge = [-0.33484, -0.82077, -0.46284];
+    let flat = [-0.89431, 0.12210, 0.43046];
+    for v in out
+        .chunks_exact_mut(GPU_VIEWMODEL_VERTEX_STRIDE)
+        .take(count * 3)
+    {
+        if v[6] <= -1. || v[3] != 0. {
+            continue;
+        }
+        let dot = |n: [f32; 3]| n[0] * v[0] + n[1] * v[1] + n[2] * v[2];
+        let length = dot(axis);
+        if length < 0.57 {
+            continue;
+        }
+        let w = dot(edge) - 0.358;
+        let depth = dot(flat) + 0.417;
+        let t = ((length - 0.57) / 1.375).clamp(0., 1.);
+        let flare = ((t - 0.58) / 0.22).clamp(0., 1.);
+        let (scale, width, bend, tint) = match profile {
+            1 => (0.86, 0.8 + 0.48 * t, 0.046 * flare, [1.6, 1.17, 0.72]),
+            2 => (0.90, 0.38 + 0.11 * flare, -0.18 * t * t, [1.7, 0.94, 0.59]),
+            3 => (0.51, 0.56 - 0.36 * t, 0.03 * t, [0.64, 1.58, 1.38]),
+            4 => (1.04, 0.34 - 0.22 * t, 0., [1.41, 1.6, 1.9]),
+            6 => (0.75, 0.24 + 0.98 * flare, 0.115 * flare, [0.59, 1.4, 1.98]),
+            _ => (0.89, 0.77 - 0.48 * t, 0.18 * t * t * t, [1.96, 0.28, 0.34]),
+        };
+        for i in 0..3 {
+            v[i] += (scale - 1.) * (length - 0.57) * axis[i] + ((width - 1.) * w + bend) * edge[i]
+                - depth * flat[i] * (1. - width.min(1.)) * 0.7;
+        }
+        if v[8] > 0. {
+            if w > 0.118 {
+                v[6..8].fill(0.31);
+                v[8..11].copy_from_slice(&tint);
+            } else if profile == 7 {
+                v[8..11].fill(0.52);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn field_profiles_change_only_steel_and_preserve_the_palette() {
+        let mut source =
+            vec![0.; TRIANGLES * 3 * GPU_VIEWMODEL_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS];
+        let n = render(&mut source).unwrap();
+        let mut shapes = Vec::new();
+        for id in [1, 2, 3, 4, 6, 7] {
+            let mut steel = source.clone();
+            forge_field_blade(id, &mut steel, n);
+            assert!(steel != source);
+            assert!(!shapes.contains(&steel));
+            for (a, b) in steel
+                .chunks_exact(GPU_VIEWMODEL_VERTEX_STRIDE)
+                .zip(source.chunks_exact(GPU_VIEWMODEL_VERTEX_STRIDE))
+            {
+                if b[3] != 0. || b[6] <= -1. {
+                    assert_eq!(a, b);
+                }
+            }
+            let end = n * 3 * GPU_VIEWMODEL_VERTEX_STRIDE;
+            assert_eq!(steel[end..], source[end..]);
+            shapes.push(steel);
+        }
+    }
+
     use super::*;
 
     #[test]
