@@ -2,6 +2,7 @@
 //! Final duel in the unobstructed 32 × 30 Red Moon court.
 //! All clocks run on the simulation tick. No wall clock, campaign RNG or heap use.
 //! Pose IDs are also consumed by the world-space wolf rig and the warning HUD.
+mod hunt;
 use crate::controller::Vec2;
 use crate::{
     hitscan::{resolve_hitscan, CylinderHitbox},
@@ -818,14 +819,18 @@ impl RedMoonBoss {
             let horizon = if pursuit {
                 (to.length() / (6.2 + self.phase as f32 * 0.8 - forward.clamp(-3., 3.))).min(0.65)
             } else {
-                let confidence = if side * lateral > 0.3
+                // Trust a sustained strafe more than a fresh reversal. A late
+                // direction change after aim lock still beats the attack.
+                let confidence = if lateral.abs() > 1.5 && lateral * self.orbit > 2. {
+                    1.
+                } else if side * lateral > 0.3
                     || self.read.count(DuelRead::RETREAT) >= 2 && forward > 0.5
                 {
                     0.92
                 } else {
                     0.64
                 };
-                (self.attack_lead().unwrap_or(0.) * confidence).clamp(lead, 0.64)
+                (self.attack_lead().unwrap_or(0.) * confidence).clamp(lead, 0.78)
             };
             let offset = if lateral.abs() < 1. && !pursuit {
                 0.70 * side / to.length().max(1.)
@@ -1012,13 +1017,18 @@ impl RedMoonBoss {
         let mut best = f32::NEG_INFINITY;
         let mut selected = MOVES[0];
         for (index, attack) in MOVES.iter().enumerate() {
+            if !scores[index].is_finite() {
+                continue;
+            }
             let variety = ((self.decisions.wrapping_add(index as u32)) % 4) as f32 * 0.38;
             let repeat = if attack.wind == self.last_move {
                 3.
             } else {
                 0.
             };
-            let score = scores[index] + variety - repeat + self.read.adjustment(index, distance);
+            let score = scores[index] + variety - repeat
+                + self.read.adjustment(index, distance)
+                + self.hunt_score(*attack);
             if score > best {
                 selected = *attack;
                 best = score;
@@ -1042,15 +1052,7 @@ impl RedMoonBoss {
         } else if selected.wind == WIND_CRESCENT {
             self.say_once(22);
         }
-        let delay = if selected.wind == WIND_SLAM {
-            self.counters * 0.10
-        } else {
-            0.
-        };
-        self.start(
-            selected.wind,
-            selected.warning + delay - 0.06 * (self.phase - 1) as f32,
-        );
+        self.start(selected.wind, self.warning_time(selected));
     }
 
     fn contact(&self, s: Strike) -> u16 {
@@ -1236,7 +1238,7 @@ impl RedMoonBoss {
                     let t = (p / 0.45).clamp(0., 1.);
                     t * t * (3. - 2. * t)
                 };
-                let sign = if self.decisions & 1 == 0 { 1. } else { -1. };
+                let sign = self.feint_sign();
                 let travel = 0.94 * (ease(self.progress()) - ease(old / self.duration));
                 self.step(0., sign * travel / dt, dt);
             }
@@ -1250,14 +1252,7 @@ impl RedMoonBoss {
             } else {
                 let contact = s.contact * s.duration;
                 if old < contact {
-                    let speed = match s.wind {
-                        WIND_DASH => 18.,
-                        WIND_THRUST => 11.,
-                        WIND_CURSE | WIND_WAVE | WIND_CROWN | WIND_SPIN | WIND_CLAWS
-                        | WIND_FALL | WIND_FANG => 0.,
-                        WIND_CRESCENT => 5.4,
-                        _ => 1.7,
-                    };
+                    let speed = s.travel_speed();
                     let remaining = (direction(self.pos, self.player).length() - 0.92).max(0.);
                     self.step(
                         (remaining / dt).min(speed),
