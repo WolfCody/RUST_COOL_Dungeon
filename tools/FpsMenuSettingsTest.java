@@ -2,6 +2,9 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 import com.badlogic.gdx.Gdx;
+import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
+import com.shatteredpixel.shatteredpixeldungeon.sprites.WatchIcons;
+import com.shatteredpixel.shatteredpixeldungeon.items.F1;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
@@ -135,6 +138,23 @@ public final class FpsMenuSettingsTest {
         dismissalKeepsScene(new WelcomeScene());
         atlasUploadInvalidatesCachedBinding();
         operators();
+        boolean[] used = new boolean[32];
+        for (int image=0; image<512; image++) {
+            int id = WatchIcons.index(null, image);
+            if (id < 0) continue;
+            check(!used[id] && WatchIcons.x(id) <= 192 && WatchIcons.y(id) <= 448, "inventory UV");
+            used[id] = true;
+        }
+        for (boolean cell : used) check(cell, "unused inventory cell");
+        for (int image : new int[]{ItemSpriteSheet.WATERSKIN, ItemSpriteSheet.AK102,
+                ItemSpriteSheet.RUST_RADIO, ItemSpriteSheet.RUST_MEDKIT, ItemSpriteSheet.RUST_ALE,
+                ItemSpriteSheet.RUST_GREEN_WOLF, ItemSpriteSheet.EXOTIC_CRIMSON}) {
+            check(WatchIcons.index(null, image) == -1, "protected appearance changed");
+        }
+        check(WatchIcons.index(new F1(), ItemSpriteSheet.BOMB) == -1, "F1 must retain its icon");
+        for (int p = 0; p < 12; p++) {
+            check(WatchIcons.index(null, ItemSpriteSheet.POTION_CRIMSON+p) == p+16,"potion appearance");
+        }
         System.out.println("PASS menu Settings dismissal and post-atlas background texture binding");
     }
 }

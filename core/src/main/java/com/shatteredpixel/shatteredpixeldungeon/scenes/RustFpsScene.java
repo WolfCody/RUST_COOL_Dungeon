@@ -120,6 +120,7 @@ import com.shatteredpixel.shatteredpixeldungeon.Chrome;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
+import com.shatteredpixel.shatteredpixeldungeon.sprites.WatchIcons;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.MagicImmune;
 import com.shatteredpixel.shatteredpixeldungeon.items.wands.Wand;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.TormentedSpirit;
@@ -6296,6 +6297,7 @@ public final class RustFpsScene extends PixelScene {
         private final ShapeRenderer radioUiShapes = new ShapeRenderer();
         private final BitmapFont radioUiFont = new BitmapFont();
         private final Texture inventoryIcons = loadTavernIcon("sprites/rust_item_icons.png");
+        private final Texture watchIcons = loadTavernIcon(WatchIcons.PATH);
         private final Texture akInventoryIcon = loadTavernIcon(Assets.Sprites.AK102_ITEM);
         private final Texture radioTexture = createRadioTexture();
         private final Texture tavernAleIcon = loadTavernIcon("sprites/tavern_ale.png");
@@ -7364,8 +7366,9 @@ public final class RustFpsScene extends PixelScene {
             }
         }
 
-        // High-resolution custom icons share a single texture; ordinary campaign
-        // icons use the already-loaded world atlas. No textures are loaded per frame.
+        // Preserve the first seven FPS slots. Campaign art is packed separately
+        // so the existing radio shop and field kit keep their exact UVs.
+        private static final int WATCH_BASE = 7;
         private int customIconIndex(Item item) {
             return customIconIndex(item, item.image());
         }
@@ -7376,11 +7379,18 @@ public final class RustFpsScene extends PixelScene {
             if (item instanceof TavernBottle) return ((TavernBottle)item).strength == 1 ? 3 : 4;
             if (image == ItemSpriteSheet.WATERSKIN) return 5;
             if (item instanceof Bag) return 6;
-            return -1;
+            int id = watchIcons == null ? -1 : WatchIcons.index(item, image);
+            return id < 0 ? -1 : WATCH_BASE + id;
         }
 
         private void drawCustomIcon(SpriteBatch target, int index, float x, float y, float size) {
-            target.draw(inventoryIcons, x, y, size, size, index * 64, 0, 64, 64, false, false);
+            if (index >= WATCH_BASE) {
+                int id = index - WATCH_BASE;
+                target.draw(watchIcons, x, y, size, size, WatchIcons.x(id), WatchIcons.y(id),
+                        WatchIcons.CELL, WatchIcons.CELL, false, false);
+            } else {
+                target.draw(inventoryIcons, x, y, size, size, index * 64, 0, 64, 64, false, false);
+            }
         }
 
         private void drawPackItemIcon(SpriteBatch target, Item item, float x, float y, float size) {
@@ -7871,6 +7881,7 @@ public final class RustFpsScene extends PixelScene {
             stopRadioStatic();
             radioTexture.dispose();
             if (inventoryIcons != null) inventoryIcons.dispose();
+            if (watchIcons != null) watchIcons.dispose();
             if (akInventoryIcon != null) akInventoryIcon.dispose();
             if (tavernAleIcon != null) tavernAleIcon.dispose();
             if (tavernWolfIcon != null) tavernWolfIcon.dispose();
