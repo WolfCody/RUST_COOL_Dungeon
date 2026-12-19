@@ -245,6 +245,12 @@ final class FpsHudLayout {
     static final Rect DEATH = new Rect(0.315f, 0.365f, 0.370f, 0.283f);
     static final Rect DEATH_EXIT = new Rect(0.373f, 0.505f, 0.254f, 0.110f);
     static final Rect RADIO = new Rect(0.242f, 0.170f, 0.516f, 0.662f);
+    static final Rect RADIO_TITLE = new Rect(0.256f, 0.186f, 0.231f, 0.101f);
+    static final Rect RADIO_ARCHIVE = new Rect(0.501f, 0.186f, 0.232f, 0.101f);
+    static final Rect RADIO_NOTICE = new Rect(0.257f, 0.295f, 0.486f, 0.109f);
+    static final Rect RADIO_ENTRY = new Rect(0.265f, 0.296f, 0.470f, 0.230f);
+    static final Rect RADIO_PREV = new Rect(0.267f, 0.540f, 0.224f, 0.116f);
+    static final Rect RADIO_NEXT = new Rect(0.509f, 0.540f, 0.224f, 0.116f);
     static final Rect RADIO_AMMO = new Rect(0.287f, 0.418f, 0.426f, 0.101f);
     static final Rect RADIO_MEDKIT = new Rect(0.287f, 0.536f, 0.426f, 0.101f);
     static final Rect RADIO_CLOSE = new Rect(0.372f, 0.701f, 0.256f, 0.100f);

@@ -91,6 +91,38 @@ public final class FpsMenuSettingsTest {
         }
     }
 
+    private static void watchArchive() {
+        WatchArchive log = new WatchArchive();
+        for (Languages lang : new Languages[]{Languages.RUSSIAN, Languages.ENGLISH}) {
+            Messages.setup(lang);
+            var calls = new java.util.HashSet<String>();
+            for (HeroClass role : HeroClass.values()) {
+                log.tune(1, false, false, role.operatorId);
+                check(log.entry.length() > 60 && calls.add(log.entry), "operator recording");
+                check(!log.hasNext() && !log.hasPrevious() && !log.reading, "future entry leaked");
+            }
+            check(WatchArchive.signalAt(1) && WatchArchive.signalAt(11) && !WatchArchive.signalAt(10), "signal");
+            log.tune(26, false, false, 7);
+            check(log.toggle.contains("7/8") && log.heading(33).contains("33"), "court page");
+            check(!log.touch(500, 460, 1000, 1000), "supply blocked");
+            check(log.touch(620, 220, 1000, 1000) && log.reading && !log.hasNext(), "channel switch");
+            check(log.touch(500, 460, 1000, 1000) && log.touch(500, 580, 1000, 1000), "accidental purchase");
+            for (int page = 7; page >= 1; page--) {
+                check(log.heading(33).contains(page + "/7") && log.entry.length() > 60
+                        && !log.heading(33).contains(Messages.NO_TEXT_FOUND), "page " + page);
+                check((lang == Languages.RUSSIAN) == log.entry.matches(".*[А-Яа-я].*"), "translation");
+                log.touch(360, 595, 1000, 1000);
+            }
+            log.touch(600, 595, 1000, 1000);
+            check(log.heading(33).contains("2/7"), "next");
+            check(log.touch(620, 220, 1000, 1000) && !log.reading && log.heading(15).contains("15"), "resupply");
+            log.tune(26, true, false, 7);
+            String ash = log.entry;
+            log.tune(26, true, true, 7);
+            check(!log.entry.equals(ash) && log.entry.length() > 60 && ash.length() > 60, "epilogue");
+        }
+    }
+
     private static void operators() {
         int[] weapons = {1, 3, 2, 4, 7, 5, 0};
         for (HeroClass role : HeroClass.values()) {
@@ -138,6 +170,7 @@ public final class FpsMenuSettingsTest {
         dismissalKeepsScene(new WelcomeScene());
         atlasUploadInvalidatesCachedBinding();
         operators();
+        watchArchive();
         boolean[] used = new boolean[32];
         for (int image=0; image<512; image++) {
             int id = WatchIcons.index(null, image);

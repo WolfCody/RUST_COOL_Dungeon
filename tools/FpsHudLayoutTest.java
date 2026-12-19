@@ -306,8 +306,15 @@ final class FpsHudLayoutTest {
                 FpsHudLayout.FIRE, FpsHudLayout.CLAW_QUICK_SLOTS
         };
         FpsHudLayout.Rect[] radioButtons = {
+                FpsHudLayout.RADIO_TITLE, FpsHudLayout.RADIO_ARCHIVE, FpsHudLayout.RADIO_NOTICE,
                 FpsHudLayout.RADIO_AMMO, FpsHudLayout.RADIO_MEDKIT, FpsHudLayout.RADIO_CLOSE
         };
+        FpsHudLayout.Rect[] archive = {
+                FpsHudLayout.RADIO_TITLE, FpsHudLayout.RADIO_ARCHIVE, FpsHudLayout.RADIO_ENTRY,
+                FpsHudLayout.RADIO_PREV, FpsHudLayout.RADIO_NEXT, FpsHudLayout.RADIO_CLOSE
+        };
+        checkSeparated(archive, width, height);
+        for (FpsHudLayout.Rect rect : archive) checkInside(rect, FpsHudLayout.RADIO);
         checkSeparated(gameplay, width, height);
         checkSeparated(radioButtons, width, height);
         checkBlade(width, height);

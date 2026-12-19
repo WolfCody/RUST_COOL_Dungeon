@@ -21,6 +21,7 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.utils.Align;
 import com.watabou.glscripts.Script;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.Statistics;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.items.Gold;
 import com.shatteredpixel.shatteredpixeldungeon.items.Waterskin;
@@ -256,6 +257,7 @@ public final class RustFpsScene extends PixelScene {
     private boolean innStoryOpen;
     private boolean innConfirmFinish;
     private int townServiceCursor;
+    private final WatchArchive archive = new WatchArchive();
     private String radioShopStatus = "CHANNEL 03 / ENCRYPTED FIELD SUPPLY";
 
     private static boolean launchNewRunOnFirstFloor;
@@ -593,7 +595,6 @@ public final class RustFpsScene extends PixelScene {
         });
     }
 
-    /** Open an FPS preview built from the active campaign floor. */
     /** Open the campaign radio from its backpack item or quick slot. */
     public static void openRadioShop() {
         RustFpsScene scene = activeCampaignScene;
@@ -604,7 +605,9 @@ public final class RustFpsScene extends PixelScene {
         scene.talkingResident = null;
         scene.radioShopOpen = true;
         scene.setInventoryOpen(false);
-        scene.radioShopStatus = "LINK ESTABLISHED / CHANNEL 03";
+        scene.archive.tune(Statistics.deepestFloor, Statistics.amuletObtained,
+                Statistics.dzekFreed, Dungeon.hero.heroClass.operatorId);
+        scene.radioShopStatus = scene.archive.notice;
         if (scene.frameLayer != null) {
             scene.frameLayer.playRadioStatic();
         }
@@ -883,16 +886,16 @@ public final class RustFpsScene extends PixelScene {
         }
         final int price = ammoPrice();
         if (Dungeon.gold < price) {
-            radioShopStatus = surfaceShopOpen ? townText("gold_required", price) : "INSUFFICIENT GOLD / " + price + " REQUIRED";
+            radioShopStatus = townText("gold_required", price);
             return;
         }
         int added = bridge.addReserveAmmo(30);
         if (added <= 0) {
-            radioShopStatus = surfaceShopOpen ? townText("reserve_full") : "RESERVE FULL / PURCHASE CANCELLED";
+            radioShopStatus = townText("reserve_full");
             return;
         }
         Dungeon.gold -= price;
-        radioShopStatus = surfaceShopOpen ? townText("ammo_received", added) : "SUPPLY RECEIVED / +" + added + " ROUNDS";
+        radioShopStatus = townText("ammo_received", added);
     }
 
     private void buyRadioMedkit() {
@@ -902,12 +905,12 @@ public final class RustFpsScene extends PixelScene {
         }
         final int price = medkitPrice();
         if (Dungeon.gold < price) {
-            radioShopStatus = surfaceShopOpen ? townText("gold_required", price) : "INSUFFICIENT GOLD / " + price + " REQUIRED";
+            radioShopStatus = townText("gold_required", price);
             return;
         }
         RadioMedkit medkit = new RadioMedkit();
         if (!medkit.collect(Dungeon.hero.belongings.backpack)) {
-            radioShopStatus = surfaceShopOpen ? townText("pack_full") : "PACK FULL / PURCHASE CANCELLED";
+            radioShopStatus = townText("pack_full");
             return;
         }
         Dungeon.gold -= price;
@@ -924,7 +927,7 @@ public final class RustFpsScene extends PixelScene {
             }
         }
         medkit.updateQuickslot();
-        radioShopStatus = surfaceShopOpen ? townText("medkit_received", price) : "FIELD MEDKIT ADDED / -" + price + " GOLD";
+        radioShopStatus = townText("medkit_received", price);
     }
 
     private void closeRadioShop() {
@@ -1145,6 +1148,12 @@ public final class RustFpsScene extends PixelScene {
                 syncCampaignChangesToRust(lastCampaignWorldX, lastCampaignWorldY);
             }
             if (!resumedAlchemy) importCampaignDread();
+            if (!resumedAlchemy && Dungeon.branch == 0 && Dungeon.depth > 0
+                    && Dungeon.depth == Statistics.deepestFloor && !Statistics.amuletObtained
+                    && Dungeon.hero.belongings.getItem(OperatorRadio.class) != null
+                    && WatchArchive.signalAt(Dungeon.depth)) {
+                showFpsHudFeedback(WatchArchive.text("signal"));
+            }
         }
 
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: constructing GPU frame layer");
@@ -5903,6 +5912,9 @@ public final class RustFpsScene extends PixelScene {
                     if (FpsHudLayout.RADIO_AMMO.contains(screenX, screenY, width, height)) {
                         radioShopStatus = talkingResident.nextDialogue();
                     }
+                } else if (!surfaceShopOpen && archive.touch(screenX, screenY, width, height)) {
+                    // Reading a transmission must never purchase supplies.
+                    return true;
                 } else if (FpsHudLayout.RADIO_AMMO.contains(screenX, screenY, width, height)) {
                     buyRadioAmmo();
                 } else if (FpsHudLayout.RADIO_MEDKIT.contains(screenX, screenY, width, height)) {
@@ -7799,13 +7811,11 @@ public final class RustFpsScene extends PixelScene {
                 return;
             }
 
-            radioUiFont.getData().setScale(Math.max(0.85f, height / 360.0f * 0.89f));
             FpsHudLayout.Rect panel = FpsHudLayout.RADIO;
             float panelX = panel.x(width);
             float panelY = panel.bottom(height);
             float panelW = panel.w(width);
             float panelH = panel.h(height);
-            float pad = width * 0.014f;
             radioUiShapes.begin(ShapeRenderer.ShapeType.Filled);
             radioUiShapes.setColor(0.012f, 0.013f, 0.016f, 0.52f);
             radioUiShapes.rect(0.0f, 0.0f, width, height);
@@ -7814,66 +7824,63 @@ public final class RustFpsScene extends PixelScene {
             boolean widow = talkingResident != null && talkingResident.isInnHost();
             boolean second = widow ? !innOption(1).isEmpty()
                     : talkingResident == null || tavernMenuOpen() || townServiceMenuOpen();
-            drawActionButton(radioUiShapes, FpsHudLayout.RADIO_AMMO, width, height, false, false);
-            if (second) drawActionButton(radioUiShapes, FpsHudLayout.RADIO_MEDKIT, width, height, false, false);
+            boolean field = !surfaceShopOpen && talkingResident == null;
+            boolean reading = field && archive.reading;
+            if (field) drawActionButton(radioUiShapes, FpsHudLayout.RADIO_ARCHIVE, width, height, true, false);
+            if (reading) {
+                if (archive.hasPrevious()) drawActionButton(radioUiShapes, FpsHudLayout.RADIO_PREV, width, height, false, false);
+                if (archive.hasNext()) drawActionButton(radioUiShapes, FpsHudLayout.RADIO_NEXT, width, height, false, false);
+            } else {
+                drawActionButton(radioUiShapes, FpsHudLayout.RADIO_AMMO, width, height, false, false);
+                if (second) drawActionButton(radioUiShapes, FpsHudLayout.RADIO_MEDKIT, width, height, false, false);
+            }
             drawActionButton(radioUiShapes, FpsHudLayout.RADIO_CLOSE, width, height, true, false);
             radioUiShapes.end();
 
-            if (surfaceShopOpen || talkingResident != null) {
-                boolean bar = tavernMenuOpen();
+            boolean bar = tavernMenuOpen();
+            if (field) {
+                positionOverlayLabel(0, archive.heading(Dungeon.gold), FpsHudLayout.RADIO_TITLE);
+                positionOverlayLabel(5, archive.toggle, FpsHudLayout.RADIO_ARCHIVE);
+                positionOverlayLabel(4, archive.close, FpsHudLayout.RADIO_CLOSE);
+                if (reading) {
+                    positionOverlayLabel(1, archive.entry, FpsHudLayout.RADIO_ENTRY);
+                    if (archive.hasPrevious()) positionOverlayLabel(2, archive.previous, FpsHudLayout.RADIO_PREV);
+                    if (archive.hasNext()) positionOverlayLabel(3, archive.next, FpsHudLayout.RADIO_NEXT);
+                    drawQuickSlots(width, height);
+                    return;
+                }
+                positionOverlayLabel(1, radioShopStatus, FpsHudLayout.RADIO_NOTICE);
+            } else {
                 String heading = bar ? townText("bar_title", Dungeon.gold)
                         : talkingResident != null ? talkingResident.name()
                         : townText("merchant_title", Dungeon.gold);
                 positionOverlayLabel(0, heading, new FpsHudLayout.Rect(0.257f, 0.183f, 0.486f, 0.071f));
                 positionOverlayLabel(1, radioShopStatus, new FpsHudLayout.Rect(0.257f, 0.255f, 0.486f, 0.151f));
-                boolean supplies = surfaceShopOpen && talkingResident == null && !bar;
-                if (bar || supplies) {
-                    radioUiBatch.begin();
-                    radioUiBatch.setColor(Color.WHITE);
-                    if (inventoryIcons != null) {
-                        drawSupplyIcon(bar ? 3 : 2, FpsHudLayout.RADIO_AMMO, width, height);
-                        drawSupplyIcon(bar ? 4 : 1, FpsHudLayout.RADIO_MEDKIT, width, height);
-                    } else if (bar) {
-                        drawTavernIcon(tavernAleIcon, FpsHudLayout.RADIO_AMMO, width, height);
-                        drawTavernIcon(tavernWolfIcon, FpsHudLayout.RADIO_MEDKIT, width, height);
-                    }
-                    radioUiBatch.end();
-                }
-                positionOverlayLabel(2, widow ? innOption(0)
-                        : townServiceMenuOpen() ? TownServices.option(talkingResident.role, 0)
-                        : bar ? townText("ale", TownResident.tavernPrice(1)) : talkingResident != null ? townText("next")
-                        : townText("ammo", ammoPrice()), bar || supplies
-                        ? tavernTextRect(FpsHudLayout.RADIO_AMMO, inventoryIcons != null ? inventoryIcons : bar ? tavernAleIcon : null) : FpsHudLayout.RADIO_AMMO);
-                if (second) positionOverlayLabel(3,
-                        widow ? innOption(1) : townServiceMenuOpen() ? TownServices.option(talkingResident.role, 1)
-                        : bar ? townText("jager", TownResident.tavernPrice(2)) : townText("medkit", medkitPrice(), RadioMedkit.HEAL_AMOUNT), bar || supplies
-                        ? tavernTextRect(FpsHudLayout.RADIO_MEDKIT, inventoryIcons != null ? inventoryIcons : bar ? tavernWolfIcon : null) : FpsHudLayout.RADIO_MEDKIT);
-                if (!second && widow) positionOverlayLabel(3, "", FpsHudLayout.RADIO_MEDKIT);
-                positionOverlayLabel(4, bar || surfaceShopOpen || townServiceMenuOpen() ? townText("leave") : townText("end"), FpsHudLayout.RADIO_CLOSE);
-                drawQuickSlots(width, height);
-                return;
             }
-
-            radioUiBatch.begin();
-            radioUiFont.setColor(0.90f, 0.86f, 0.76f, 1.0f);
-            String heading = tavernMenuOpen() ? "HOWLING WOLF / GOLD " + Dungeon.gold
-                    : talkingResident != null ? talkingResident.name().toUpperCase(java.util.Locale.ROOT)
-                    : (surfaceShopOpen ? "WOLF HAVEN TRADER" : "FIELD RADIO") + " / GOLD " + Dungeon.gold;
-            drawLabel(radioUiBatch, radioUiFont, heading,
-                    panelX + pad, height * 0.785f, panelW - 2.0f * pad, Align.center);
-            radioUiFont.setColor(0.70f, 0.66f, 0.58f, 1.0f);
-            drawLabel(radioUiBatch, radioUiFont, radioShopStatus,
-                    panelX + pad, height * 0.712f, panelW - 2.0f * pad, Align.center);
-            radioUiFont.setColor(0.88f, 0.83f, 0.69f, 1.0f);
-            drawSupplyIcon(2, FpsHudLayout.RADIO_AMMO, width, height);
-            drawSupplyIcon(1, FpsHudLayout.RADIO_MEDKIT, width, height);
-            drawLabel(radioUiBatch, radioUiFont, tavernMenuOpen() ? "ALE / " + TownResident.tavernPrice(1) + " GOLD / 35 SEC" : talkingResident != null ? "NEXT TIP" : "AMMO +30 / " + ammoPrice() + " GOLD",
-                    tavernTextRect(FpsHudLayout.RADIO_AMMO, inventoryIcons), width, height);
-            if (talkingResident == null || tavernMenuOpen()) drawLabel(radioUiBatch, radioUiFont,
-                    tavernMenuOpen() ? "GREEN WOLF / " + TownResident.tavernPrice(2) + " GOLD / 25 SEC" : "MEDKIT +" + RadioMedkit.HEAL_AMOUNT + " HP / " + medkitPrice() + " GOLD",
-                    tavernTextRect(FpsHudLayout.RADIO_MEDKIT, inventoryIcons), width, height);
-            drawLabel(radioUiBatch, radioUiFont, talkingResident != null ? "END TALK" : surfaceShopOpen ? "LEAVE SHOP" : "CLOSE RADIO", FpsHudLayout.RADIO_CLOSE, width, height);
-            radioUiBatch.end();
+            boolean supplies = talkingResident == null && !bar;
+            if (bar || supplies) {
+                radioUiBatch.begin();
+                radioUiBatch.setColor(Color.WHITE);
+                if (inventoryIcons != null) {
+                    drawSupplyIcon(bar ? 3 : 2, FpsHudLayout.RADIO_AMMO, width, height);
+                    drawSupplyIcon(bar ? 4 : 1, FpsHudLayout.RADIO_MEDKIT, width, height);
+                } else if (bar) {
+                    drawTavernIcon(tavernAleIcon, FpsHudLayout.RADIO_AMMO, width, height);
+                    drawTavernIcon(tavernWolfIcon, FpsHudLayout.RADIO_MEDKIT, width, height);
+                }
+                radioUiBatch.end();
+            }
+            positionOverlayLabel(2, widow ? innOption(0)
+                    : townServiceMenuOpen() ? TownServices.option(talkingResident.role, 0)
+                    : bar ? townText("ale", TownResident.tavernPrice(1)) : talkingResident != null ? townText("next")
+                    : townText("ammo", ammoPrice()), bar || supplies
+                    ? tavernTextRect(FpsHudLayout.RADIO_AMMO, inventoryIcons != null ? inventoryIcons : bar ? tavernAleIcon : null) : FpsHudLayout.RADIO_AMMO);
+            if (second) positionOverlayLabel(3,
+                    widow ? innOption(1) : townServiceMenuOpen() ? TownServices.option(talkingResident.role, 1)
+                    : bar ? townText("jager", TownResident.tavernPrice(2)) : townText("medkit", medkitPrice(), RadioMedkit.HEAL_AMOUNT), bar || supplies
+                    ? tavernTextRect(FpsHudLayout.RADIO_MEDKIT, inventoryIcons != null ? inventoryIcons : bar ? tavernWolfIcon : null) : FpsHudLayout.RADIO_MEDKIT);
+            if (!second && widow) positionOverlayLabel(3, "", FpsHudLayout.RADIO_MEDKIT);
+            if (!field) positionOverlayLabel(4, bar || surfaceShopOpen || townServiceMenuOpen() ? townText("leave") : townText("end"), FpsHudLayout.RADIO_CLOSE);
             drawQuickSlots(width, height);
         }
 
