@@ -248,36 +248,6 @@ fn berserk_grip_point(point: [f32; 3]) -> [f32; 3] {
     std::array::from_fn(|axis| hand[axis] + (sleeve[axis] - hand[axis]) * blend)
 }
 
-pub(super) fn free_paw(
-    who: crate::operator::Species,
-    output: &mut [f32],
-) -> Result<usize, ViewmodelError> {
-    let buf = output
-        .get_mut(..ARM_TRIANGLES * 36)
-        .ok_or(ViewmodelError::OutputBufferTooSmall)?;
-    for (raw, tri) in arms()?[ARM_TRIANGLES..]
-        .iter()
-        .zip(buf.chunks_exact_mut(36))
-    {
-        let part = outfit(raw, [0.; 3], ViewmodelAvatar::Field(who), true);
-        for ([x, y, z], v) in part.points.into_iter().zip(tri.chunks_exact_mut(12)) {
-            v[..8].copy_from_slice(&[
-                -0.12 + 0.39 * z,
-                -0.37 + 0.39 * y,
-                -0.34 - 0.39 * x,
-                2.,
-                0.,
-                0.,
-                -3.,
-                0.,
-            ]);
-            v[8..11].copy_from_slice(&part.base_color);
-            v[11] = 1.;
-        }
-    }
-    Ok(ARM_TRIANGLES)
-}
-
 /// Replace the authored paws, including their inverted-hull outlines, without
 /// altering the owner's weapon geometry or its ten-matrix animation palette.
 /// The new rigid paw submeshes use the original animated hand joints.
