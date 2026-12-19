@@ -32,6 +32,17 @@ pub const FALL_CONTACT: f32 = 0.50;
 pub const SPIN_RADIUS: f32 = 3.15;
 pub const SPIN_CONTACT: f32 = 0.50;
 
+/// The watch cross consists of two finite strips. The reaping cut covers
+/// a sector in front of the knight. Shared by hit tests and ground markings.
+pub const CROSS_REACH: f32 = 10.;
+pub const CROSS_BAR: f32 = 4.1;
+pub const CROSS_SPAN: f32 = 4.65;
+pub const CROSS_HALF: f32 = 0.68;
+pub const CROSS_CONTACT: f32 = 0.40;
+pub const REAP_REACH: f32 = 3.95;
+pub const REAP_HALF_ANGLE: f32 = 1.93;
+pub const REAP_CONTACT: f32 = 0.56;
+
 pub fn solid(cell: usize) -> bool {
     let (x, y) = (cell % WIDTH, cell / WIDTH);
     x == 0 || x == WIDTH - 1 || y == 0 || y >= HEIGHT - 1

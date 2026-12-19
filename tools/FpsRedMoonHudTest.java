@@ -62,7 +62,7 @@ public final class FpsRedMoonHudTest {
             hud.present(50_000, 2, id, .25f, 0, lab, controls, true);
             localized(cue, language);
             check(!line.visible, "stale subtitle");
-            if (id > 22) {
+            if (id > 22 && id != 31) {
                 check(blood.visible && Math.abs(blood.width() * 2 - track.width()) < .01f, "HP scale");
                 check(cue.bottom() < .4f * 180, "combat cue covered center");
             }
@@ -91,10 +91,16 @@ public final class FpsRedMoonHudTest {
             if (id>=47) localized(line,language);
             check(health.visible==(id<47),"mercy letterbox");
         }
-        for (int id : new int[]{50,51,52}) {
+        for (int id : new int[]{31,57}) {
+            hud.present(24000,id==31?2:3,id,.4f,id==31?5:6,lab,controls,false,false);
+            localized(cue,language);
+            localized(line,language);
+            check(!health.visible && !track.visible && cue.visible && line.visible,"phase letterbox");
+        }
+        for (int id : new int[]{50,51,52,53,54,55,56}) {
             hud.present(24000,3,id,.4f,0,lab,controls,false,false);
             localized(cue,language);
-            check(health.visible && cue.visible,"Fang must preserve combat HUD");
+            check(health.visible && cue.visible,"Attack must preserve combat HUD");
         }
         hud.destroy();
     }

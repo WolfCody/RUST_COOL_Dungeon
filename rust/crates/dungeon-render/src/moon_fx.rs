@@ -251,7 +251,7 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
     if frame.len() < 174
         || frame[165] != 0.
         || out.len() < MAX_FLOATS
-        || !matches!(frame[163] as i32, 18..=39 | 41..=52)
+        || !matches!(frame[163] as i32, 18..=39 | 41..=57)
         || !frame[..174]
             .iter()
             .chain(&camera)
@@ -356,22 +356,184 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
                 prev = next;
             }
         }
-        25 | 26 | 31 => {
-            let q = if action == 25 { 0. } else { progress };
-            let r = if action == 31 {
-                q * 2.7
-            } else {
-                4.5 * (q / 0.52).min(1.)
+
+        31 | 57 => {
+            // The captive bells rise behind the shoulders. At the third
+            // bell the chains fly apart and leave a broken scarlet halo.
+            let end = action == 57;
+            let t = progress;
+            let power = smooth(t / 0.18) * (1. - smooth((t - 0.76) / 0.24));
+            let breakage = if end { smooth((t - 0.42) / 0.25) } else { 0. };
+            let centre = offset(
+                offset(root, front, -0.48),
+                UP,
+                1.32 + 0.29 * smooth(t / 0.46),
+            );
+            let halo = Plane {
+                center: centre,
+                x: side,
+                y: UP,
             };
+            let r = 0.82 + 0.26 * smooth(t / 0.43) + 0.56 * breakage;
+            fx.ring(halo, r, 0.16, 64, fade(BLOOD, power * 0.78));
+            fx.ring(halo, r, 0.026, 64, fade(HOT, power));
+            fx.ring(floor, 1.1 + t * 2.1, 0.12, 48, fade(RED, power));
+            let flash = (1. - (t - 0.49).abs() / 0.115).max(0.);
+            for i in 0..12 {
+                let angle = TAU * i as f32 / 12. + t * 0.36;
+                let a = halo.radial(angle, r - 0.03);
+                let b = halo.radial(angle, r + 0.18 + (0.15 + breakage) * hash(i));
+                fx.strip(
+                    a,
+                    b,
+                    sub(halo.radial(angle + 0.014, r), a),
+                    fade(HOT, power),
+                );
+            }
+            for sign in [-1., 1.] {
+                let root = halo.at(sign * 0.49, -0.3);
+                for i in 0..11 {
+                    let f = i as f32 / 11.;
+                    let center = offset(
+                        offset(root, side, sign * (1.62 * f + breakage * hash(i) * 1.52)),
+                        UP,
+                        -0.32 * (f * PI).sin() + 1.21 * f + breakage * (hash(i + 21) - 0.5) * 1.65,
+                    );
+                    let link = Plane {
+                        center,
+                        x: mul(side, 0.87),
+                        y: mul(UP, if i % 2 == 0 { 0.46 } else { 0.79 }),
+                    };
+                    fx.ring(
+                        link,
+                        0.108,
+                        0.034,
+                        8,
+                        fade(if end { HOT } else { RED }, power * (1. - 0.85 * breakage)),
+                    );
+                }
+            }
+            for i in 0..56 {
+                let a = i as f32 * 2.4;
+                let start = halo.radial(a, 0.85 + hash(i) * 0.31);
+                let p = offset(start, UP, (t * 1.8 + hash(i + 8)).fract() * 0.72 - 0.36);
+                let p = offset(p, sub(start, centre), breakage * hash(i + 4) * 2.4);
+                fx.spark(p, 0.011 + 0.014 * hash(i + 6), fade(HOT, power));
+            }
+            fx.strip(
+                hand,
+                tip,
+                mul(right, 0.018 + 0.028 * flash),
+                fade(RED, power * 0.5),
+            );
+            fx.spark(tip, 0.085 + 0.21 * flash, fade(HOT, power));
+        }
+        53 | 54 => {
+            use dungeon_core::red_moon_floor::{
+                CROSS_BAR, CROSS_CONTACT, CROSS_HALF, CROSS_REACH, CROSS_SPAN,
+            };
+            let hit = if action == 54 { progress } else { 0. };
+            let power = if action == 53 {
+                0.37 + 0.63 * progress
+            } else {
+                1. - smooth((hit - CROSS_CONTACT) / (1. - CROSS_CONTACT))
+            };
+            let burst = smooth(hit / CROSS_CONTACT) * power;
+            let center = offset(floor.center, front, CROSS_BAR);
+            for (a, b, axis) in [
+                (floor.center, offset(floor.center, front, CROSS_REACH), side),
+                (
+                    offset(center, side, -CROSS_SPAN),
+                    offset(center, side, CROSS_SPAN),
+                    front,
+                ),
+            ] {
+                fx.strip(a, b, mul(axis, CROSS_HALF), fade(BLOOD, power * 0.29));
+                for sign in [-1., 1.] {
+                    let edge = mul(axis, sign * CROSS_HALF);
+                    fx.strip(
+                        add(a, edge),
+                        add(b, edge),
+                        mul(axis, 0.038),
+                        fade(HOT, power),
+                    );
+                }
+                for i in 0..28 {
+                    let p = mix(a, b, i as f32 / 27.);
+                    let q = offset(p, UP, 0.05 + burst * (0.75 + hash(i) * 1.34));
+                    fx.strip(p, q, mul(right, 0.046), fade(RED, power * 0.78));
+                    fx.spark(q, 0.03, fade(HOT, power));
+                }
+            }
+            fx.sigil(Plane { center, ..floor }, 0.55, time, power);
+            fx.orb(hand, time, power);
+        }
+        55 | 56 => {
+            use dungeon_core::red_moon_floor::{REAP_CONTACT, REAP_HALF_ANGLE, REAP_REACH};
+            let p = Plane {
+                center: floor.center,
+                x: front,
+                y: side,
+            };
+            let t = if action == 56 { progress } else { 0. };
+            let power = if action == 55 {
+                0.36 + 0.64 * progress
+            } else {
+                1. - smooth((t - REAP_CONTACT) / (1. - REAP_CONTACT))
+            };
+            let swing = smooth(t / REAP_CONTACT);
+            for sign in [-1., 1.] {
+                let a = sign * REAP_HALF_ANGLE;
+                fx.strip(
+                    p.center,
+                    p.radial(a, REAP_REACH),
+                    mul(sub(p.radial(a + 0.02, 1.), p.radial(a, 1.)), 2.),
+                    fade(HOT, power),
+                );
+            }
+            for i in 0..64 {
+                let arc = |j: usize, r| p.radial(REAP_HALF_ANGLE * (j as f32 / 32. - 1.), r);
+                let a = arc(i, REAP_REACH);
+                let b = arc(i + 1, REAP_REACH);
+                fx.quad(
+                    [a, b, arc(i + 1, 0.27), arc(i, 0.27)],
+                    fade(RED, power * 0.24),
+                    fade(RED, power * 0.06),
+                );
+                fx.strip(a, b, mul(sub(p.center, a), 0.015), fade(HOT, power));
+                let fade_in = (swing * 64. - i as f32).clamp(0., 1.);
+                let edge = |j| {
+                    offset(
+                        arc(j, REAP_REACH - 0.1),
+                        UP,
+                        0.88 + 0.22 * (j as f32 * 0.058).sin(),
+                    )
+                };
+                fx.strip(
+                    edge(i),
+                    edge(i + 1),
+                    mul(UP, 0.14),
+                    fade(BLOOD, power * fade_in * 0.63),
+                );
+                fx.strip(
+                    edge(i),
+                    edge(i + 1),
+                    mul(UP, 0.019),
+                    fade(HOT, power * fade_in),
+                );
+            }
+            fx.spark(tip, 0.09, fade(HOT, power));
+        }
+        25 | 26 => {
+            let q = if action == 25 { 0. } else { progress };
+            let r = 4.5 * (q / 0.52).min(1.);
             let power = if action == 25 {
                 smooth(progress * 4.)
             } else {
                 1. - smooth((q - 0.56) / 0.44)
             };
-            if action != 31 {
-                fx.ring(floor, 4.45, 0.12, 64, fade(RED, power));
-                fx.orb(hand, time, power);
-            }
+            fx.ring(floor, 4.45, 0.12, 64, fade(RED, power));
+            fx.orb(hand, time, power);
             fx.ring(floor, r, 0.24, 48, fade(BLOOD, power));
             fx.ring(floor, r, 0.052, 48, fade(HOT, power));
             fx.sigil(floor, 1. + 0.18 * (time * 8.).sin(), time, power);
@@ -379,7 +541,7 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
                 let a = TAU * i as f32 / 72.;
                 let mid = floor.radial(a, r + 0.08);
                 let v = mul(sub(floor.radial(a + 0.042, 1.), floor.radial(a, 1.)), 0.65);
-                let h = if action == 31 { 2.6 } else { 0.93 };
+                let h = 0.93;
                 let top = offset(mid, UP, h * (hash(i + 13) + 0.28) * (PI * q).sin());
                 fx.quad(
                     [sub(mid, v), add(mid, v), add(top, v), sub(top, v)],
@@ -884,7 +1046,7 @@ mod tests {
     fn packet_is_bounded_and_reproducible_across_restore() {
         let mut a = vec![-9.; MAX_FLOATS + 1];
         let mut b = vec![0.; MAX_FLOATS];
-        for action in (18..=39).chain(41..=52) {
+        for action in (18..=39).chain(41..=57) {
             for i in 0..=20 {
                 let f = frame(action, i as f32 / 20.);
                 let n = write(&f, [16., 12., 1.5], [16., 10., 0.], &mut a);

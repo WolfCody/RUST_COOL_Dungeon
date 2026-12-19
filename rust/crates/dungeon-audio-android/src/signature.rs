@@ -135,3 +135,48 @@ pub(super) fn bake(source: &StaticSoundData, cue: BladeSound, index: usize) -> S
         slice: None,
     }
 }
+
+/// Detuned bronze doublets. Strike on the lift and the salute / chain break.
+/// The release ends inside the shot so it won't mask the next attack tell.
+pub(super) fn bells(third: bool) -> StaticSoundData {
+    let strikes: &[f32] = if third {
+        &[0., 0.62, 1.22]
+    } else {
+        &[0., 0.99]
+    };
+    let count = if third { 68400 } else { 55200 };
+    let mut frames = Vec::with_capacity(count);
+    for i in 0..count {
+        let t = i as f32 / RATE as f32;
+        let mut l = 0.;
+        let mut r = 0.;
+        for &start in strikes {
+            let age = t - start;
+            if age < 0. {
+                continue;
+            }
+            let rise = (age * 160.).min(1.);
+            for (freq, gain, loss) in [
+                (81., 0.13, 1.9),
+                (163., 0.15, 2.2),
+                (195., 0.08, 3.),
+                (335., 0.09, 3.7),
+                (441., 0.08, 5.1),
+                (1041., 0.07, 13.),
+                (2152., 0.15, 53.),
+            ] {
+                let phase = TAU * freq * age * if third { 0.84 } else { 1. };
+                let amp = rise * gain * (-loss * age).exp();
+                l += amp * phase.sin();
+                r += amp * (phase * 1.003).sin();
+            }
+        }
+        frames.push(Frame::new(l, r) * (((count - i - 1) as f32 / 5000.).min(1.) * 0.9));
+    }
+    StaticSoundData {
+        sample_rate: RATE,
+        frames: frames.into(),
+        settings: Default::default(),
+        slice: None,
+    }
+}

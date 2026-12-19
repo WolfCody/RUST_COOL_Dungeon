@@ -38,7 +38,7 @@ final class RedMoonHud extends Group {
     private final RenderedTextBlock first = label(7, 0x95F8ED);
     private final RenderedTextBlock second = label(7, 0xFFB5AC);
     private final String[] phases = new String[4], shortPhases = new String[4];
-    private final String[] lines = new String[35], cues = new String[53], replies = new String[10];
+    private final String[] lines = new String[35], cues = new String[58], replies = new String[10];
     private final String stepHint = msg("step");
     private final String returnHint = msg("lab"), descendHint = msg("descend"), withAmulet = msg("return_amulet"), noScroll = msg("no_scroll");
     private int width, height, lastHp = -1, lastLine = -1, lastPhase = -1, lastCue = -1;
@@ -57,7 +57,7 @@ final class RedMoonHud extends Group {
         for (int i = 1; i < lines.length; i++) lines[i] = msg("line" + i);
         for (int i = 0; i < replies.length; i++) replies[i] = msg("reply" + i);
         for (int id : new int[]{5, 8, 10, 12, 14, 15, 18, 19, 20, 21, 22, 23, 24,
-                25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52}) cues[id] = msg("cue" + id);
+                25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57}) cues[id] = msg("cue" + id);
     }
 
     private static String msg(String key) {
@@ -126,7 +126,7 @@ final class RedMoonHud extends Group {
         boolean ending = (action >= 36 && action <= 39 && !(action >= 38 && progress >= 1f))
                 || (action >= 47 && action <= 49 && !(action == 49 && progress >= 1f));
         boolean offer = action == 37 && progress >= 1f;
-        boolean ritual = (action >= 20 && action <= 22) || ending;
+        boolean ritual = (action >= 20 && action <= 22) || action == 31 || action == 57 || ending;
         boolean resized = width != Camera.main.width || height != Camera.main.height
                 || lastControls != controls || ritual != lastRitual || offer != lastOffer || canCleanse != lastCleanse || hasCrown != lastCrown;
         lastCrown = hasCrown;
@@ -174,15 +174,15 @@ final class RedMoonHud extends Group {
             blood.visible = !ritual && current > 0;
             place(blood, x, y + h * .81f, w * current / MAX_HP, h * .19f);
         }
-        int signal = !offer && (ending || action < 36 || (action >= 43 && action <= 46) || (action >= 50 && action <= 52)) && action >= 0 && action < cues.length && cues[action] != null ? action : 0;
+        int signal = !offer && (ending || action < 36 || (action >= 43 && action <= 46) || (action >= 50 && action <= 57)) && action >= 0 && action < cues.length && cues[action] != null ? action : 0;
         if (resized || signal != lastCue) {
             lastCue = signal;
             cue.visible = cuePlate.visible = signal > 0;
             cueBar.visible = signal > 0 && !ritual;
             if (signal > 0) {
                 // Mint denotes openings, red warns of a counter to a committed swing.
-                int color = signal == 15 || signal == 31 ? 0x86EFE2
-                        : signal == 27 || signal == 28 || signal == 33 || signal == 35 ? 0xFF726B : 0xFFD179;
+                int color = signal == 15 ? 0x86EFE2
+                        : signal == 27 || signal == 28 || signal == 33 || signal == 35 || signal == 53 || signal == 54 || signal == 57 ? 0xFF726B : 0xFFD179;
                 cue.hardlight(color);
                 cueBar.hardlight(color);
                 caption(cue, cues[signal], .338f, ritual ? .730f : .318f, .324f, .050f);

@@ -3397,10 +3397,14 @@ impl AndroidFpsSession {
                     self.previous_render_camera = None;
                 }
                 if Some(boss.action) != previous_moon_action.map(|v| v.0) {
-                    self.extra_audio_flags = dungeon_audio::live::boss_event(
-                        self.extra_audio_flags,
-                        moon::blade_cue(boss.action),
-                    );
+                    self.extra_audio_flags = if matches!(boss.action, 31 | 57) {
+                        dungeon_audio::live::bell_event(self.extra_audio_flags, boss.action == 57)
+                    } else {
+                        dungeon_audio::live::boss_event(
+                            self.extra_audio_flags,
+                            moon::blade_cue(boss.action),
+                        )
+                    };
                 }
             }
             self.update_enemy_animations(&frame, fixed_delta);

@@ -11,7 +11,7 @@ struct Takes {
     alternate: bool,
 }
 
-pub(super) struct BladeBank(Vec<Takes>);
+pub(super) struct BladeBank(Vec<Takes>, [StaticSoundData; 2]);
 
 impl BladeBank {
     pub(super) fn decode() -> Result<Self, String> {
@@ -53,7 +53,10 @@ impl BladeBank {
         );
         takes!(Hit, 0.92, "hit_flesh_heavy_01", "hit_flesh_heavy_02");
         takes!(Slam, 0.91, "hit_ground_slam");
-        Ok(Self(groups))
+        Ok(Self(
+            groups,
+            std::array::from_fn(|i| crate::signature::bells(i == 1)),
+        ))
     }
 
     /// Return the legacy mixer word, retaining unrelated simultaneous events.
@@ -68,6 +71,9 @@ impl BladeBank {
         }
         let profile = (extra >> dungeon_audio::live::BLADE_PROFILE_SHIFT) & 7;
         let boss = (extra >> dungeon_audio::live::BOSS_CUE_SHIFT) & 15;
+        if matches!(boss, 9 | 10) {
+            play(self.1[(boss - 9) as usize].clone());
+        }
         for group in &mut self.0 {
             let local = extra & group.cue as u32 != 0;
             if local && profile != 0 {
@@ -107,6 +113,17 @@ mod tests {
                     assert_ne!(take.frames[230].left, other.frames[230].left);
                 }
             }
+        }
+        for third in [false, true] {
+            let packet = dungeon_audio::live::bell_event(BladeSound::Raise as u32, third);
+            let mut beats = Vec::new();
+            bank.emit(u64::from(packet) << 24, |v| beats.push(v.num_frames()));
+            assert_eq!(beats.len(), 2);
+            assert_eq!(beats[0], if third { 68400 } else { 55200 });
+            assert!(bank.1[usize::from(third)]
+                .frames
+                .iter()
+                .all(|f| f.left.abs() < 1. && f.right.abs() < 1.));
         }
         for profile in 1..=7 {
             let flags = boss_event(
