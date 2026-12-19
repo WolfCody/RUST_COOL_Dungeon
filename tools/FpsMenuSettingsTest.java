@@ -146,6 +146,10 @@ public final class FpsMenuSettingsTest {
                 owner.lvl=2;
                 var panel=bridge.fieldTree(owner,1);
                 check(panel[0]==5,"branch");
+                check(panel.length == 109 && panel[108] == 2, "refund permission");
+                check(bridge.fieldTree(owner,-2)[0]==5, "parent with child");
+                check(bridge.fieldTree(owner,-3)[1]==1 && owner.fpsTraining==1,"refund branch");
+                panel=bridge.fieldTree(owner,1);
                 new OperatorTreeWindow(bridge,owner,panel).destroy();
                 int[] saved = bridge.campaignLoadout();
                 check(saved[1] == weapons[role.ordinal()], "wrong weapon for " + role);

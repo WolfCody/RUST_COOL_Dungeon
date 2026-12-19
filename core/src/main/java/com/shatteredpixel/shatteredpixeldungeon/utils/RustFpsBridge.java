@@ -620,7 +620,7 @@ public final class RustFpsBridge implements AutoCloseable {
     public int[] fieldTree(com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero owner, int buy) {
         if (owner == null || handle == 0 || fieldOperator != owner.heroClass.operatorId) return null;
         int[] result = nativeFieldTree(handle, owner.lvl, owner.fpsTraining, buy);
-        if (result == null || result.length != 107) return null;
+        if (result == null || result.length != 109) return null;
         owner.fpsTraining = result[0];
         return result;
     }
