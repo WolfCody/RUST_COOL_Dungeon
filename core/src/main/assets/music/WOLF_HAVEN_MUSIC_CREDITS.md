@@ -6,7 +6,7 @@
 - License: Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
 - Artist's original download: https://d19p7hqu4j8vx0.cloudfront.net/media/media/data/mp3s/Viking_Intro_Loop.mp3
 - Redistributed source: https://github.com/brianmiller/phvalheim-server/tree/main/website/media/audio
-- Changes: none; MP3 copied into music/wolf_haven_viking_intro.mp3.
+- Changes: re-encoded as a smaller stereo VBR MP3 for Android; the embedded cover image was omitted. No edits to the recording or arrangement.
 - License is independent of the game's software license. Credit is also shown in the in-game About screen.
 
 ## Original jukebox tracks
