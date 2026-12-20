@@ -105,6 +105,18 @@ def fpsConsumables = tasks.register('testFpsConsumables', Exec) {
 }
 campaignChecks.configure { dependsOn fpsConsumables }
 
+tasks.register('testFpsPublicAlpha', Exec) {
+    group = 'verification'
+    description = 'Verify the public title, debug isolation and 3D campaign through the public JNI build.'
+    workingDir rootProject.projectDir
+    commandLine 'bash', 'tools/test_fps_consumables.sh'
+    environment 'FPS_TEST_PUBLIC_ALPHA_ONLY', '1'
+    environment 'CARGO_TARGET_DIR', layout.buildDirectory.dir('public-alpha-host-rust').get().asFile.absolutePath
+    doFirst {
+        environment 'FPS_TEST_CLASSPATH', fpsHarnessFiles.asPath
+    }
+}
+
 // Run after cargo build --manifest-path rust/Cargo.toml --release -p dungeon-android
 tasks.register('benchCampaignGeneration', JavaExec) {
     dependsOn testClasses

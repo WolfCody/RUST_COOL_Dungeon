@@ -137,6 +137,9 @@ public abstract class PlatformSupport {
 		return null;
 	}
 
+    /** Set by the packaged build; never driven by a user preference. */
+    public boolean isWolfPublicAlpha() { return false; }
+
     public boolean supportsLabPhoto() { return false; }
 
     /** Takes ownership of an upside-down RGBA framebuffer, or null on capture failure. */

@@ -1,0 +1,180 @@
+name: Public Android 5.0 Alpha 1
+
+on:
+  push:
+    branches: [release/dzek-5.0.0-alpha.1]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-5-0-alpha-1
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: v5.0.0-alpha.1
+  RELEASE_APK: Dzek-5.0.0-alpha.1-universal.apk
+  RELEASE_ARM64_APK: Dzek-5.0.0-alpha.1-arm64.apk
+  PUBLIC_BASE: 77675f38ec5d613d916af31db105ee749ba82c66
+
+jobs:
+  verify:
+    if: github.repository == 'WolfCody/RUST_COOL_Dungeon'
+    name: Build and verify the exact public APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Validate the public source lineage
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$PUBLIC_BASE"
+          test "$(git ls-remote origin refs/heads/main0 | cut -f1)" = "$PUBLIC_BASE"
+          test -z "$(git ls-remote origin "refs/tags/$RELEASE_TAG")"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools"
+      - name: Install Android build tools
+        run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "ndk;27.2.12479018"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi, i686-linux-android, x86_64-linux-android
+          components: rustfmt, clippy
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Verify Rust and UI safeguards
+        run: |
+          cargo fmt --manifest-path rust/Cargo.toml --all -- --check
+          cargo test --locked --manifest-path rust/Cargo.toml --workspace
+          bash tools/test_fps_hud_layout.sh
+          python3 tools/check_fps_sprite_atlases.py
+
+      - name: Test campaign JNI and build public profile
+        shell: bash
+        run: |
+          chmod +x ./gradlew
+          for attempt in 1 2 3; do
+            log="$(mktemp)"
+            set +e
+            ./gradlew --no-daemon --stacktrace -PwolfPublicAlpha=true :core:testCampaignJni :core:testFpsPublicAlpha :android:assembleDebug 2>&1 | tee "$log"
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "$status" -eq 0 ]; then exit 0; fi
+            if [ "$attempt" -eq 3 ] || ! grep -Eiq 'HTTP.*429|status code 429|Too Many Requests' "$log"; then exit "$status"; fi
+            sleep "$((attempt * 15))"
+          done
+
+      - name: Assemble the ARM64-only APK from the same source and signing key
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/public-alpha"
+          cp android/build/outputs/apk/debug/android-debug.apk "$RUNNER_TEMP/public-alpha/$RELEASE_APK"
+          ./gradlew --no-daemon --stacktrace -PwolfPublicAlpha=true -PwolfArm64Only=true :android:assembleDebug
+          cp android/build/outputs/apk/debug/android-debug.apk "$RUNNER_TEMP/public-alpha/$RELEASE_ARM64_APK"
+
+      - name: Validate both packages, signatures and contents
+        shell: bash
+        run: |
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          llvm="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          out="$RUNNER_TEMP/public-alpha"
+          digest=""
+          for name in "$RELEASE_APK" "$RELEASE_ARM64_APK"; do
+            apk="$out/$name"
+            test -s "$apk"
+            "$sdk/aapt" dump badging "$apk" > "$RUNNER_TEMP/public.badging"
+            grep -F "package: name='com.shatteredpixel.shatteredpixeldungeon.publicalpha50a1' versionCode='936' versionName='5.0.0-alpha.1'" "$RUNNER_TEMP/public.badging"
+            grep -F "application-label:'Dzek 5.0 Alpha 1'" "$RUNNER_TEMP/public.badging"
+            ! grep -Fq application-debuggable "$RUNNER_TEMP/public.badging" || exit 1
+            "$sdk/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/public.signer"
+            current=$(grep -F 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/public.signer")
+            if [[ -n "$digest" && "$current" != "$digest" ]]; then
+              echo "APK variants must share a signing certificate"
+              exit 1
+            fi
+            digest="$current"
+            "$sdk/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/public.manifest"
+            ! grep -Fq .labphotos "$RUNNER_TEMP/public.manifest" || exit 1
+            unzip -tq "$apk"
+            unzip -Z1 "$apk" > "$RUNNER_TEMP/public.files"
+            unzip -p "$apk" assets/fps_models/black_Wolf_Dzek.png | cmp - core/src/main/assets/fps_models/black_Wolf_Dzek.png
+            python3 tools/check_apk_memory_waves.py "$apk"
+            mapfile -t abis < <(awk -F/ '$1=="lib" && $3 ~ /\.so$/ {print $2}' "$RUNNER_TEMP/public.files" | sort -u)
+            if [[ "$name" == "$RELEASE_ARM64_APK" ]]; then
+              test "${abis[*]}" = "arm64-v8a"
+            else
+              test "${abis[*]}" = "arm64-v8a armeabi-v7a x86 x86_64"
+            fi
+            for abi in "${abis[@]}"; do
+              grep -Fx "lib/$abi/libdungeon_android.so" "$RUNNER_TEMP/public.files"
+              grep -Fx "lib/$abi/libdungeon_audio_android.so" "$RUNNER_TEMP/public.files"
+              unzip -p "$apk" "lib/$abi/libdungeon_android.so" > "$RUNNER_TEMP/public.so"
+              "$llvm" --dynamic --defined-only "$RUNNER_TEMP/public.so" > "$RUNNER_TEMP/public.sym"
+              grep -Eq 'RustFpsBridge_nativeCreateFromLevelV2$' "$RUNNER_TEMP/public.sym"
+              grep -Eq 'RustFpsBridge_nativeEnterMoon$' "$RUNNER_TEMP/public.sym"
+              if grep -Eq 'RustFpsBridge_native(CreateV2|CreateRedMoon|CreateGunTest|GunTestFrame|DevGrant|DevPreview|DzekInspect|DzekFly|DzekBody)$' "$RUNNER_TEMP/public.sym"; then
+                echo "Unexpected LAB JNI entry point in $abi"
+                exit 1
+              fi
+            done
+          done
+          (cd "$out" && sha256sum "$RELEASE_APK" "$RELEASE_ARM64_APK" > SHA256SUMS.txt)
+          cp .github/release-notes/alpha50a1.md "$out/release-notes.md"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dzek-alpha50a1-verified
+          path: ${{ runner.temp }}/public-alpha/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    if: github.repository == 'WolfCody/RUST_COOL_Dungeon'
+    name: Publish verified APK as a prerelease
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dzek-alpha50a1-verified
+          path: release
+
+      - name: Publish the tested binary to GitHub Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/main0" --jq .object.sha)" = "$PUBLIC_BASE"
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/release/dzek-5.0.0-alpha.1" --jq .object.sha)" = "$GITHUB_SHA"
+          cd release
+          sha256sum -c SHA256SUMS.txt
+          if gh release view "$RELEASE_TAG" --json name,isDraft,isPrerelease,targetCommitish >/tmp/alpha50a1-existing.json 2>/dev/null; then
+            jq -e --arg sha "$GITHUB_SHA" '.name == "Dzek: Beneath the Red Moon · 5.0 Alpha 1" and .isDraft and .isPrerelease and .targetCommitish == $sha' /tmp/alpha50a1-existing.json
+          else
+            gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --title "Dzek: Beneath the Red Moon · 5.0 Alpha 1" \
+              --notes-file release-notes.md --prerelease --draft --latest=false
+          fi
+          mkdir -p downloaded
+          for asset in "$RELEASE_APK" "$RELEASE_ARM64_APK" SHA256SUMS.txt; do
+            if ! gh release download "$RELEASE_TAG" -D downloaded -p "$asset"; then
+              gh release upload "$RELEASE_TAG" "$asset"
+              gh release download "$RELEASE_TAG" -D downloaded -p "$asset"
+            fi
+            cmp "$asset" "downloaded/$asset"
+          done
+          gh release edit "$RELEASE_TAG" --draft=false --latest=false
+          gh release view "$RELEASE_TAG" --json name,isDraft,isPrerelease,url,assets

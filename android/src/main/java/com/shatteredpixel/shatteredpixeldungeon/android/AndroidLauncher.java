@@ -169,7 +169,8 @@ public class AndroidLauncher extends AndroidApplication {
 		Button.longClick = ViewConfiguration.getLongPressTimeout()/1000f;
 		
 		AndroidCrashDiagnostics.markStage("AndroidLauncher: creating LibGDX application");
-		RustFpsBridge.profileFrames = android.util.Log.isLoggable("WolfFrame", android.util.Log.DEBUG);
+		RustFpsBridge.profileFrames = !BuildConfig.WOLF_PUBLIC_ALPHA
+                && android.util.Log.isLoggable("WolfFrame", android.util.Log.DEBUG);
 		initialize(new ShatteredPixelDungeon(support), config);
 		AndroidCrashDiagnostics.markStage("AndroidLauncher: LibGDX initialize returned");
 		
