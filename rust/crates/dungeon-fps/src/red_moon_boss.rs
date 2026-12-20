@@ -611,7 +611,11 @@ impl RedMoonBoss {
     /// Time to the next actual contact, including blade travel after the tell.
     pub fn attack_lead(&self) -> Option<f32> {
         let s = strike(self.action)?;
-        let contact = s.duration * s.contact;
+        let contact = if self.action == s.wind {
+            self.cut_duration(s)
+        } else {
+            self.duration
+        } * s.contact;
         if self.action == s.wind {
             Some(self.duration - self.elapsed + contact)
         } else {
@@ -640,6 +644,24 @@ impl RedMoonBoss {
     // simulation clock and sequence so loading a checkpoint cannot reroll it.
     pub(crate) fn intercept(&mut self, kit: bool) -> bool {
         if self.hp <= 0 || self.action == TALK || self.cinematic() {
+            return false;
+        }
+        // A retreating healer keeps the item. Spend the reaction on a
+        // committed, dodgeable rush instead of also rolling for theft.
+        let away = direction(self.pos, self.player);
+        let range = away.length();
+        if self.phase >= 2
+            && !self.protected_heal
+            && self.counter_cd <= 0.
+            && matches!(self.action, RUN | LEFT | RIGHT | RECOVER | GUARD)
+            && (2.6..=7.8).contains(&range)
+            && self.velocity.x * away.x + self.velocity.y * away.y > range * 0.45
+        {
+            self.yaw = away.y.atan2(away.x);
+            self.counter_cd = 2.;
+            self.combo = 0;
+            self.last_move = WIND_DASH;
+            self.start(WIND_DASH, MOVES[7].warning);
             return false;
         }
         self.heal_uses = self.heal_uses.saturating_add(1);
@@ -795,7 +817,9 @@ impl RedMoonBoss {
     /// Reactive counters only spend a ready guard. An advertised strike, a
     /// successful player parry or a phase change always leaves a real opening.
     pub fn hit_melee(&mut self, damage: u16, slow: bool) -> u16 {
-        if slow
+        let perfect = self.action == GUARD && self.elapsed <= 0.18;
+        let spam = self.pressure >= 1.55 && matches!(self.action, RUN | LEFT | RIGHT | RECOVER);
+        if (slow || perfect || spam)
             && damage > 0
             && self.counter_cd <= 0.
             && matches!(self.action, GUARD | RUN | LEFT | RIGHT | RECOVER)
@@ -807,7 +831,8 @@ impl RedMoonBoss {
             self.combo = 0;
             self.last_move = WIND_COUNTER;
             self.say_once(15);
-            self.start(WIND_COUNTER, MOVES[6].warning);
+            self.pressure = 0.;
+            self.start(WIND_COUNTER, if spam { 0.29 } else { MOVES[6].warning });
             return 0;
         }
         self.hit(damage)
@@ -1033,6 +1058,13 @@ impl RedMoonBoss {
             }
             return;
         }
+        // Two opposite diagonals. A successful parry replaces the strike
+        // with STAGGER before the follow-up can be scheduled.
+        if self.phase >= 2 && self.combo == 1 && self.last_move == WIND_SLASH && distance <= 2.65 {
+            self.last_move = WIND_CRESCENT;
+            self.start(WIND_CRESCENT, 0.28);
+            return;
+        }
         // Keep pressure on retreating players without repeatedly casting from safety.
         let cast = self.magic_cd <= 0.
             && !matches!(
@@ -1058,7 +1090,17 @@ impl RedMoonBoss {
         // Score the attack repertoire against recent player behavior. Spacing,
         // retreat, circle-strafing and repeated parries change the preferred move.
         let scores = [
-            if distance < 2.15 { 3. } else { 0. },
+            if self.phase >= 2
+                && self.combo == 0
+                && distance < 2.15
+                && self.last_move != WIND_CRESCENT
+            {
+                8.5
+            } else if distance < 2.15 {
+                3.
+            } else {
+                0.
+            },
             2.7 + 1.8 * self.counters - self.orbit.abs(),
             if (2.25..=5.8).contains(&distance) {
                 10.
@@ -1206,6 +1248,18 @@ impl RedMoonBoss {
             self.say_once(22);
         }
         self.start(selected.wind, self.warning_time(selected));
+    }
+
+    fn cut_duration(&self, s: Strike) -> f32 {
+        if self.phase >= 2 && s.wind == WIND_SLASH {
+            0.32
+        } else {
+            s.duration
+        }
+    }
+
+    pub(crate) fn breaks_guard(&self) -> bool {
+        self.phase != 2 && matches!(self.action, 11 | 46 | 56)
     }
 
     fn contact(&self, s: Strike) -> u16 {
@@ -1402,6 +1456,15 @@ impl RedMoonBoss {
         self.elapsed = (old + dt).min(self.duration);
         let mut damage = 0;
         match self.action {
+            RECOVER
+                if self.phase >= 2
+                    && self.last_move == WIND_CRESCENT
+                    && direction(self.pos, self.player).length() < 2.6 =>
+            {
+                let ease = |p: f32| p * p * (3. - 2. * p);
+                let travel = 1.18 * (ease(self.progress()) - ease(old / self.duration));
+                self.step(-travel / dt, 0., dt);
+            }
             RUN => self.step(6.2 + self.phase as f32 * 0.8, 0., dt),
             LEFT | RIGHT | DODGE_LEFT | DODGE_RIGHT => {
                 let speed = if self.action >= DODGE_LEFT {
@@ -1435,10 +1498,11 @@ impl RedMoonBoss {
         if let Some(s) = strike(self.action) {
             if self.action == s.wind {
                 if self.elapsed >= self.duration {
-                    self.start(s.wind + 1, s.duration);
+                    let duration = self.cut_duration(s);
+                    self.start(s.wind + 1, duration);
                 }
             } else {
-                let contact = s.contact * s.duration;
+                let contact = s.contact * self.duration;
                 if old < contact {
                     let speed = s.travel_speed();
                     let remaining = (direction(self.pos, self.player).length() - 0.92).max(0.);
@@ -1708,6 +1772,48 @@ mod tests {
     use crate::Vec3;
     const DT: f32 = 1. / 60.;
     const SPAWN: Vec2 = Vec2::new(15.5, 10.5);
+    #[test]
+    fn healing_rush_never_interrupts_a_stun_or_steals_the_item() {
+        let mut b = RedMoonBoss::new();
+        b.phase = 2;
+        b.line = 0;
+        b.hp = 50000;
+        b.velocity = Vec2::new(0., -2.);
+        b.start(STAGGER, 1.);
+        assert!(!b.intercept(true));
+        assert_eq!(b.action, STAGGER);
+        b.start(RUN, 0.3);
+        assert!(!b.intercept(false));
+        assert_eq!(b.action, WIND_DASH);
+        assert!(b.attack_lead().unwrap() > 0.42);
+        assert_eq!(b.hp, 50000);
+        assert_eq!(RedMoonBoss::restore(&b.save()).unwrap().save(), b.save());
+    }
+
+    #[test]
+    fn rapid_jabs_trigger_one_counter_and_cross_cut_can_be_interrupted() {
+        let mut b = RedMoonBoss::new();
+        b.phase = 2;
+        b.line = 0;
+        b.hp = 50000;
+        b.player = Vec2::new(15.5, 16.);
+        b.start(RUN, 0.3);
+        for _ in 0..2 {
+            assert!(b.hit_melee(10, false) > 0);
+        }
+        assert_eq!(b.hit_melee(10, false), 0);
+        assert_eq!(b.action, WIND_COUNTER);
+        assert!(b.hit_melee(10, false) > 0);
+        b.pressure = 0.;
+        b.combo = 1;
+        b.last_move = WIND_SLASH;
+        b.decide();
+        assert_eq!(b.action, WIND_CRESCENT);
+        b.start(WIND_CRESCENT + 1, MOVES[9].duration);
+        b.parried();
+        assert_eq!(b.action, STAGGER);
+    }
+
     fn aim(b: &mut RedMoonBoss, dx: f32, dz: f32) {
         let origin = Vec3::new(b.player.x, b.player.y, 1.);
         let body = CylinderHitbox {
