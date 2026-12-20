@@ -30,7 +30,11 @@ public class RedButton extends StyledButton {
 	}
 
 	public RedButton( String label, int size ){
-		super( Chrome.Type.RED_BUTTON, label, size);
+		this(label, size, false);
+	}
+
+	public RedButton(String label, int size, boolean destructive) {
+		super(destructive ? Chrome.Type.DANGER_BUTTON : Chrome.Type.RED_BUTTON, label, size);
 	}
 	
 }

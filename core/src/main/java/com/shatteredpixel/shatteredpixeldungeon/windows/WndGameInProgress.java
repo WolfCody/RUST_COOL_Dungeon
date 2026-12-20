@@ -30,7 +30,7 @@ import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.InterlevelScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.StartScene;
-import com.shatteredpixel.shatteredpixeldungeon.sprites.HeroSprite;
+import com.shatteredpixel.shatteredpixeldungeon.ui.OperatorPortrait;
 import com.shatteredpixel.shatteredpixeldungeon.ui.ActionIndicator;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RedButton;
@@ -61,9 +61,9 @@ public class WndGameInProgress extends Window {
 		}
 		
 		IconTitle title = new IconTitle();
-		title.icon( HeroSprite.avatar(info.heroClass, info.armorTier) );
+		title.icon( OperatorPortrait.badge(info.heroClass) );
 		title.label((Messages.get(this, "title", info.level, className)).toUpperCase(Locale.ENGLISH));
-		title.color(Window.TITLE_COLOR);
+		title.color(OperatorPortrait.accent(info.heroClass));
 		title.setRect( 0, 0, WIDTH, 0 );
 		add(title);
 		
@@ -128,7 +128,7 @@ public class WndGameInProgress extends Window {
 			}
 		};
 		
-		RedButton erase = new RedButton( Messages.get(this, "erase")){
+		RedButton erase = new RedButton(Messages.get(this, "erase"), 9, true){
 			@Override
 			protected void onClick() {
 				super.onClick();
@@ -138,6 +138,9 @@ public class WndGameInProgress extends Window {
 						Messages.get(WndGameInProgress.class, "erase_warn_body"),
 						Messages.get(WndGameInProgress.class, "erase_warn_yes"),
 						Messages.get(WndGameInProgress.class, "erase_warn_no") ) {
+					@Override
+					protected boolean destructive(int index) { return index == 0; }
+
 					@Override
 					protected void onSelect( int index ) {
 						if (index == 0) {
@@ -168,6 +171,7 @@ public class WndGameInProgress extends Window {
 			txt = PixelScene.renderTextBlock( label, size );
 			size--;
 		} while (txt.width() >= WIDTH * 0.55f);
+		txt.hardlight(0xA2C7C6);
 		txt.setPos(0, pos + (6 - txt.height())/2);
 		PixelScene.align(txt);
 		add( txt );
@@ -177,7 +181,7 @@ public class WndGameInProgress extends Window {
 			txt = PixelScene.renderTextBlock( value, size );
 			size--;
 		} while (txt.width() >= WIDTH * 0.45f);
-		txt.setPos(WIDTH * 0.55f, pos + (6 - txt.height())/2);
+		txt.setPos(WIDTH - txt.width(), pos + (6 - txt.height())/2);
 		PixelScene.align(txt);
 		add( txt );
 		

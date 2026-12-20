@@ -85,7 +85,7 @@ public class WndOptions extends Window {
 
 		for (int i=0; i < options.length; i++) {
 			final int index = i;
-			RedButton btn = new RedButton( options[i] ) {
+			RedButton btn = new RedButton(options[i], 9, destructive(i)) {
 				@Override
 				protected void onClick() {
 					hide();
@@ -117,6 +117,8 @@ public class WndOptions extends Window {
 
 		resize( width, (int)(pos - MARGIN) );
 	}
+
+	protected boolean destructive(int index) { return false; }
 
 	protected boolean enabled( int index ){
 		return true;

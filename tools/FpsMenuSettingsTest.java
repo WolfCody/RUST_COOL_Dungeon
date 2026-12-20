@@ -2,6 +2,12 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 import com.badlogic.gdx.Gdx;
+import com.shatteredpixel.shatteredpixeldungeon.Chrome;
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndHeroInfo;
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndGameInProgress;
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndOptions;
+import com.shatteredpixel.shatteredpixeldungeon.ui.RedButton;
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndChallenges;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.WatchIcons;
 import com.shatteredpixel.shatteredpixeldungeon.items.F1;
@@ -183,6 +189,8 @@ public final class FpsMenuSettingsTest {
         atlasUploadInvalidatesCachedBinding();
         operators();
         GamesInProgress.selectedClass = HeroClass.WOLF_OPERATOR;
+        initFloor(1, 1024);
+        GamesInProgress.set(1);
         HeroSelectScene roster = new HeroSelectScene();
         scene(roster);
         field(Game.class, "sceneClass").set(null, roster.getClass());
@@ -198,6 +206,43 @@ public final class FpsMenuSettingsTest {
             }
         }
         check(seen == 7, "missing portraits");
+        var panel = Chrome.get(Chrome.Type.WINDOW);
+        check(panel.texture.width == 64 && panel.texture.height == 40, "missing Rust skin");
+        check(panel.marginHor() == 12 && panel.marginVer() == 12, "dialog margins");
+        for (var type : new Chrome.Type[]{Chrome.Type.TAB_SET, Chrome.Type.TAB_SELECTED,
+                Chrome.Type.TAB_UNSELECTED, Chrome.Type.DANGER_BUTTON, Chrome.Type.RED_BUTTON,
+                Chrome.Type.GREY_BUTTON_TR, Chrome.Type.WINDOW_SILVER}) {
+            check(Chrome.get(type).texture == panel.texture, "unshared skin " + type);
+        }
+        check(panel.texture.getPixel(12,22) == 0xffff8278, "erase warning edge");
+        for (var hero : HeroClass.values()) {
+            var info = new WndHeroInfo(hero);
+            roster.add(info);
+            info.select(1);
+            info.select(0);
+            info.onBackPressed();
+        }
+        var challenges = new WndChallenges(0, false);
+        roster.add(challenges);
+        challenges.onBackPressed();
+        System.out.println("PASS shared Rust skin, profile tabs and challenges");
+        var saved = GamesInProgress.check(1);
+        var details = new WndGameInProgress(1);
+        roster.add(details);
+        var erase = members(details).stream().filter(RedButton.class::isInstance)
+                .reduce((a,b) -> b).orElseThrow();
+        method(erase.getClass(), "onClick").invoke(erase);
+        var prompt = members(roster).stream().filter(WndOptions.class::isInstance)
+                .map(WndOptions.class::cast).findFirst().orElseThrow();
+        check((boolean)method(prompt.getClass(), "destructive", int.class).invoke(prompt, 0),
+                "erase confirmation must be marked");
+        var cancel = members(prompt).stream().filter(RedButton.class::isInstance)
+                .reduce((a,b) -> b).orElseThrow();
+        method(cancel.getClass(), "onClick").invoke(cancel);
+        check(GamesInProgress.check(1) == saved && !members(roster).contains(prompt), "cancel lost save");
+        details.onBackPressed();
+        GamesInProgress.setUnknown(1);
+        System.out.println("PASS save details and erase cancellation");
         roster.destroy();
         System.out.println("PASS seven full-tile roster portraits");
         watchArchive();

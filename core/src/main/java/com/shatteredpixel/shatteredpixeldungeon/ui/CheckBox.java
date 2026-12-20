@@ -68,6 +68,7 @@ public class CheckBox extends RedButton {
 		if (checked != value) {
 			checked = value;
 			icon.copy( Icons.get( checked ? Icons.CHECKED : Icons.UNCHECKED ) );
+			textColor(checked ? 0x95F5D6 : 0xFFFFFF);
 		}
 	}
 	

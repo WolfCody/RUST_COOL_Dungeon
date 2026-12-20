@@ -141,7 +141,7 @@ public class WndHeroInfo extends WndTabbed {
 		public HeroInfoTab(HeroClass cls){
 			super();
 			title = PixelScene.renderTextBlock(Messages.titleCase(cls.title()), 9);
-			title.hardlight(TITLE_COLOR);
+			title.hardlight(OperatorPortrait.accent(cls));
 			add(title);
 
 			String[] desc_entries = cls.desc().split("\n\n");
@@ -197,7 +197,7 @@ public class WndHeroInfo extends WndTabbed {
 		public TalentInfoTab( HeroClass cls ){
 			super();
 			title = PixelScene.renderTextBlock(Messages.titleCase(Messages.get(WndHeroInfo.class, "talents")), 9);
-			title.hardlight(TITLE_COLOR);
+			title.hardlight(OperatorPortrait.accent(cls));
 			add(title);
 
 			message = PixelScene.renderTextBlock(Messages.get(WndHeroInfo.class, "talents_msg"), 6);
@@ -235,7 +235,7 @@ public class WndHeroInfo extends WndTabbed {
 		public SubclassInfoTab( HeroClass cls ){
 			super();
 			title = PixelScene.renderTextBlock(Messages.titleCase(Messages.get(WndHeroInfo.class, "subclasses")), 9);
-			title.hardlight(TITLE_COLOR);
+			title.hardlight(OperatorPortrait.accent(cls));
 			add(title);
 
 			message = PixelScene.renderTextBlock(Messages.get(WndHeroInfo.class, "subclasses_msg"), 6);
@@ -295,7 +295,7 @@ public class WndHeroInfo extends WndTabbed {
 		public ArmorAbilityInfoTab(HeroClass cls){
 			super();
 			title = PixelScene.renderTextBlock(Messages.titleCase(Messages.get(WndHeroInfo.class, "abilities")), 9);
-			title.hardlight(TITLE_COLOR);
+			title.hardlight(OperatorPortrait.accent(cls));
 			add(title);
 
 			message = PixelScene.renderTextBlock(Messages.get(WndHeroInfo.class, "abilities_msg"), 6);
