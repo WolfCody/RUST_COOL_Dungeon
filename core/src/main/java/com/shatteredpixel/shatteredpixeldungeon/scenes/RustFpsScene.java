@@ -1,4 +1,5 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
+import com.shatteredpixel.shatteredpixeldungeon.items.quest.CeremonialCandle;
 import com.watabou.noosa.Gizmo;
 import com.shatteredpixel.shatteredpixeldungeon.QuickSlot;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -3795,6 +3796,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private static final int INTERACTION_SHELF = 14;
+    private static final int INTERACTION_CANDLE = 16;
     private static final int INTERACTION_ALCHEMY = 15;
     private static final int INTERACTION_LIFT = 13;
     private static final int INTERACTION_JUKEBOX = 12;
@@ -3833,6 +3835,13 @@ public final class RustFpsScene extends PixelScene {
                 || Dungeon.level == null || Dungeon.hero == null
                 || !activeLevelSnapshot.isCurrentFloor()) {
             return null;
+        }
+
+        int socket = Dungeon.hero.pos;
+        if (CeremonialCandle.atSocket(socket) && !CeremonialCandle.occupied(socket)) {
+            Item candle = Dungeon.hero.belongings.getItem(CeremonialCandle.class);
+            if (candle != null) return new FpsInteractionTarget(socket, INTERACTION_CANDLE,
+                    packText("ritual_light"), null, null, candle);
         }
 
         int lift = (int)state[RustFpsBridge.LIFT_ACTION];
@@ -4053,6 +4062,14 @@ public final class RustFpsScene extends PixelScene {
             return false;
         }
 
+        if (target.kind == INTERACTION_CANDLE) {
+            if (!(target.pickup instanceof CeremonialCandle) || target.cell != Dungeon.hero.pos
+                    || !Dungeon.hero.belongings.contains(target.pickup)
+                    || !placeRitualCandle(target.pickup, Dungeon.hero.belongings.backpack)) return false;
+            Item.updateQuickslot();
+            showFpsHudFeedback(backpackStatus);
+            return true;
+        }
         if (target.kind == INTERACTION_DUNGEON_UI) {
             return openCampaignDialogue(target);
         }
@@ -4631,6 +4648,24 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
+    private boolean placeRitualCandle(Item item, Bag bag) {
+        int cell = Dungeon.hero.pos;
+        if (!CeremonialCandle.atSocket(cell) || CeremonialCandle.occupied(cell)
+                || activeLevelSnapshot == null || !activeLevelSnapshot.hasReservedEnemySlots()) {
+            backpackStatus = packText("ritual_busy");
+            return false;
+        }
+        CeremonialCandle candle = (CeremonialCandle)item.detach(bag);
+        if (candle == null) {
+            backpackStatus = packText("detach");
+            return false;
+        }
+        Dungeon.level.drop(candle, cell);
+        candle.placedInFps();
+        backpackStatus = packText("ritual_lit");
+        return true;
+    }
+
     private void dropSelectedBackpackItem() {
         if (rejectSleepingAction()) return;
         Item item = selectedBackpackItem();
@@ -4654,8 +4689,10 @@ public final class RustFpsScene extends PixelScene {
 
         // A full backpack causes EquipableItem.doUnequip() to place the item
         // directly on the floor. Do not detach or drop it a second time.
-        if (backpackView.items.contains(item)) {
-            Item dropped = item.detachAll(backpackView);
+        if (item instanceof CeremonialCandle && CeremonialCandle.atSocket(hero.pos)) {
+            if (!placeRitualCandle(item, backpackView)) return;
+        } else if (backpackView.items.contains(item)) {
+            Item dropped = item instanceof CeremonialCandle ? item.detach(backpackView) : item.detachAll(backpackView);
             if (dropped == null) {
                 backpackStatus = packText("detach");
                 return;
@@ -4664,7 +4701,7 @@ public final class RustFpsScene extends PixelScene {
             if (heap != null && heap.sprite != null) {
                 heap.sprite.drop(hero.pos);
             }
-            backpackStatus = packText("dropped");
+            backpackStatus = packText(dropped instanceof CeremonialCandle ? "ritual_hint" : "dropped");
         } else {
             backpackStatus = packText("full_drop");
         }

@@ -120,6 +120,32 @@ public class CeremonialCandle extends Item {
 		return super.emitter();
 	}
 
+	public static boolean hasRitualSite() {
+		return Dungeon.level instanceof PrisonLevel && ritualPos > 0
+				&& ritualPos < Dungeon.level.length()
+				&& ((PrisonLevel) Dungeon.level).room(ritualPos) instanceof RitualSiteRoom;
+	}
+
+	public static boolean atSocket(int cell) {
+		return Dungeon.level instanceof PrisonLevel && (Math.abs(cell - ritualPos) == Dungeon.level.width()
+				|| (Math.abs(cell - ritualPos) == 1 && cell / Dungeon.level.width() == ritualPos / Dungeon.level.width()))
+				&& hasRitualSite();
+	}
+
+	public static boolean occupied(int cell) {
+		Heap heap = Dungeon.level.heaps.get(cell);
+		if (heap != null) {
+			if (heap.type != Heap.Type.HEAP) return true;
+			for (Item item : heap.items) if (item instanceof CeremonialCandle) return true;
+		}
+		return false;
+	}
+
+	public void placedInFps() {
+		aflame = false;
+		checkCandles();
+	}
+
 	private static void checkCandles(){
 		if (!(Dungeon.level instanceof RegularLevel)){
 			return;
@@ -144,7 +170,7 @@ public class CeremonialCandle extends Item {
 					if (i instanceof CeremonialCandle){
 						if (!((CeremonialCandle) i).aflame) {
 							((CeremonialCandle) i).aflame = true;
-							h.sprite.view(h).place(h.pos);
+							if (h.hasRenderSprite()) h.sprite.view(h).place(h.pos);
 						}
 						foundCandle = true;
 					}
@@ -192,6 +218,7 @@ public class CeremonialCandle extends Item {
 				((PrisonLevel) Dungeon.level).updateWandmakerQuestMusic();
 			}
 
+			if (com.shatteredpixel.shatteredpixeldungeon.scenes.RustFpsScene.hostsCampaignPickup()) return;
 			for (int i : PathFinder.NEIGHBOURS9){
 				CellEmitter.get(ritualPos+i).burst(ElmoParticle.FACTORY, 10);
 			}

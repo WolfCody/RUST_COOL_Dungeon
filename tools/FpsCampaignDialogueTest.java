@@ -1,5 +1,7 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Elemental;
+import com.shatteredpixel.shatteredpixeldungeon.items.quest.CeremonialCandle;
 import com.shatteredpixel.shatteredpixeldungeon.*;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Bleeding;
@@ -235,6 +237,50 @@ public final class FpsCampaignDialogueTest {
         input.touchUp(390,400,0,0);
         drain();
         check(RustFpsScene.isCampaignDialogueOpen(),"town sale failed to pause FPS");
+    }
+
+    static void ritual() throws Exception {
+        for (int seed=1; seed<=40; seed++) {
+            initFloor(9, seed);
+            if (CeremonialCandle.hasRitualSite()) break;
+        }
+        check(CeremonialCandle.hasRitualSite(), "missing wandmaker ritual");
+        int center=CeremonialCandle.ritualPos, w=Dungeon.level.width();
+        var candles = new CeremonialCandle();
+        candles.quantity(4);
+        Dungeon.hero.belongings.backpack.items.add(candles);
+        var floor=FpsLevelSnapshot.captureCurrentFloor();
+        try (var bridge=new RustFpsBridge(floor)) {
+            var fps=attachFps(floor,bridge);
+            sampleInnPlayer(floor,bridge);
+            method(RustFpsScene.class,"setInventoryOpen",boolean.class).invoke(fps,true);
+            var selected=field(RustFpsScene.class,"selectedBackpackReference");
+            var drop=method(RustFpsScene.class,"dropSelectedBackpackItem");
+            for (int cell : new int[]{center-w,center+1,center+w,center-1}) {
+                Dungeon.hero.pos=cell;
+                if (cell==center-1) {
+                    var action=method(RustFpsScene.class,"currentInteractionTarget",float[].class).invoke(fps,bridge.state());
+                    var use=method(RustFpsScene.class,"performFpsInteraction",action.getClass());
+                    check((boolean)use.invoke(fps,action),"light candle action");
+                    check(!(boolean)use.invoke(fps,action),"replayed stale action");
+                    method(RustFpsScene.class,"syncCampaignWorldAfterInventoryMutation").invoke(fps);
+                    continue;
+                }
+                selected.set(fps,candles);
+                drop.invoke(fps);
+                if (cell==center-w) {
+                    check(candles.quantity()==3 && CeremonialCandle.occupied(cell),"stack loss");
+                    selected.set(fps,candles);
+                    Dungeon.hero.pos=cell;
+                    drop.invoke(fps);
+                    check(candles.quantity()==3,"duplicate candle debit");
+                }
+            }
+            var fire=mob(Elemental.NewbornFireElemental.class);
+            check(fire!=null && java.util.Arrays.asList(floor.enemyRefs).contains(fire),"elemental missing from FPS");
+            check(!Dungeon.hero.belongings.contains(candles) && !CeremonialCandle.occupied(center-w),"ritual cleanup");
+        }
+        System.out.println("PASS Wandmaker candle stack, duplicate placement and FPS summon");
     }
 
     static void townTrade() throws Exception {
@@ -908,6 +954,7 @@ public final class FpsCampaignDialogueTest {
     public static void main(String[] args)throws Exception {
         boot(args[0]);
         try {
+            ritual();
             townTrade();
             surfaceInnVisibility();
             crippleStairHandoff(true);

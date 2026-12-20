@@ -1,5 +1,7 @@
 package com.shatteredpixel.shatteredpixeldungeon.fps;
 
+import com.shatteredpixel.shatteredpixeldungeon.items.quest.CeremonialCandle;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Elemental;
 import com.badlogic.gdx.utils.IntMap;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Charm;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfSirensSong;
@@ -67,7 +69,7 @@ public final class FpsLevelSnapshot {
 
     /** Exact generated Level instance whose campaign snapshot this FPS session owns. */
     private final Level sourceLevel;
-    private final boolean wraithRoster;
+    private final boolean summonRoster;
     // FPS-only, non-persistent render probe on a reserved clear courtyard.
     private final boolean surfaceCarEnabled;
     private static final int CAR_X = 10, CAR_W = 4, CAR_H = 2;
@@ -149,11 +151,11 @@ public final class FpsLevelSnapshot {
                              boolean[] ballisticaSolid, boolean[] passable, boolean[] avoid,
                              int[] staticOccupiedCells,
                              int[] enemyData, Mob[] enemyRefs, Mob reservedGhostBoss, int totalEnemies,
-                             boolean wraithRoster,
+                             boolean summonRoster,
                              int[] itemData, int totalItemHeaps,
                              int[] backpackData, String[] backpackNames) {
         this.sourceLevel = sourceLevel;
-        this.wraithRoster = wraithRoster;
+        this.summonRoster = summonRoster;
         this.width = width;
         this.height = height;
         this.worldSeed = worldSeed;
@@ -377,6 +379,8 @@ public final class FpsLevelSnapshot {
             reserve = Math.min(MAX_RESERVED_WRAITHS, reserve + heap.possibleOpeningWraiths());
             if (reserve == MAX_RESERVED_WRAITHS) break;
         }
+        // Reserve independently of chest wraiths, including after a mid-ritual save.
+        if (CeremonialCandle.hasRitualSite()) reserve++;
         int slotCount = usesDynamicBossRoster(level) ? MAX_ENEMIES
                 : Math.min(MAX_ENEMIES, selectedCount + reserve);
         int[] enemyData = new int[ENEMY_RECORDS_START + slotCount * ENEMY_STRIDE];
@@ -943,10 +947,10 @@ public final class FpsLevelSnapshot {
     // emitted with zero HP before it can be reused, clearing its native AI.
     public void refreshEnemyRoster() {
         boolean bossRoster = usesDynamicBossRoster(sourceLevel);
-        if (!bossRoster && !wraithRoster) return;
+        if (!bossRoster && !summonRoster) return;
         int slot = 0;
         for (Mob mob : sourceLevel.mobs) {
-            if ((!bossRoster && !(mob instanceof Wraith))
+            if ((!bossRoster && !(mob instanceof Wraith) && !(mob instanceof Elemental.NewbornFireElemental))
                     || !mob.isAlive() || mob.alignment != Char.Alignment.ENEMY
                     || mob.pos < 0 || mob.pos >= width * height
                     || (sourceLevel.solid[mob.pos] && !isCityThrone(sourceLevel, mob.pos))) continue;
@@ -972,7 +976,7 @@ public final class FpsLevelSnapshot {
     public boolean canHostOpeningWraiths(Heap heap) {
         int needed = heap.possibleOpeningWraiths();
         if (needed == 0) return true;
-        if (!wraithRoster && !usesDynamicBossRoster(sourceLevel)) return false;
+        if (!summonRoster && !usesDynamicBossRoster(sourceLevel)) return false;
         for (Mob mob : enemyRefs) {
             if (mob == null && --needed == 0) return true;
         }
