@@ -1,5 +1,5 @@
 //! DZW_SWORD recordings, decoded once. Every action advances its own take.
-use dungeon_audio::live::{BladeSound, Cue, BLADE_COUNTER};
+use dungeon_audio::live::{BladeSound, Cue, KatanaCue, BLADE_COUNTER};
 use kira::sound::static_sound::StaticSoundData;
 use std::io::Cursor;
 
@@ -11,7 +11,64 @@ struct Takes {
     alternate: bool,
 }
 
-pub(super) struct BladeBank(Vec<Takes>, [StaticSoundData; 2]);
+pub(super) struct BladeBank(Vec<Takes>, [StaticSoundData; 2], KatanaBank);
+
+struct KatanaBank {
+    draw: StaticSoundData,
+    sweep: [StaticSoundData; 2],
+    clang: [StaticSoundData; 2],
+    next_sweep: usize,
+    next_clang: usize,
+}
+
+impl KatanaBank {
+    fn decode() -> Result<Self, String> {
+        fn load(bytes: &[u8]) -> Result<StaticSoundData, String> {
+            let mut voice = StaticSoundData::from_cursor(Cursor::new(bytes))
+                .map_err(|e| format!("Cannot decode Red Moon katana: {e}"))?;
+            if voice.sample_rate != 48_000 || !(9_600..=19_200).contains(&voice.num_frames()) {
+                return Err("Invalid Red Moon katana cue".into());
+            }
+            // Lossy decoder pre-ringing can introduce a tiny nonzero edge.
+            let frames = std::sync::Arc::make_mut(&mut voice.frames);
+            let last = frames.len() - 1;
+            for i in 0..96 {
+                let gain = i as f32 / 96.0;
+                frames[i] *= gain;
+                frames[last - i] *= gain;
+            }
+            Ok(voice.volume(-2.0))
+        }
+        macro_rules! cue {
+            ($stem:literal) => {
+                load(include_bytes!(concat!(
+                    "../assets/red_moon_katana/",
+                    $stem,
+                    ".ogg"
+                )))?
+            };
+        }
+        Ok(Self {
+            draw: cue!("draw_01"),
+            sweep: [cue!("sweep_01"), cue!("sweep_02")],
+            clang: [cue!("clang_01"), cue!("clang_02")],
+            next_sweep: 0,
+            next_clang: 0,
+        })
+    }
+
+    fn take(&mut self, code: u32) -> Option<StaticSoundData> {
+        let (voices, next) = match code {
+            x if x == KatanaCue::Draw as u32 => return Some(self.draw.clone()),
+            x if x == KatanaCue::Sweep as u32 => (&self.sweep, &mut self.next_sweep),
+            x if x == KatanaCue::Clang as u32 => (&self.clang, &mut self.next_clang),
+            _ => return None,
+        };
+        let voice = voices[*next].clone();
+        *next ^= 1;
+        Some(voice)
+    }
+}
 
 impl BladeBank {
     pub(super) fn decode() -> Result<Self, String> {
@@ -56,6 +113,7 @@ impl BladeBank {
         Ok(Self(
             groups,
             std::array::from_fn(|i| crate::signature::bells(i == 1)),
+            KatanaBank::decode()?,
         ))
     }
 
@@ -73,6 +131,9 @@ impl BladeBank {
         let boss = (extra >> dungeon_audio::live::BOSS_CUE_SHIFT) & 15;
         if matches!(boss, 9 | 10) {
             play(self.1[(boss - 9) as usize].clone());
+        }
+        if let Some(voice) = self.2.take(boss) {
+            play(voice);
         }
         for group in &mut self.0 {
             let local = extra & group.cue as u32 != 0;
@@ -134,6 +195,42 @@ mod tests {
             let mut rates = Vec::new();
             bank.emit(u64::from(flags) << 24, |v| rates.push(v.sample_rate));
             assert_eq!(rates, [24000, 48000]);
+        }
+    }
+
+    #[test]
+    fn moon_katana_uses_distinct_cues_and_preserves_player_audio() {
+        let mut bank = BladeBank::decode().unwrap();
+        for (cue, frames) in [
+            (KatanaCue::Draw, 17280),
+            (KatanaCue::Sweep, 10560),
+            (KatanaCue::Clang, 16320),
+        ] {
+            let old = BladeSound::Raise as u32 | dungeon_audio::live::WF516_RELOAD;
+            let extra = cue.event(old);
+            assert_eq!(extra as f32 as u32, extra);
+            assert_eq!(extra & !(15 << dungeon_audio::live::BOSS_CUE_SHIFT), old);
+            let mut previous = None;
+            for _ in 0..2 {
+                let mut heard = Vec::new();
+                bank.emit(u64::from(extra) << 24, |voice| heard.push(voice));
+                assert_eq!(heard.len(), 2);
+                let voice = &heard[0];
+                assert_eq!(voice.num_frames(), frames);
+                let peak = voice
+                    .frames
+                    .iter()
+                    .map(|f| f.left.abs())
+                    .fold(0.0, f32::max);
+                assert!((0.48..0.72).contains(&peak));
+                assert!(voice.frames[0].left.abs() < 0.005);
+                assert!(voice.frames.last().unwrap().left.abs() < 0.005);
+                let sample = voice.frames[2000].left;
+                if let Some(last) = previous {
+                    assert_eq!(last == sample, cue == KatanaCue::Draw);
+                }
+                previous = Some(sample);
+            }
         }
     }
 

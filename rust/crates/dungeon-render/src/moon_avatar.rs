@@ -1437,7 +1437,7 @@ fn write_rig(
             .into_iter()
             .chain([yaw, phase, time])
             .all(f32::is_finite)
-        || !(0..=57).contains(&action)
+        || (!(0..=57).contains(&action) && !(action == 58 && combat.is_some()))
     {
         return false;
     }
@@ -1487,6 +1487,31 @@ fn write_rig(
                     .mix(plant, stage.greatsword_to_altar)
                     .mix(draw, stage.katana_draw)
                     .mix(ready, smooth((*t - 0.91) / 0.09));
+            } else if action == 58 {
+                let ready = pose(8, 1., clock);
+                let crossing = Pose {
+                    hand: [0.33, 0.39, 1.19],
+                    free: [-0.34, 0.35, 1.15],
+                    angles: [-1.17, 0.57, 0.23],
+                    spine: [-0.04, 0.12, 0.0],
+                    nod: 0.17,
+                    drop: 0.055,
+                    stride: 0.12,
+                    support: 0.,
+                    ..ready
+                };
+                let released = Pose {
+                    hand: [0.45, 0.25, 1.11],
+                    free: [-0.43, 0.22, 1.09],
+                    angles: [0.54, 0.22, -0.2],
+                    spine: [0.12, -0.02, -0.04],
+                    nod: -0.12,
+                    ..ready
+                };
+                p = ready
+                    .mix(crossing, smooth(*t / 0.32))
+                    .mix(released, smooth((*t - 0.58) / 0.29))
+                    .mix(ready, smooth((*t - 0.87) / 0.13));
             } else if action == 57 {
                 let reclaim = Pose {
                     free: [-0.15, 0.44, 1.26],
@@ -1527,7 +1552,7 @@ fn write_rig(
                 p.angles[2] += 0.32 * arc;
                 p.spine[0] -= 0.15 * arc;
             }
-            if *boss_phase == 3 && !matches!(action, 57 | 36..=39 | 47..=49) {
+            if *boss_phase >= 3 && !matches!(action, 57 | 58 | 36..=39 | 47..=49) {
                 let swing = if matches!(action, 9 | 11 | 13 | 19 | 51 | 54 | 56) {
                     (PI * phase.clamp(0., 1.)).sin()
                 } else {

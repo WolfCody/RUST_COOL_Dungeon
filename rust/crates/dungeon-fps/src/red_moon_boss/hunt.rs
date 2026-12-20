@@ -31,13 +31,13 @@ impl RedMoonBoss {
         } else {
             0.
         };
-        s.warning + delay - 0.06 * (self.phase - 1) as f32
+        s.warning + delay - 0.06 * (self.combat_tier() - 1) as f32
     }
 
     pub(super) fn feint_sign(&self) -> f32 {
         // Step across a habitual escape lane. The three observations stay
         // unchanged through the entire feint, even if the player reverses.
-        match self.read.side() {
+        match self.read_side() {
             v if v != 0. => v,
             _ if self.decisions & 1 == 0 => 1.,
             _ => -1.,
@@ -129,7 +129,7 @@ impl RedMoonBoss {
             sum += value * chance;
             weight += chance;
         }
-        (sum / weight - 0.5) * (6. + self.phase as f32)
+        (sum / weight - 0.5) * (6. + self.combat_tier() as f32)
     }
 }
 
