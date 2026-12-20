@@ -113,7 +113,7 @@ public class ScrollingGridPane extends ScrollPane {
 						if (separators.size() > sepsUsed){
 							sep = separators.get(sepsUsed++);
 						} else {
-							sep = new ColorBlock(1, 1, 0xFF222222);
+							sep = new ColorBlock(1, 1, 0xFF345459);
 							separators.add(sep);
 							content.add(sep);
 							sepsUsed++;
@@ -201,7 +201,7 @@ public class ScrollingGridPane extends ScrollPane {
 
 		@Override
 		protected void createChildren() {
-			bg = new ColorBlock( 1, 1, 0x9953564D);
+			bg = new ColorBlock( 1, 1, 0xCC1A383C);
 			add(bg);
 		}
 

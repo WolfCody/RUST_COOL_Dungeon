@@ -138,7 +138,7 @@ public class ScrollingListPane extends ScrollPane {
 			label = PixelScene.renderTextBlock( 7 );
 			add( label );
 
-			line = new ColorBlock( 1, 1, 0xFF222222);
+			line = new ColorBlock( 1, 1, 0xFF345459);
 			add(line);
 
 		}
@@ -180,7 +180,7 @@ public class ScrollingListPane extends ScrollPane {
 			label.hardlight(Window.TITLE_COLOR);
 			add( label );
 
-			line = new ColorBlock( 1, 1, 0xFF222222);
+			line = new ColorBlock( 1, 1, 0xFF345459);
 			add(line);
 
 		}

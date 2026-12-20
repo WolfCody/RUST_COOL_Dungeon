@@ -1,7 +1,7 @@
 //! RGBA8888 nine-patches for the campaign UI. Coordinates match Chrome.java.
 //! Only the outer, non-stretching margins carry detail.
 const WIDTH: usize = 64;
-const HEIGHT: usize = 40;
+const HEIGHT: usize = 74;
 const MINT: u32 = 0x70efda;
 const PANEL: u32 = 0x102124;
 
@@ -62,6 +62,32 @@ pub fn atlas() -> Vec<u8> {
                 }
             });
         }
+        // Tag is multiplied by the action colour. Keep the highlight neutral.
+        tile(0, 28, 16, 14, &|i, j| match (i, j) {
+            (0, _) | (_, 0) => 0xffffff,
+            (15, _) | (_, 13) => 0x363636,
+            _ => 0x979797,
+        });
+        // TextField uses black glyphs and a dark caret. The last column
+        // stays transparent for image-only buttons and the radial menu.
+        tile(34, 31, 9, 9, &|i, j| match (i, j) {
+            (0 | 8, _) | (_, 0 | 8) => 0x427873,
+            (_, 7) => MINT,
+            _ => 0xd5f6ed,
+        });
+        for x in [0, 32] {
+            tile(x, 42, 32, 32, &|i, j| {
+                let dx = i.min(31 - i);
+                let dy = j.min(31 - j);
+                match (dx, dy) {
+                    (0, _) | (_, 0) => 0x345459,
+                    (1, 1..=3) | (1..=3, 1) => MINT,
+                    (_, 5) if x == 32 => 0x285354,
+                    (4, 4) if x == 0 => MINT,
+                    _ => PANEL,
+                }
+            });
+        }
     }
     for (x, alpha) in [(43, 212), (52, 238)] {
         for y in 22..31 {
@@ -79,7 +105,7 @@ mod tests {
     #[test]
     fn skin_preserves_reading_surfaces_and_action_cues() {
         let data = atlas();
-        assert_eq!(data.len(), 64 * 40 * 4);
+        assert_eq!(data.len(), 64 * 74 * 4);
         let rgba = |x: usize, y: usize| {
             let start = (y * WIDTH + x) * 4;
             u32::from_be_bytes(data[start..start + 4].try_into().unwrap())
@@ -91,5 +117,9 @@ mod tests {
         assert_eq!(rgba(13, 22), 0xff8278ff);
         assert_ne!(rgba(21, 34), rgba(29, 34));
         assert_eq!(rgba(47, 26) & 255, 212);
+        assert_eq!(rgba(63, 40), 0);
+        assert_eq!(rgba(38, 35), 0xd5f6edff);
+        assert_eq!(rgba(48, 58), 0x102124ff);
+        assert_eq!(rgba(0, 28), 0xffffffff);
     }
 }

@@ -27,7 +27,8 @@ import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.Rankings;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
-import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
+import com.shatteredpixel.shatteredpixeldungeon.ui.OperatorPortrait;
+import com.watabou.noosa.ColorBlock;
 import com.shatteredpixel.shatteredpixeldungeon.effects.Flare;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSprite;
@@ -192,9 +193,9 @@ public class RankingsScene extends PixelScene {
 		
 		private static final float GAP	= 4;
 		
-		private static final int[] TEXT_WIN	= {0xFFFF88, 0xB2B25F};
-		private static final int[] TEXT_LOSE= {0xDDDDDD, 0x888888};
-		private static final int FLARE_WIN	= 0x888866;
+		private static final int[] TEXT_WIN	= {0x95F5D6, 0x70DDC8};
+		private static final int[] TEXT_LOSE= {0xE1EAE4, 0xA2C7C6};
+		private static final int FLARE_WIN	= 0x34786B;
 		private static final int FLARE_LOSE	= 0x666666;
 		
 		private Rankings.Record rec;
@@ -206,6 +207,7 @@ public class RankingsScene extends PixelScene {
 		private Image steps;
 		private BitmapText depth;
 		private Image classIcon;
+		private ColorBlock panel;
 		private BitmapText level;
 		
 		public Record( int pos, boolean latest, Rankings.Record rec ) {
@@ -272,11 +274,11 @@ public class RankingsScene extends PixelScene {
 				add(level);
 			}
 			
-			classIcon.copy( Icons.get( rec.heroClass ) );
-			if (rec.heroClass == HeroClass.ROGUE){
-				//cloak of shadows needs to be brightened a bit
-				classIcon.brightness(2f);
-			}
+			OperatorPortrait.show(classIcon, rec.heroClass);
+			classIcon.scale.set(16f / classIcon.width);
+			if (rec.herolevel != 0) classIcon.alpha(.55f);
+			panel = new ColorBlock(1, 1, latest ? 0xFF1E4849 : odd == 0 ? 0xF0163034 : 0xF0102226);
+			addToBack(panel);
 		}
 		
 		@Override
@@ -308,6 +310,9 @@ public class RankingsScene extends PixelScene {
 			
 			super.layout();
 			
+			panel.x = x;
+			panel.y = y;
+			panel.size(width, height - 1);
 			shield.x = x + (16 - shield.width) / 2f;
 			shield.y = y + (height - shield.height) / 2f;
 			align(shield);
@@ -324,8 +329,8 @@ public class RankingsScene extends PixelScene {
 			classIcon.y = shield.y + (16 - classIcon.height())/2f;
 			align(classIcon);
 
-			level.x = classIcon.x + (classIcon.width - level.width()) / 2f;
-			level.y = classIcon.y + (classIcon.height - level.height()) / 2f + 1;
+			level.x = classIcon.x + (classIcon.width() - level.width()) / 2f;
+			level.y = classIcon.y + (classIcon.height() - level.height()) / 2f + 1;
 			align(level);
 
 			steps.x = x + width - 32 + (16 - steps.width())/2f;
@@ -341,11 +346,14 @@ public class RankingsScene extends PixelScene {
 			align(desc);
 		}
 
-		//TODO these elements should have a background or something so they are more clearly buttons
-		// (a bit like games in progress)
+		@Override
+		protected void onPointerUp() {
+			panel.resetColor();
+		}
 
 		@Override
 		protected void onPointerDown() {
+			panel.brightness(1.4f);
 			Sample.INSTANCE.play( Assets.Sounds.CLICK );
 		}
 

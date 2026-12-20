@@ -39,7 +39,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.trinkets.Trinket;
 import com.shatteredpixel.shatteredpixeldungeon.items.wands.Wand;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
-import com.shatteredpixel.shatteredpixeldungeon.sprites.HeroSprite;
+import com.shatteredpixel.shatteredpixeldungeon.ui.OperatorPortrait;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.ui.BadgesGrid;
@@ -172,9 +172,9 @@ public class WndRanking extends WndTabbed {
 			}
 			
 			IconTitle title = new IconTitle();
-			title.icon( HeroSprite.avatar( record.heroClass, record.armorTier ) );
+			title.icon( OperatorPortrait.badge(record.heroClass) );
 			title.label( Messages.get(this, "title", record.herolevel, heroClass ).toUpperCase( Locale.ENGLISH ) );
-			title.color(Window.TITLE_COLOR);
+			title.color(OperatorPortrait.accent(record.heroClass));
 			title.setRect( 0, 0, WIDTH, 0 );
 			add( title );
 
@@ -540,7 +540,7 @@ public class WndRanking extends WndTabbed {
 		@Override
 		protected void createChildren() {
 			
-			bg = new ColorBlock( 28, HEIGHT, 0x9953564D );
+			bg = new ColorBlock( 28, HEIGHT, 0xCC1A383C );
 			add( bg );
 			
 			slot = new ItemSlot();
@@ -607,7 +607,7 @@ public class WndRanking extends WndTabbed {
 
 		@Override
 		protected void createChildren() {
-			bg = new ColorBlock( 1, 1, 0x9953564D );
+			bg = new ColorBlock( 1, 1, 0xCC1A383C );
 			add( bg );
 
 			super.createChildren();

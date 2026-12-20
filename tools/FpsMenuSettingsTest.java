@@ -207,15 +207,22 @@ public final class FpsMenuSettingsTest {
         }
         check(seen == 7, "missing portraits");
         var panel = Chrome.get(Chrome.Type.WINDOW);
-        check(panel.texture.width == 64 && panel.texture.height == 40, "missing Rust skin");
+        check(panel.texture.width == 64 && panel.texture.height == 74, "missing Rust skin");
         check(panel.marginHor() == 12 && panel.marginVer() == 12, "dialog margins");
-        for (var type : new Chrome.Type[]{Chrome.Type.TAB_SET, Chrome.Type.TAB_SELECTED,
-                Chrome.Type.TAB_UNSELECTED, Chrome.Type.DANGER_BUTTON, Chrome.Type.RED_BUTTON,
-                Chrome.Type.GREY_BUTTON_TR, Chrome.Type.WINDOW_SILVER}) {
+        for (var type : Chrome.Type.values()) {
             check(Chrome.get(type).texture == panel.texture, "unshared skin " + type);
         }
         check(panel.texture.getPixel(12,22) == 0xffff8278, "erase warning edge");
         for (var hero : HeroClass.values()) {
+            var record = new com.shatteredpixel.shatteredpixeldungeon.Rankings.Record();
+            record.heroClass = hero;
+            record.herolevel = 12;
+            record.customSeed = "";
+            var row = new RankingsScene.Record(0, false, record);
+            row.setRect(0, 0, 160, 18);
+            var badge = (com.watabou.noosa.Image)field(row.getClass(), "classIcon").get(row);
+            check(Math.abs(badge.width()-16) < .1f && badge.x < 160, "ranking avatar overflow");
+            row.destroy();
             var info = new WndHeroInfo(hero);
             roster.add(info);
             info.select(1);

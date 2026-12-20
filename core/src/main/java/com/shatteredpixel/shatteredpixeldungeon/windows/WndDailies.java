@@ -108,7 +108,7 @@ public class WndDailies extends Window {
 		for (long l : dates) {
 			if (first) top += 2;
 
-			ColorBlock sep = new ColorBlock(WIDTH, 1, 0xFF000000);
+			ColorBlock sep = new ColorBlock(WIDTH, 1, 0xFF345459);
 			sep.y = top - 3 - (first ? 2 : 0);
 			content.add(sep);
 

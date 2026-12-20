@@ -443,7 +443,7 @@ public class WndJournal extends WndTabbed {
 					r.setPos(left, top);
 					left += r.width() + spacing;
 					if (!toAddThisRow.isEmpty()) {
-						ColorBlock spacer = new ColorBlock(1, 16, 0xFF222222);
+						ColorBlock spacer = new ColorBlock(1, 16, 0xFF345459);
 						spacer.y = top;
 						spacer.x = left - spacing / 2 - 0.5f;
 						PixelScene.align(spacer);
@@ -458,7 +458,7 @@ public class WndJournal extends WndTabbed {
 				}
 				
 				if (!toAdd.isEmpty() && toAdd.get(0) != null) {
-					ColorBlock spacer = new ColorBlock(width(), 1, 0xFF222222);
+					ColorBlock spacer = new ColorBlock(width(), 1, 0xFF345459);
 					spacer.y = top + 16;
 					spacer.x = 0;
 					content.add(spacer);

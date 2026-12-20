@@ -121,12 +121,12 @@ public class WndUpgrade extends Window {
 
 		// *** Sprites, showing item at current level and with +1 ***
 
-		ColorBlock bg1 = new ColorBlock(ITEMSLOT_SIZE, ITEMSLOT_SIZE, 0x9953564D);
+		ColorBlock bg1 = new ColorBlock(ITEMSLOT_SIZE, ITEMSLOT_SIZE, 0xCC1A383C);
 		bg1.x = COL_2 - ITEMSLOT_SIZE/2f;
 		bg1.y = message.bottom() + 2*GAP;
 		add(bg1);
 
-		ColorBlock bg2 = new ColorBlock(ITEMSLOT_SIZE, ITEMSLOT_SIZE, 0x9953564D);
+		ColorBlock bg2 = new ColorBlock(ITEMSLOT_SIZE, ITEMSLOT_SIZE, 0xCC1A383C);
 		bg2.x = COL_3 - ITEMSLOT_SIZE/2f;
 		bg2.y = message.bottom() + 2*GAP;
 		add(bg2);
@@ -339,13 +339,13 @@ public class WndUpgrade extends Window {
 		}
 
 		//visual separators for each column
-		ColorBlock sep = new ColorBlock(1, 1, 0xFF222222);
+		ColorBlock sep = new ColorBlock(1, 1, 0xFF345459);
 		sep.size(1, bottom - message.bottom());
 		sep.x = WIDTH/2f;
 		sep.y = message.bottom() + GAP;
 		add(sep);
 
-		sep = new ColorBlock(1, 1, 0xFF222222);
+		sep = new ColorBlock(1, 1, 0xFF345459);
 		sep.size(1, bottom - message.bottom());
 		sep.x = 3*WIDTH/4f;
 		sep.y = message.bottom() + GAP;

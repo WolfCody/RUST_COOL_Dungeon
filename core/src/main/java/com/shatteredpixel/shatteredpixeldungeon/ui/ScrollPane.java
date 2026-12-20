@@ -40,7 +40,7 @@ import com.watabou.utils.Signal;
 
 public class ScrollPane extends Component {
 
-	protected static final int THUMB_COLOR		= 0xFF7b8073;
+	protected static final int THUMB_COLOR		= 0xFF70DDC8;
 	protected static final float THUMB_ALPHA	= 0.5f;
 
 	protected PointerController controller;

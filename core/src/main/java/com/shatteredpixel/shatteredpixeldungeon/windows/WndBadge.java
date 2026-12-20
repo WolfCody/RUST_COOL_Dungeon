@@ -48,7 +48,7 @@ public class WndBadge extends Window {
 		title.maxWidth(MAX_WIDTH - MARGIN * 2);
 		title.align(RenderedTextBlock.CENTER_ALIGN);
 		title.hardlight(TITLE_COLOR);
-		if (!unlocked) title.hardlight( 0x888822 );
+		if (!unlocked) title.hardlight( 0x80A7A3 );
 		add(title);
 
 		String desc = badge.desc();
@@ -62,8 +62,8 @@ public class WndBadge extends Window {
 		info.maxWidth(MAX_WIDTH - MARGIN * 2);
 		info.align(RenderedTextBlock.CENTER_ALIGN);
 		if (!unlocked) {
-			info.hardlight( 0x888888 );
-			info.setHightlighting( true, 0x888822 );
+			info.hardlight( 0x97ABA9 );
+			info.setHightlighting( true, 0x80A7A3 );
 		}
 		add(info);
 		

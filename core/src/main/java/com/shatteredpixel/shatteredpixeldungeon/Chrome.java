@@ -62,23 +62,22 @@ public class Chrome {
 			unavailable = true;
 			return null;
 		}
-		if (rgba == null || rgba.length != 64 * 40 * 4) return null;
-		skin = new Pixmap(64, 40, Pixmap.Format.RGBA8888);
+		if (rgba == null || rgba.length != 64 * 74 * 4) return null;
+		skin = new Pixmap(64, 74, Pixmap.Format.RGBA8888);
 		skin.getPixels().put(rgba).rewind();
 		TextureCache.get(skin);
 		return skin;
 	}
 
 	public static NinePatch get(Type type) {
-		switch (type) {
-		case TAG: case GEM: case SCROLL: case BLANK: case TOAST_WHITE:
-			return classic(type);
-		default:
-			break;
-		}
 		Pixmap atlas = windowSkin();
 		if (atlas == null) return classic(type);
 		switch (type) {
+		case TAG: return new NinePatch(atlas, 0, 28, 16, 14, 3);
+		case GEM: return new NinePatch(atlas, 0, 42, 32, 32, 13);
+		case SCROLL: return new NinePatch(atlas, 32, 42, 32, 32, 5, 11, 5, 11);
+		case BLANK: return new NinePatch(atlas, 63, 40, 1, 1, 0);
+		case TOAST_WHITE: return new NinePatch(atlas, 34, 31, 9, 9, 4);
 		case WINDOW: return new NinePatch(atlas, 0, 0, 20, 20, 6);
 		case WINDOW_SILVER: return new NinePatch(atlas, 20, 0, 22, 22, 7);
 		case TAB_SET: return new NinePatch(atlas, 42, 0, 20, 20, 6);
@@ -121,7 +120,7 @@ public class Chrome {
 		case GEM:
 			return new NinePatch( Asset, 0, 32, 32, 32, 13 );
 		case SCROLL:
-			return new NinePatch( Asset, 32, 32, 32, 32, 5, 11, 5, 11 );
+			return classic(Type.WINDOW);
 		case TAB_SET:
 			return new NinePatch( Asset, 64, 0, 20, 20, 6 );
 		case TAB_SELECTED:

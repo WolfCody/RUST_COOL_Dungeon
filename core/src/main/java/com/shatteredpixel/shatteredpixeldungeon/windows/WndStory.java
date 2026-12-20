@@ -57,12 +57,12 @@ public class WndStory extends Window {
 			ttl.setRect(MARGIN, y, width-2*MARGIN, 0);
 			y = ttl.bottom()+MARGIN;
 			add(ttl);
-			ttl.tfLabel.invert();
+			ttl.color(TITLE_COLOR);
 		}
 		
 		tf = PixelScene.renderTextBlock( text, 6 );
 		tf.maxWidth(width);
-		tf.invert();
+		tf.hardlight(0xE1EAE4);
 		tf.setPos(MARGIN, y);
 		add( tf );
 

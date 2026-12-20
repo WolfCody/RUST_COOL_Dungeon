@@ -92,15 +92,15 @@ public class TalentsPane extends ScrollPane {
 			panes.add(pane);
 			content.add(pane);
 
-			ColorBlock sep = new ColorBlock(0, 1, 0xFF000000);
+			ColorBlock sep = new ColorBlock(0, 1, 0xFF345459);
 			separators.add(sep);
 			content.add(sep);
 		}
 
-		sep = new ColorBlock(0, 1, 0xFF000000);
+		sep = new ColorBlock(0, 1, 0xFF345459);
 		content.add(sep);
 
-		blocker = new ColorBlock(0, 0, 0xFF222222);
+		blocker = new ColorBlock(0, 0, 0xFF345459);
 		content.add(blocker);
 
 		if (tiersAvailable == 1) {

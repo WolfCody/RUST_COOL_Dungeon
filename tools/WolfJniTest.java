@@ -614,7 +614,7 @@ public final class WolfJniTest {
 
     private static void titleTerminal() {
         byte[] skin = RustTitleBridge.nativeWindowSkin();
-        check(skin != null && skin.length == 64*40*4);
+        check(skin != null && skin.length == 64*74*4);
         check((skin[0] & 255) == 0x70 && (skin[3] & 255) == 255);
         float[] p = new float[65];
         // Verify pixel-square portraits and the seventh save row across the raw JNI boundary.
