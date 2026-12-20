@@ -21,6 +21,7 @@ on:
       - "tools/test_fps_consumables.sh"
       - "tools/test_fps_hud_layout.sh"
       - "tools/check_fps_sprite_atlases.py"
+      - "tools/check_apk_memory_waves.py"
   push:
     branches:
       - main0
@@ -44,6 +45,7 @@ on:
       - "tools/test_fps_consumables.sh"
       - "tools/test_fps_hud_layout.sh"
       - "tools/check_fps_sprite_atlases.py"
+      - "tools/check_apk_memory_waves.py"
   workflow_dispatch:
 
 permissions:
@@ -129,6 +131,7 @@ jobs:
         run: |
           apk="$(find android/build/outputs/apk -type f -name "*.apk" -print -quit)"
           test -n "$apk"
+          python3 tools/check_apk_memory_waves.py "$apk"
           # Verify that the exact validated PNG, not a stale/corrupt asset, is in the APK.
           unzip -p "$apk" assets/fps_models/black_Wolf_Dzek.png | cmp - core/src/main/assets/fps_models/black_Wolf_Dzek.png
           for abi in armeabi-v7a arm64-v8a x86 x86_64; do
@@ -173,6 +176,7 @@ jobs:
                   for path in ('sounds/atk_wf516.wav', 'sprites/wf516_item.png', 'sprites/wf516_pack.png'):
                       assert z.read('assets/'+path) == Path('core/src/main/assets', path).read_bytes()
           PY
+          python3 tools/check_apk_memory_waves.py preview/*.apk
           cd preview
           sha256sum *.apk > SHA256SUMS
 

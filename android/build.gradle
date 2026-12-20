@@ -14,6 +14,40 @@ def berserkHudPlaytest = providers.environmentVariable('GITHUB_HEAD_REF')
         .map { it == 'feat/berserk-sword' }
         .getOrElse(false)
 
+// AAPT stores .wav files even when they are read into memory. These recordings
+// go straight to Rust as byte arrays, so the APK can DEFLATE them losslessly.
+def memoryWaveNames = ['mk14_mechanical.wav', 'mk14_report.wav',
+                       'mk14_report_soft_ping.wav', 'weapon_switch.wav']
+def audioSourceDir = layout.projectDirectory.dir('../core/src/main/assets/fps_audio')
+
+abstract class PackMemoryWaves extends DefaultTask {
+    @InputFiles
+    @PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract ConfigurableFileCollection getRecordings()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDirectory()
+
+    @TaskAction
+    void stage() {
+        def dir = outputDirectory.dir('fps_audio').get().asFile
+        dir.mkdirs()
+        recordings.files.each { original ->
+            if (!original.isFile()) {
+                throw new GradleException("Missing original recording: ${original.name}")
+            }
+            def packed = new File(dir, original.name + '.pcmwave')
+            java.nio.file.Files.copy(original.toPath(), packed.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+}
+
+def arm64Only = providers.gradleProperty('wolfArm64Only').map { it.toBoolean() }.getOrElse(false)
+def allAbis = ['armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64']
+def targetAbis = arm64Only ? ['arm64-v8a'] : allAbis
+def ndkFlags = targetAbis.collectMany { abi -> ['-t', abi] }
+
 android {
     namespace = 'com.shatteredpixel.shatteredpixeldungeon.android'
     compileSdk appAndroidCompileSDK
@@ -26,6 +60,7 @@ android {
         // Keep source takes available to tools/pack_wf516.py. The APK uses
         // the verified bodycam bank and Rust-generated casing sounds.
         ignoreAssetsPatterns.add('casing_drop_*')
+        ignoreAssetsPatterns.addAll(memoryWaveNames)
         if (rootProject.file('core/src/main/assets/fps_audio/ak102_bodycam_bank.zip').isFile()) {
             ignoreAssetsPatterns.add('ak47_near_take_*')
         }
@@ -34,7 +69,7 @@ android {
     }
 
     defaultConfig {
-        if (providers.gradleProperty("wolfArm64Only").getOrElse("false").toBoolean()) {
+        if (arm64Only) {
             ndk { abiFilters "arm64-v8a" }
         }
         manifestPlaceholders = [appName:appName]
@@ -95,6 +130,15 @@ android {
     }
 }
 
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def stageTask = tasks.register("pack${variant.name.capitalize()}MemoryWaves", PackMemoryWaves) {
+            recordings.from(memoryWaveNames.collect { audioSourceDir.file(it) })
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(stageTask) { it.outputDirectory }
+    }
+}
+
 configurations { natives }
 
 dependencies {
@@ -149,8 +193,10 @@ tasks.register('buildRustAndroid', Exec) {
     // its working directory must contain the workspace Cargo.toml.
     workingDir file("${rootProject.projectDir}/rust")
     inputs.files fileTree("${rootProject.projectDir}/rust") {
+        exclude "target/**"
         include "**/*.rs", "**/Cargo.toml", "Cargo.lock", "crates/dungeon-render/assets/models/**/*.bin"
     }
+    inputs.property("targetAbis", targetAbis)
     outputs.dir rustJniLibsDir
 
     doFirst {
@@ -158,10 +204,7 @@ tasks.register('buildRustAndroid', Exec) {
     }
 
     commandLine 'cargo', 'ndk',
-        '-t', 'armeabi-v7a',
-        '-t', 'arm64-v8a',
-        '-t', 'x86',
-        '-t', 'x86_64',
+        *ndkFlags,
         '-o', rustJniLibsDir.get().asFile.absolutePath,
         'build',
         '--locked',
@@ -178,8 +221,10 @@ def rustAudioJniLibsDir = layout.buildDirectory.dir("generated/rust-audio-jni-li
 tasks.register('buildRustAudioAndroid', Exec) {
     workingDir file("${rootProject.projectDir}/rust")
     inputs.files fileTree("${rootProject.projectDir}/rust") {
+        exclude "target/**"
         include "**/*.rs", "**/Cargo.toml", "Cargo.lock", "crates/dungeon-audio-android/assets/**/*.ogg"
     }
+    inputs.property("targetAbis", targetAbis)
     outputs.dir rustAudioJniLibsDir
 
     doFirst {
@@ -188,10 +233,7 @@ tasks.register('buildRustAudioAndroid', Exec) {
 
     commandLine 'cargo', 'ndk',
         '--platform', '26',
-        '-t', 'armeabi-v7a',
-        '-t', 'arm64-v8a',
-        '-t', 'x86',
-        '-t', 'x86_64',
+        *ndkFlags,
         '-o', rustAudioJniLibsDir.get().asFile.absolutePath,
         'build',
         '--locked',
