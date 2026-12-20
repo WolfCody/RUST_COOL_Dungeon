@@ -97,8 +97,8 @@ final class FpsHudLayout {
     }
 
     private static final float[] DEFAULT_FIELD_THEME = {
-            .035f, .044f, .047f, .60f, .055f, .060f, .050f, .80f,
-            .23f, .17f, .09f, .92f, .65f, .52f, .31f, .75f
+            .035f, .065f, .070f, .60f, .060f, .125f, .138f, .80f,
+            .12f, .31f, .30f, .92f, .44f, .86f, .78f, .75f
     };
 
     private static final float[] CLAW_THEME = {

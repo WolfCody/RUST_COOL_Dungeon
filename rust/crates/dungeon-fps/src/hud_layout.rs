@@ -48,9 +48,9 @@ const BLADE: [[f32; 4]; RECT_COUNT] = [
     [0.612, 0.735, 0.116, 0.122],
 ];
 
-// Straight-alpha RGBA: idle slate, emphasized, pressed bronze, brass edge.
+// Straight-alpha RGBA: idle slate, emphasized, pressed teal, mint edge.
 const THEME: [f32; 16] = [
-    0.035, 0.044, 0.047, 0.60, 0.055, 0.060, 0.050, 0.80, 0.23, 0.17, 0.09, 0.92, 0.65, 0.52, 0.31,
+    0.035, 0.065, 0.070, 0.60, 0.060, 0.125, 0.138, 0.80, 0.12, 0.31, 0.30, 0.92, 0.44, 0.86, 0.78,
     0.75,
 ];
 

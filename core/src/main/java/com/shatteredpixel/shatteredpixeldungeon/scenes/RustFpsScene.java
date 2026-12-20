@@ -1211,20 +1211,20 @@ public final class RustFpsScene extends PixelScene {
         // The default LibGDX BitmapFont is ASCII-only. Use the project's
         // system font for localized interaction prompts.
         interactionLabel = PixelScene.renderTextBlock("", 4);
-        interactionLabel.hardlight(0xE6D9C2);
+        interactionLabel.hardlight(0xE1EAE4);
         interactionLabel.camera = Camera.main;
         interactionLabel.align(RenderedTextBlock.CENTER_ALIGN);
         interactionBounds = null;
         add(interactionLabel);
         weaponReadout = PixelScene.renderTextBlock("", 6);
         weaponReadout.camera = Camera.main;
-        weaponReadout.hardlight(0xEDC191);
+        weaponReadout.hardlight(0x95F5D6);
         weaponReadout.visible = false;
         add(weaponReadout);
         for (int i = 0; i < overlayLabels.length; i++) {
             RenderedTextBlock label = PixelScene.renderTextBlock("", 5);
             label.camera = Camera.main;
-            label.hardlight(i == 1 ? 0xC6B9A2 : 0xE6D9C2);
+            label.hardlight(i == 1 ? 0xAED9D5 : 0xE1EAE4);
             label.align(RenderedTextBlock.CENTER_ALIGN);
             label.visible = false;
             overlayLabels[i] = label;
@@ -1235,14 +1235,14 @@ public final class RustFpsScene extends PixelScene {
             RenderedTextBlock label = PixelScene.renderTextBlock("", 8);
             label.camera = Camera.main;
             label.visible = false;
-            label.hardlight(0xFFF0D9);
+            label.hardlight(0xE1FFF9);
             bladeLabels[i] = label;
             add(label);
         }
         for (int i = 0; i < packLabels.length; i++) {
             RenderedTextBlock label = PixelScene.renderTextBlock("", 5);
             label.camera = Camera.main;
-            label.hardlight(0xE6D9C2);
+            label.hardlight(0xE1EAE4);
             label.visible = false;
             label.align(RenderedTextBlock.LEFT_ALIGN);
             packLabels[i] = label;
@@ -4546,12 +4546,28 @@ public final class RustFpsScene extends PixelScene {
         return true;
     }
 
+    // Input and drawing must use the same safe-area transform, including after rotation.
+    private FpsHudLayout.PackLayout cachedPack;
+    private FpsHudLayout.Controls cachedPackControls;
+    private float cachedPackWidth, cachedPackHeight;
+
+    private FpsHudLayout.PackLayout packLayout(float width, float height) {
+        FpsHudLayout.Controls pads = controls();
+        if (cachedPack == null || cachedPackControls != pads || width != cachedPackWidth || height != cachedPackHeight) {
+            cachedPackControls = pads;
+            cachedPackWidth = width;
+            cachedPackHeight = height;
+            cachedPack = new FpsHudLayout.PackLayout(width, height, pads);
+        }
+        return cachedPack;
+    }
+
     private boolean handleBackpackTap(int screenX, int screenY, float width, float height) {
         if (Dungeon.hero == null || Dungeon.hero.belongings == null
                 || Dungeon.level == null || backpackView == null) {
             return false;
         }
-        FpsHudLayout.PackLayout pack = new FpsHudLayout.PackLayout(width, height, controls());
+        FpsHudLayout.PackLayout pack = packLayout(width, height);
         float panelWidth = pack.width, panelHeight = pack.height;
         float panelX = pack.x, panelY = pack.y;
         float bottomY = height - screenY;
@@ -6102,7 +6118,7 @@ public final class RustFpsScene extends PixelScene {
             }
             if (inventoryOpen) {
                 if (backpackScrollPointer == -1) {
-                    FpsHudLayout.PackLayout pack = new FpsHudLayout.PackLayout(width, height, controls());
+                    FpsHudLayout.PackLayout pack = packLayout(width, height);
                     touchPack = pack;
                     touchWidth = (int)width;
                     touchHeight = (int)height;
@@ -6772,13 +6788,11 @@ public final class RustFpsScene extends PixelScene {
             float w = rect.w(width);
             float h = rect.h(height);
             float border = Math.max(1.0f, height / 360.0f);
-            renderer.setColor(0.54f, 0.48f, 0.37f, emphasis ? 0.84f : 0.46f);
+            float[] theme = controls().theme;
+            renderer.setColor(theme[12], theme[13], theme[14], emphasis ? .90f : .50f);
             renderer.rect(x, y, w, h);
-            if (pressed) {
-                renderer.setColor(0.24f, 0.19f, 0.10f, 0.96f);
-            } else {
-                renderer.setColor(0.032f, 0.036f, 0.037f, emphasis ? 0.89f : 0.77f);
-            }
+            int fill = pressed ? 8 : emphasis ? 4 : 0;
+            renderer.setColor(theme[fill], theme[fill+1], theme[fill+2], pressed ? .96f : .89f);
             renderer.rect(x + border, y + border, w - border * 2.0f, h - border * 2.0f);
         }
 
@@ -7557,7 +7571,7 @@ public final class RustFpsScene extends PixelScene {
             if (tacticalWheelOpen) {
                 float cx = width * wheel.cx, cy = height * (1f - wheel.cy);
                 float radius = height * wheel.unitY * (anchored ? .33f : .322f);
-                radioUiShapes.setColor(.54f, .43f, .25f, .82f);
+                radioUiShapes.setColor(.35f, .82f, .73f, .82f);
                 radioUiShapes.circle(cx, cy, radius, 40);
                 radioUiShapes.setColor(.025f, .030f, .032f, .96f);
                 radioUiShapes.circle(cx, cy, radius * .978f, 40);
@@ -7574,7 +7588,7 @@ public final class RustFpsScene extends PixelScene {
             radioUiShapes.end();
             radioUiBatch.begin();
             float size = Math.min(box.w(width), box.h(height)) * (wheel.anchored ? .55f : .72f);
-            radioUiFont.setColor(.94f, .82f, .60f, 1f);
+            radioUiFont.setColor(.68f, .99f, .89f, 1f);
             if (anchored) {
                 drawPackItemIcon(radioUiBatch, selected, wheel.cx * width - size * .5f,
                         (1f - wheel.cy) * height - size * .5f, size);
@@ -7602,7 +7616,7 @@ public final class RustFpsScene extends PixelScene {
                     drawPackItemIcon(radioUiBatch, item,
                             choice.x(width) + (choice.w(width) - icon) * .5f,
                             choice.bottom(height) + (choice.h(height) - icon) * .5f, icon);
-                    radioUiFont.setColor(.94f, .82f, .60f, 1f);
+                    radioUiFont.setColor(.68f, .99f, .89f, 1f);
                     drawLabel(radioUiBatch, radioUiFont, hudText.begin().append(item.quantity()),
                             choice.x(width), choice.bottom(height) + choice.h(height) * .27f,
                             choice.w(width) * .90f, Align.right);
@@ -7654,7 +7668,7 @@ public final class RustFpsScene extends PixelScene {
             }
             shapes.end();
             batch.begin();
-            font.setColor(.90f, .84f, .70f, 1f);
+            font.setColor(.80f, .97f, .93f, 1f);
             drawLabel(batch, font, "BACK", FpsHudLayout.DZEK_BACK, width, height);
             drawLabel(batch, font, "STUDIO", FpsHudLayout.DZEK_STUDIO, width, height);
             drawLabel(batch, font, flying ? "ORBIT" : "FREE FLY", FpsHudLayout.DZEK_MODE, width, height);
@@ -7690,7 +7704,7 @@ public final class RustFpsScene extends PixelScene {
             }
             shapes.end();
             batch.begin();
-            font.setColor(.90f, .84f, .70f, 1f);
+            font.setColor(.80f, .97f, .93f, 1f);
             drawLabel(batch, font, "WOLF DEV / TEST ITEMS", width * .10f, height * .97f,
                     width * .80f, Align.center);
             drawLabel(batch, font, "POTIONS", FpsHudLayout.DEV_POTIONS, width, height);
@@ -7914,7 +7928,7 @@ public final class RustFpsScene extends PixelScene {
             radioUiShapes.begin(ShapeRenderer.ShapeType.Filled);
             radioUiShapes.setColor(0.012f, 0.013f, 0.016f, 0.55f);
             radioUiShapes.rect(0f, 0f, width, height);
-            radioUiShapes.setColor(0.038f, 0.030f, 0.022f, 0.98f);
+            radioUiShapes.setColor(0.063f, 0.13f, 0.14f, 0.98f);
             radioUiShapes.rect(panel.x(width), panel.bottom(height), panel.w(width), panel.h(height));
             boolean on = townJukebox.powered();
             drawActionButton(radioUiShapes, FpsHudLayout.JUKEBOX_ON, width, height, on, false);
@@ -7949,7 +7963,7 @@ public final class RustFpsScene extends PixelScene {
             radioUiShapes.begin(ShapeRenderer.ShapeType.Filled);
             radioUiShapes.setColor(0.012f, 0.013f, 0.016f, 0.52f);
             radioUiShapes.rect(0.0f, 0.0f, width, height);
-            radioUiShapes.setColor(0.018f, 0.020f, 0.022f, 0.97f);
+            radioUiShapes.setColor(0.05f, 0.11f, 0.12f, 0.97f);
             radioUiShapes.rect(panelX, panelY, panelW, panelH);
             boolean widow = talkingResident != null && talkingResident.isInnHost();
             boolean second = widow ? !innOption(1).isEmpty()
@@ -8051,8 +8065,8 @@ public final class RustFpsScene extends PixelScene {
         private String capacityLabel;
         private final FpsHudLayout.Rect[] packButtons = new FpsHudLayout.Rect[5];
         private FpsHudLayout.PackLayout packPanel;
-        private FpsHudLayout.Controls packControls;
-        private float packWidth, packHeight;
+        private final FpsHudLayout.Rect[] packRows = new FpsHudLayout.Rect[FpsHudLayout.PackLayout.MAX_ROWS];
+        private FpsHudLayout.Rect packDescription, packFeedback;
 
         private void drawBackpackPanel(float width, float height) {
             if (!inventoryOpen || bridge == null) {
@@ -8069,11 +8083,20 @@ public final class RustFpsScene extends PixelScene {
             int count = backpackView != null ? backpackDisplayCount() : packCount;
             int capacity = backpackView != null ? backpackView.capacity()
                     : Math.max(0, (int)state[RustFpsBridge.BACKPACK_CAPACITY]);
-            if (packPanel == null || packWidth != width || packHeight != height || packControls != controls()) {
-                packControls = controls();
-                packWidth = width;
-                packHeight = height;
-                packPanel = new FpsHudLayout.PackLayout(width, height, packControls);
+            FpsHudLayout.PackLayout pack = packLayout(width, height);
+            if (packPanel != pack) {
+                packPanel = pack;
+                float unit = pack.scale;
+                for (int row = 0; row < pack.rows; row++) {
+                    float center = pack.firstRowY - row * pack.rowHeight;
+                    packRows[row] = new FpsHudLayout.Rect((pack.x + 76f * unit) / width,
+                            (height - center - 8f * unit) / height, (pack.width - 156f * unit) / width,
+                            22f * unit / height);
+                }
+                packDescription = new FpsHudLayout.Rect((pack.x + 16f * unit) / width,
+                        (height - pack.y - 51f * unit) / height, (pack.width - 32f * unit) / width, 27f * unit / height);
+                packFeedback = new FpsHudLayout.Rect((pack.x + 16f * unit) / width,
+                        (height - pack.y - 21f * unit) / height, (pack.width - 122f * unit) / width, 20f * unit / height);
                 float top = height - packPanel.y - packPanel.height;
                 packHeading = new FpsHudLayout.Rect(packPanel.x / width, (top + 4f * packPanel.scale) / height,
                         packPanel.width * .41f / width, 18f * packPanel.scale / height);
@@ -8087,7 +8110,8 @@ public final class RustFpsScene extends PixelScene {
                     packButtons[i] = packPanel.actionBounds(i, width, height);
                 }
             }
-            FpsHudLayout.PackLayout pack = packPanel;
+            Item selection = selectedBackpackItem();
+            float[] theme = controls().theme;
             float uiScale = pack.scale;
             float panelWidth = pack.width, panelHeight = pack.height;
             float panelX = pack.x, panelY = pack.y;
@@ -8096,9 +8120,9 @@ public final class RustFpsScene extends PixelScene {
             backpackScrollOffset = pack.clampOffset(backpackScrollOffset, count);
 
             shapes.begin(ShapeRenderer.ShapeType.Filled);
-            shapes.setColor(0.010f, 0.012f, 0.014f, 0.97f);
+            shapes.setColor(0.035f, 0.080f, 0.087f, 0.97f);
             shapes.rect(panelX, panelY, panelWidth, panelHeight);
-            shapes.setColor(0.075f, 0.078f, 0.075f, 0.96f);
+            shapes.setColor(0.20f, 0.37f, 0.37f, 0.96f);
             shapes.rect(panelX + 2.0f * uiScale, panelY + panelHeight - 39.0f * uiScale,
                     panelWidth - 4.0f * uiScale, 1.0f * uiScale);
             for (int row = 0; row < visibleRows; row++) {
@@ -8106,20 +8130,18 @@ public final class RustFpsScene extends PixelScene {
                 if (itemIndex >= count) break;
                 float rowY = firstRowY - row * rowHeight;
                 boolean highlighted = backpackView != null
-                        && backpackDisplayItemAt(itemIndex) == selectedBackpackItem();
-                if (highlighted) shapes.setColor(0.20f, 0.15f, 0.08f, 0.96f);
-                else shapes.setColor((row & 1) == 0 ? 0.030f : 0.022f,
-                        (row & 1) == 0 ? 0.032f : 0.024f,
-                        (row & 1) == 0 ? 0.033f : 0.026f, 0.88f);
+                        && backpackDisplayItemAt(itemIndex) == selection;
+                int fill = highlighted ? 8 : (row & 1) == 0 ? 4 : 0;
+                shapes.setColor(theme[fill], theme[fill+1], theme[fill+2], .96f);
                 shapes.rect(panelX + 12.0f * uiScale, rowY - 12.0f * uiScale,
                         panelWidth - 24.0f * uiScale, 22.0f * uiScale);
-                shapes.setColor(0.28f, 0.27f, 0.23f, 0.50f);
+                shapes.setColor(theme[12], theme[13], theme[14], highlighted ? 1f : .34f);
                 shapes.rect(panelX + 12.0f * uiScale, rowY - 12.0f * uiScale,
                         2.0f * uiScale, 22.0f * uiScale);
             }
             shapes.end();
             shapes.begin(ShapeRenderer.ShapeType.Line);
-            shapes.setColor(0.40f, 0.39f, 0.34f, 0.90f);
+            shapes.setColor(theme[12], theme[13], theme[14], .90f);
             shapes.rect(panelX, panelY, panelWidth, panelHeight);
             shapes.end();
 
@@ -8159,15 +8181,15 @@ public final class RustFpsScene extends PixelScene {
                 }
                 if (name.length() > 34) name = name.substring(0, 31) + "...";
                 float rowY = firstRowY - row * rowHeight;
-                boolean selectedRow = displayedItem != null && displayedItem == selectedBackpackItem();
+                boolean selectedRow = displayedItem != null && displayedItem == selection;
                 boolean wornRow = displayedItem instanceof EquipableItem
                         && isCampaignGearEquipped(displayedItem);
                 if (selectedRow) {
-                    font.setColor(0.72f, 0.55f, 0.31f, 1.0f);
+                    font.setColor(0.72f, 1f, 0.91f, 1.0f);
                 } else if (wornRow) {
-                    font.setColor(0.73f, 0.65f, 0.47f, 0.96f);
+                    font.setColor(0.98f, 0.81f, 0.52f, 0.96f);
                 } else {
-                    font.setColor(0.58f, 0.58f, 0.53f, 0.96f);
+                    font.setColor(0.65f, 0.78f, 0.77f, 0.96f);
                 }
                 font.draw(batch, hudText.packIndex(i + 1),
                         panelX + 23.0f * uiScale, rowY);
@@ -8177,39 +8199,26 @@ public final class RustFpsScene extends PixelScene {
                             rowY - 11f * uiScale, 21f * uiScale);
                 }
                 String rowName = wornRow ? name + "  " + wornTag : bag ? name + "  " + bagTag : name;
-                positionPackLabel(row, rowName, new FpsHudLayout.Rect(
-                        (panelX + 76f * uiScale) / width, (height - rowY - 8f * uiScale) / height,
-                        (panelWidth - 156f * uiScale) / width, 22f * uiScale / height));
-                font.setColor(0.73f, 0.68f, 0.56f, 1.0f);
+                positionPackLabel(row, rowName, packRows[row]);
+                font.setColor(.65f, .86f, .81f, 1f);
                 if (quantity > 1) {
                     font.draw(batch, hudText.begin().append('x').append(quantity),
                             panelX + panelWidth - 70.0f * uiScale, rowY);
                 }
             }
-            if (selectedBackpackItem() instanceof TavernBottle) {
-                TavernBottle drink = (TavernBottle)selectedBackpackItem();
+            if (selection instanceof TavernBottle) {
+                TavernBottle drink = (TavernBottle)selection;
                 positionPackLabel(FpsHudLayout.PackLayout.MAX_ROWS,
                         townText("drink_hint", drink.name(), drink.seconds()),
-                        new FpsHudLayout.Rect((panelX + 16f * uiScale) / width,
-                                (height - panelY - 51f * uiScale) / height,
-                                (panelWidth - 32f * uiScale) / width, 27f * uiScale / height));
-            } else if (selectedBackpackItem() != null) {
-                Item selected = selectedBackpackItem();
-                font.setColor(0.76f, 0.73f, 0.65f, 0.96f);
-                String description = selected.desc();
+                        packDescription);
+            } else if (selection != null) {
+                String description = selection.desc();
                 if (description.length() > 92) description = description.substring(0, 89) + "...";
-                positionPackLabel(FpsHudLayout.PackLayout.MAX_ROWS, description,
-                        new FpsHudLayout.Rect((panelX + 16f * uiScale) / width,
-                                (height - panelY - 51f * uiScale) / height,
-                                (panelWidth - 32f * uiScale) / width, 27f * uiScale / height));
+                positionPackLabel(FpsHudLayout.PackLayout.MAX_ROWS, description, packDescription);
             }
-            font.setColor(0.68f, 0.65f, 0.57f, 0.96f);
-            positionPackLabel(FpsHudLayout.PackLayout.MAX_ROWS + 1, backpackStatus,
-                    new FpsHudLayout.Rect((panelX + 16f * uiScale) / width,
-                            (height - panelY - 21f * uiScale) / height,
-                            (panelWidth - 122f * uiScale) / width, 20f * uiScale / height));
+            positionPackLabel(FpsHudLayout.PackLayout.MAX_ROWS + 1, backpackStatus, packFeedback);
             if (count > visibleRows) {
-                font.setColor(0.56f, 0.55f, 0.49f, 0.95f);
+                font.setColor(0.65f, 0.78f, 0.77f, 0.95f);
                 font.draw(batch, (backpackScrollOffset + 1) + "-"
                                 + Math.min(count, backpackScrollOffset + visibleRows)
                                 + " / " + count,
@@ -8217,7 +8226,6 @@ public final class RustFpsScene extends PixelScene {
                         panelY + 18.0f * uiScale);
             }
             batch.end();
-            Item selection = selectedBackpackItem();
             String lastAction = selection instanceof Bag
                     && backpackView != null && backpackView.items.contains(selection)
                     ? packOpen : !backpackBagStack.isEmpty() ? packBack : packActions[4];
@@ -8226,9 +8234,10 @@ public final class RustFpsScene extends PixelScene {
             float actionWidth = pack.actionWidth();
             for (int action = 0; action < packButtons.length; action++) {
                 float actionX = pack.actionX(action);
-                shapes.setColor(0.045f, 0.048f, 0.050f, 0.98f);
+                shapes.setColor(theme[4], theme[5], theme[6], .98f);
                 shapes.rect(actionX, actionY, actionWidth, pack.actionHeight);
-                shapes.setColor(0.34f, 0.31f, 0.26f, 0.90f);
+                if (action == 2) shapes.setColor(1f, .51f, .47f, .90f); // drop
+                else shapes.setColor(theme[12], theme[13], theme[14], .90f);
                 shapes.rect(actionX, actionY, actionWidth, 1.0f * uiScale);
             }
             shapes.end();
