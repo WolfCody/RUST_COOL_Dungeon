@@ -290,6 +290,9 @@ public final class RustFpsScene extends PixelScene {
         }
     }
     private RenderedTextBlock interactionLabel;
+    private FpsHudLayout.Rect interactionBounds;
+    private int interactionWidth, interactionHeight;
+    private int townTradeStartGold = -1;
     private RenderedTextBlock weaponReadout;
     // Noosa system font supports Cyrillic and other scripts; the GPU HUD font is ASCII only.
     private final RenderedTextBlock[] overlayLabels = new RenderedTextBlock[8];
@@ -694,17 +697,22 @@ public final class RustFpsScene extends PixelScene {
         // only on a text or bounds change, since Noosa layout rebuilds lines.
         if (overlayBounds[index] != rect || !value.equals(label.text())) {
             overlayBounds[index] = rect;
-            float w = rect.w(overlayWidth), h = rect.h(overlayHeight);
-            float zoom = 1f / Math.max(1, Math.round(PixelScene.defaultZoom
-                    * com.watabou.utils.DeviceCompat.getRealPixelScaleX()));
-            label.zoom(zoom);
-            label.text(value, Math.max(1, (int)(w - 4f)));
-            float fit = Math.min(w / Math.max(1f, label.width()), h * .92f / Math.max(1f, label.height()));
-            if (fit < 1f) label.zoom(zoom * fit);
-            label.setPos(rect.x(overlayWidth) + (w - label.width()) * .5f,
-                    rect.top * overlayHeight + (h - label.height()) * .5f);
+            fitHudLabel(label, value, rect, overlayWidth, overlayHeight);
         }
         label.visible = true;
+    }
+
+    private static void fitHudLabel(RenderedTextBlock label, String value, FpsHudLayout.Rect rect,
+                                    int width, int height) {
+        float w = rect.w(width), h = rect.h(height);
+        float zoom = 1f / Math.max(1, Math.round(PixelScene.defaultZoom
+                * com.watabou.utils.DeviceCompat.getRealPixelScaleX()));
+        label.zoom(zoom);
+        label.text(value, Math.max(1, (int)(w - 4f)));
+        float fit = Math.min(w / Math.max(1f, label.width()), h * .92f / Math.max(1f, label.height()));
+        if (fit < 1f) label.zoom(zoom * fit);
+        label.setPos(rect.x(width) + (w - label.width()) * .5f,
+                rect.top * height + (h - label.height()) * .5f);
     }
 
     private void positionPackLabel(int index, String value, FpsHudLayout.Rect rect) {
@@ -733,8 +741,14 @@ public final class RustFpsScene extends PixelScene {
         int cell = activeLevelSnapshot.surfaceMerchantCell();
         FpsDungeonInteraction trade = FpsDungeonInteraction.townTrade(cell);
         closeRadioShop();
-        return trade != null && openCampaignDialogue(new FpsInteractionTarget(
-                cell, INTERACTION_DUNGEON_UI, trade.label(), null, trade, null));
+        int balance = Dungeon.gold;
+        if (trade == null || !openCampaignDialogue(new FpsInteractionTarget(
+                cell, INTERACTION_DUNGEON_UI, trade.label(), null, trade, null))) {
+            showFpsHudFeedback(townText("face_merchant"));
+            return false;
+        }
+        townTradeStartGold = balance;
+        return true;
     }
 
     private void openTownDialogue(TownResident resident) {
@@ -1194,6 +1208,8 @@ public final class RustFpsScene extends PixelScene {
         interactionLabel = PixelScene.renderTextBlock("", 4);
         interactionLabel.hardlight(0xE6D9C2);
         interactionLabel.camera = Camera.main;
+        interactionLabel.align(RenderedTextBlock.CENTER_ALIGN);
+        interactionBounds = null;
         add(interactionLabel);
         weaponReadout = PixelScene.renderTextBlock("", 6);
         weaponReadout.camera = Camera.main;
@@ -3895,7 +3911,7 @@ public final class RustFpsScene extends PixelScene {
                     town.getTransition(cell));
         }
         if (level instanceof SurfaceTownLevel && ((SurfaceTownLevel)level).residentAt(cell) != null) {
-            return new FpsInteractionTarget(cell, INTERACTION_TALK, "ПОГОВОРИТЬ", null);
+            return new FpsInteractionTarget(cell, INTERACTION_TALK, Messages.get(RustFpsScene.class, "dungeon_talk"), null);
         }
         if (level instanceof SurfaceTownLevel
                 && ((SurfaceTownLevel) level).merchantCell() == cell) {
@@ -3912,14 +3928,14 @@ public final class RustFpsScene extends PixelScene {
                     && heap.size() > 0 && campaignPickup.supports(heap.peek())
                     && ((SurfaceTownLevel)level).merchantCell() >= 0) {
                 return new FpsInteractionTarget(cell, INTERACTION_BUY,
-                        "КУПИТЬ " + Shopkeeper.sellPrice(heap.peek()), null);
+                        Messages.get(RustFpsScene.class, "dungeon_buy", Shopkeeper.sellPrice(heap.peek())), null, null, heap.peek());
             }
             Item pickup = campaignPickup.select(heap);
             if (pickup != null) return pickupTarget(cell, pickup);
             // Empty chests are still real world objects. Use Hero's original key,
             // cursed-key, loot and Wraith rules.
             if (Dungeon.hero.canOpenChestForFps(cell)) {
-                return new FpsInteractionTarget(cell, INTERACTION_OPEN, "ОТКРЫТЬ", null);
+                return new FpsInteractionTarget(cell, INTERACTION_OPEN, townText("open"), null);
             }
         }
 
@@ -3931,7 +3947,7 @@ public final class RustFpsScene extends PixelScene {
         if ((terrain == Terrain.LOCKED_DOOR || terrain == Terrain.HERO_LKD_DR
                 || terrain == Terrain.CRYSTAL_DOOR || terrain == Terrain.LOCKED_EXIT)
                 && Dungeon.hero.canUnlockDoorForFps(cell)) {
-            return new FpsInteractionTarget(cell, INTERACTION_UNLOCK, "ОТКРЫТЬ", null);
+            return new FpsInteractionTarget(cell, INTERACTION_UNLOCK, townText("open"), null);
         }
 
         LevelTransition transition = level.getTransition(cell);
@@ -3940,12 +3956,12 @@ public final class RustFpsScene extends PixelScene {
         if (transition != null && !level.locked
                 && supportsDirectFpsTransition(level, transition) && transition.inside(cell)) {
             String label = transition.type == LevelTransition.Type.REGULAR_EXIT
-                    || transition.type == LevelTransition.Type.BRANCH_EXIT ? "ВНИЗ"
-                    : transition.type == LevelTransition.Type.SURFACE ? "НАРУЖУ" : "ВВЕРХ";
+                    || transition.type == LevelTransition.Type.BRANCH_EXIT ? townText("down")
+                    : transition.type == LevelTransition.Type.SURFACE ? townText("outside") : townText("up");
             return new FpsInteractionTarget(cell, INTERACTION_TRANSITION, label, transition);
         }
         if (level.map[cell] == Terrain.DOOR) {
-            return new FpsInteractionTarget(cell, INTERACTION_DOOR, "ОТКРЫТЬ", null);
+            return new FpsInteractionTarget(cell, INTERACTION_DOOR, townText("open"), null);
         }
         return null;
     }
@@ -3969,20 +3985,13 @@ public final class RustFpsScene extends PixelScene {
         if (interactionLabel == null) return;
         interactionLabel.visible = target != null;
         if (target == null) return;
-        if (!target.label.equals(interactionLabel.text())) {
-            interactionLabel.text(target.label);
-        }
         FpsHudLayout.Rect button = controls().interact;
-        float uiWidth = Camera.main.width;
-        float uiHeight = Camera.main.height;
-        float buttonWidth = button.w(uiWidth);
-        float buttonHeight = button.h(uiHeight);
-        interactionLabel.maxWidth(Math.max(1, (int)(buttonWidth - 4.0f)));
-        interactionLabel.align(RenderedTextBlock.CENTER_ALIGN);
-        // Noosa uses top-left coordinates, unlike the LibGDX HUD renderer.
-        interactionLabel.setPos(
-                button.x(uiWidth) + (buttonWidth - interactionLabel.width()) * 0.5f,
-                button.top * uiHeight + (buttonHeight - interactionLabel.height()) * 0.5f);
+        if (button == interactionBounds && interactionWidth == Camera.main.width
+                && interactionHeight == Camera.main.height && target.label.equals(interactionLabel.text())) return;
+        interactionBounds = button;
+        interactionWidth = Camera.main.width;
+        interactionHeight = Camera.main.height;
+        fitHudLabel(interactionLabel, target.label, button, interactionWidth, interactionHeight);
     }
 
     private void openJukeboxPanel(int cell) {
@@ -4089,20 +4098,21 @@ public final class RustFpsScene extends PixelScene {
             if (!(Dungeon.level instanceof SurfaceTownLevel)
                     || ((SurfaceTownLevel)Dungeon.level).merchantCell() < 0
                     || heap == null || heap.hidden || heap.type != Heap.Type.FOR_SALE
-                    || heap.size() == 0 || !campaignPickup.supports(heap.peek())) return false;
+                    || heap.size() == 0 || heap.peek() != target.pickup || !campaignPickup.supports(heap.peek())
+                    || (target.cell != Dungeon.hero.pos && (bridge == null || target.cell != bridge.facingCell()))) return false;
             Item item = heap.peek();
             int price = Shopkeeper.sellPrice(item);
             if (Dungeon.gold < price) {
-                showFpsHudFeedback("NOT ENOUGH GOLD / " + price + " REQUIRED");
+                showFpsHudFeedback(townText("gold_required", price));
                 return false;
             }
             if (!item.doPickUp(Dungeon.hero, target.cell)) {
-                showFpsHudFeedback("PACK FULL / PURCHASE CANCELLED");
+                showFpsHudFeedback(townText("pack_full"));
                 return false;
             }
             heap.pickUp();
             Dungeon.gold -= price;
-            showFpsHudFeedback("SUPPLIES PURCHASED / " + price + " GOLD");
+            showFpsHudFeedback(townText("purchase", price, Dungeon.gold));
             return true;
         }
 
@@ -4251,6 +4261,12 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
         campaignDialogue = false;
+        if (townTradeStartGold >= 0) {
+            int change = Dungeon.gold - townTradeStartGold;
+            townTradeStartGold = -1;
+            if (change != 0) showFpsHudFeedback(townText(change > 0 ? "sold" : "bought_back",
+                    Math.abs(change), Dungeon.gold));
+        }
         clearInputState();
         bridge.resetClock();
         float[] state = bridge.state();
@@ -4772,14 +4788,14 @@ public final class RustFpsScene extends PixelScene {
     private void resetShop() {
         if (!canResetShop() || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()) return;
         if (!bridge.shelfOverlay(true, shelfCells)) {
-            showFpsHudFeedback("MOVE CLEAR OF THE SHELVES");
+            showFpsHudFeedback(townText("clear_shelves"));
             return;
         }
         clearedShelves.clear();
         lastCleared = 0;
         ((SurfaceTownLevel)Dungeon.level).fpsShelfMask(0);
         syncCampaignWorldAfterInventoryMutation();
-        showFpsHudFeedback("SHELVES RESTORED");
+        showFpsHudFeedback(townText("restored_shelves"));
     }
 
     private long corrosiveImmunity() {
@@ -4967,7 +4983,7 @@ public final class RustFpsScene extends PixelScene {
                 if (!valid || !activateCampaignTransition(liftCell, null, true)) {
                     bridge.campaignLift(-2, -1, 0f);
                     inCabin = false;
-                    showFpsHudFeedback("LIFT UNAVAILABLE");
+                    showFpsHudFeedback(townText("lift_unavailable"));
                 }
                 liftTransition = null;
             } else if (phase == 0) {

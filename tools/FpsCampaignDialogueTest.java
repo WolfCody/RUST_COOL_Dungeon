@@ -270,11 +270,14 @@ public final class FpsCampaignDialogueTest {
             check(!Dungeon.hero.belongings.contains(stack) && Dungeon.gold==before+30
                     && keeper.buybackItems.size()==2,"whole stack or stale sale");
             close(fps,window(fps,WndBag.class));
+            var feedback=field(RustFpsScene.class,"fpsHudFeedback");
+            check(((String)feedback.get(fps)).contains("+30") && ((String)feedback.get(fps)).endsWith(""+Dungeon.gold),"sale receipt");
             openTownShop(fps,b,keeper);
             WndOptions options=window(fps,WndOptions.class);
             method(options.getClass(),"onSelect",int.class).invoke(options,2);
             check(keeper.buybackItems.size()==1 && Dungeon.gold==before+20,"buyback");
             close(fps,options);
+            check(((String)feedback.get(fps)).contains("−10") && ((String)feedback.get(fps)).endsWith(""+Dungeon.gold),"buyback receipt");
         }
         var save = new com.watabou.utils.Bundle();
         Dungeon.level.storeInBundle(save);
