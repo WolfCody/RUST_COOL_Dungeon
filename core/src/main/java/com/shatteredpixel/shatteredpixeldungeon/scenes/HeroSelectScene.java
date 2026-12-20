@@ -116,7 +116,7 @@ public class HeroSelectScene extends PixelScene {
 		float h = (Camera.main.height - insets.top - insets.bottom);
 
 		float[] roster = com.shatteredpixel.shatteredpixeldungeon.utils.RustTitleBridge.roster(
-				Camera.main.width, Camera.main.height, insets, landscape() ? 8 : 9);
+				Camera.main.width, Camera.main.height, insets.left, insets.top, insets.right, insets.bottom, landscape() ? 8 : 9);
 		add(new ColorBlock(Camera.main.width, Camera.main.height, 0xFF091315));
 		background = new Image(TextureCache.createSolid(0xFF101D20), 0, 0, 450, 450);
 		background.scale.set(Camera.main.height/background.height);

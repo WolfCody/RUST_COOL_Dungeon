@@ -104,7 +104,7 @@ public class StartScene extends PixelScene {
 		float slotLeft = insets.left + (w - SLOT_WIDTH) / 2f;
 		
 		float[] rows = com.shatteredpixel.shatteredpixeldungeon.utils.RustTitleBridge.roster(
-				Camera.main.width, Camera.main.height, insets, 10 + slotCount);
+				Camera.main.width, Camera.main.height, insets.left, insets.top, insets.right, insets.bottom, 10 + slotCount);
 		float rowHeight = SLOT_HEIGHT;
 		if (rows != null) {
 			slotLeft = rows[0]*Camera.main.width;
