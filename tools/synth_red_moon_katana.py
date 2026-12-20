@@ -16,45 +16,57 @@ DEST = Path(__file__).resolve().parents[1] / "rust/crates/dungeon-audio-android/
 def render(cue, duration, seed, bend, peak):
     rng = random.Random(seed)
     points = []
-    low = slow = 0.0
+    # Filtered noise, not pitch sweeps: breath, rough steel and contact grit.
+    bands = [0.0] * 5
+    poles = [1 - math.exp(-math.tau * hz / RATE) for hz in (65, 245, 690, 1830, 4400)]
     for i in range(round(RATE * duration)):
         t = i / RATE
-        # Two low passes form a band of air/scraping texture.
-        white = rng.uniform(-1, 1)
-        low += 0.55 * (white - low)
-        slow += 0.095 * (white - slow)
-        rasp = low - slow
+        raw = rng.uniform(-1, 1)
+        for j, a in enumerate(poles):
+            bands[j] += a * (raw - bands[j])
+        sub, low, body, mid, top = bands
+        breath = low - sub
+        grain = mid - body
+        edges = top - mid
 
         def pulse(at, attack, decay):
             x = t - at
-            return (1 - math.exp(-x / attack)) * math.exp(-x / decay) if x > 0 else 0.0
+            return -math.expm1(-x / attack) * math.exp(-x / decay) if x > 0 else 0.0
 
-        def ring(at, hz, amp, decay):
+        def steel(at, modes):
             x = t - at
             if x <= 0:
                 return 0.0
-            return amp * pulse(at, 0.0007, decay) * math.sin(math.tau * hz * bend * x)
+            attack = -math.expm1(-x / .00048)
+            return attack * sum(
+                a * math.exp(-x / d) * math.sin(math.tau * hz * bend * x)
+                for hz, a, d in modes
+            )
 
         if cue == "draw":
-            slide = pulse(0.008, 0.04, 0.10) * (0.19 + 0.06 * math.sin(math.tau * 73 * t))
-            tone = math.sin(math.tau * bend * (1150 * t + 3100 * t * t))
-            value = slide * (rasp + 0.53 * tone)
-            for at, hz, a, d in [(0.009, 2710, .07, .014), (.096, 3580, .08, .031),
-                                  (.172, 1920, .25, .041), (.174, 4090, .13, .025),
-                                  (.177, 823, .10, .024)]:
-                value += ring(at, hz, a, d)
+            # Latch releases, uneven leather/metal drag, then the mouth of the scabbard.
+            rub = pulse(.024, .038, .125) + .62 * pulse(.095, .018, .052)
+            chatter = .75 + .25 * math.sin(math.tau * (46 * t + 39 * t * t))
+            value = rub * chatter * (1.8 * grain + .84 * (body - low) + .18 * edges)
+            value += pulse(.009, .0007, .008) * (1.55 * grain + .80 * (body - low))
+            value += steel(.010, [(267, .27, .017), (547, .23, .014), (1027, .12, .009)])
+            value += pulse(.218, .0014, .025) * (2.1 * grain + .42 * edges)
+            value += steel(.219, [(317, .22, .023), (729, .17, .017), (1427, .09, .018)])
         elif cue == "sweep":
-            x = max(t - 0.006, 0)
-            gust = (x / 0.038) ** 2 * math.exp(2 - 2 * x / 0.038)
-            pitch = math.tau * bend * (2830 * t - 4800 * t * t)
-            value = gust * (rasp * .68 + .165 * math.sin(pitch) + .14 * math.sin(pitch * .19))
-            value += ring(.041, 3325, .14, .031) + ring(.048, 1573, .11, .043)
+            # A wide, heavy rush, with a brief rough edge as the blade passes.
+            x = max(t - .008, 0)
+            width = .052 * bend
+            gust = (x / width) ** 3 * math.exp(3 - 3 * x / width)
+            value = gust * (3.9 * breath + 2.65 * (body - low) + .85 * grain)
+            value += pulse(width, .004, .024) * (.68 * grain + .17 * edges)
         else:
-            value = rasp * pulse(0.001, .0003, .007) * .51
-            for hz, a, d in [(487, .30, .027), (1041, .29, .054), (1651, .26, .088),
-                             (2483, .29, .070), (3719, .19, .043), (5981, .12, .019)]:
-                value += ring(.002, hz, a, d)
-                value += ring(.026, hz * 1.011, a * .14, d * .8)
+            # Steel slams first. Inharmonic, rapidly damped modes add weight, not a bell note.
+            value = pulse(.001, .00025, .0055) * (2.1 * grain + .8 * edges + 1.5 * breath)
+            value += steel(.001, [(178, .52, .014), (281, .43, .020), (448, .38, .019),
+                                   (717, .23, .023), (1127, .21, .024), (1699, .13, .018),
+                                   (2477, .09, .012)])
+            value += pulse(.017 * bend, .0009, .018) * (1.04 * grain + .23 * edges)
+            value += steel(.019 * bend, [(231, .19, .014), (559, .14, .016), (933, .09, .009)])
         # Fixed cue endpoints prevent clicks or looping tails.
         points.append(value * min(1, (duration - t) / .028))
 
