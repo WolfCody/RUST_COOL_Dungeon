@@ -251,7 +251,7 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
     if frame.len() < 174
         || frame[165] != 0.
         || out.len() < MAX_FLOATS
-        || !matches!(frame[163] as i32, 18..=39 | 41..=57)
+        || !matches!(frame[163] as i32, 18..=39 | 41..=58)
         || !frame[..174]
             .iter()
             .chain(&camera)
@@ -357,6 +357,33 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
             }
         }
 
+        58 => {
+            // A narrow closing halo and one steel flash: no floor danger mask.
+            let t = progress;
+            let ring = Plane {
+                center: offset(root, UP, 1.50),
+                x: side,
+                y: UP,
+            };
+            let fade_in = smooth(t / 0.18) * (1. - smooth((t - 0.67) / 0.33));
+            let radius = 1.8 - 0.97 * smooth(t / 0.61);
+            fx.ring(ring, radius, 0.023, 48, fade(RED, fade_in * 0.75));
+            let flash = (1. - (t - 0.5).abs() / 0.12).max(0.);
+            if flash > 0. {
+                let crossing = offset(offset(root, front, 0.42), UP, 1.23);
+                fx.ring(
+                    Plane {
+                        center: crossing,
+                        x: side,
+                        y: UP,
+                    },
+                    0.16 + 0.16 * flash,
+                    0.015,
+                    24,
+                    fade(HOT, flash),
+                );
+            }
+        }
         31 | 57 => {
             // The captive bells rise behind the shoulders. At the third
             // bell the chains fly apart and leave a broken scarlet halo.
@@ -1046,7 +1073,7 @@ mod tests {
     fn packet_is_bounded_and_reproducible_across_restore() {
         let mut a = vec![-9.; MAX_FLOATS + 1];
         let mut b = vec![0.; MAX_FLOATS];
-        for action in (18..=39).chain(41..=57) {
+        for action in (18..=39).chain(41..=58) {
             for i in 0..=20 {
                 let f = frame(action, i as f32 / 20.);
                 let n = write(&f, [16., 12., 1.5], [16., 10., 0.], &mut a);

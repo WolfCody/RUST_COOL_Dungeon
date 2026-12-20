@@ -20,3 +20,12 @@ places the Berserk at the fixed arena center; the two swords' poses are
 computed from the saved phase/action/progress. The new transition animations
 do not insert damaging contacts. Existing campaign thresholds and parry/
 counter timings are retained. The player-owned viewmodel stays untouched.
+
+## The Last Bell (campaign phase IV)
+
+The new threshold is 15,000 HP. The fourth phase keeps the late-duel damage tier
+and does not regenerate. Only outcomes already resolved by the simulation go
+into the six-slot memory; recent responses weigh more. A closed-library AI,
+UI, duel or debug feature is not used. The memory is versioned inside the
+existing 32-int checkpoint, and older checkpoints still load. Extra weapon
+audio uses original synthesized one-shots in the boss SFX lane, not the music.

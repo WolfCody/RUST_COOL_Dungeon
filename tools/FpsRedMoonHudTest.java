@@ -91,8 +91,8 @@ public final class FpsRedMoonHudTest {
             if (id>=47) localized(line,language);
             check(health.visible==(id<47),"mercy letterbox");
         }
-        for (int id : new int[]{31,57}) {
-            hud.present(24000,id==31?2:3,id,.4f,id==31?5:6,lab,controls,false,false);
+        for (int id : new int[]{31,57,58}) {
+            hud.present(id==58?15000:24000,id==31?2:id==57?3:4,id,.4f,id==31?5:id==57?6:35,lab,controls,false,false);
             localized(cue,language);
             localized(line,language);
             check(!health.visible && !track.visible && cue.visible && line.visible,"phase letterbox");

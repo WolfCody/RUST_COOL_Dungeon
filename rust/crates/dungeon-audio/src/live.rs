@@ -45,6 +45,22 @@ pub fn bell_event(flags: u32, third: bool) -> u32 {
     (flags & !(15 << BOSS_CUE_SHIFT)) | ((9 + u32::from(third)) << BOSS_CUE_SHIFT)
 }
 
+/// Dedicated boss-only clips. These fit the three free codes in the
+/// existing boss lane, so the Java/JNI packet and player cues stay unchanged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum KatanaCue {
+    Draw = 11,
+    Sweep = 12,
+    Clang = 13,
+}
+
+impl KatanaCue {
+    pub fn event(self, flags: u32) -> u32 {
+        (flags & !(15 << BOSS_CUE_SHIFT)) | ((self as u32) << BOSS_CUE_SHIFT)
+    }
+}
+
 pub const SAMPLE_RATE: u32 = 24_000;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]

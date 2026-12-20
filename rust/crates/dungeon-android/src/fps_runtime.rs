@@ -3426,22 +3426,20 @@ impl AndroidFpsSession {
                     self.previous_render_camera = None;
                 }
                 if let Some((action, _, old)) = previous_moon_action {
-                    if action == boss.action && matches!(action, 31 | 57) {
-                        let cue = moon::handoff_cue(action, old, boss.weapon_stage_progress());
-                        if cue != 0 {
-                            self.extra_audio_flags =
-                                dungeon_audio::live::boss_event(self.extra_audio_flags, cue);
-                        }
+                    if action == boss.action && matches!(action, 31 | 57 | 58) {
+                        self.extra_audio_flags = moon::handoff_audio(
+                            self.extra_audio_flags,
+                            action,
+                            old,
+                            boss.weapon_stage_progress(),
+                        );
                     }
                 }
                 if Some(boss.action) != previous_moon_action.map(|v| v.0) {
                     self.extra_audio_flags = if matches!(boss.action, 31 | 57) {
                         dungeon_audio::live::bell_event(self.extra_audio_flags, boss.action == 57)
                     } else {
-                        dungeon_audio::live::boss_event(
-                            self.extra_audio_flags,
-                            moon::blade_cue(boss.action),
-                        )
+                        moon::boss_action_audio(self.extra_audio_flags, boss.action, boss.phase())
                     };
                 }
             }
