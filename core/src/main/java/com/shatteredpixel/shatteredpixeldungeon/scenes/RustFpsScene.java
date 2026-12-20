@@ -390,6 +390,12 @@ public final class RustFpsScene extends PixelScene {
             activeLevelSnapshot.ballisticaSolid[i] = false;
             activeLevelSnapshot.passable[i] = true;
         }
+        // Both terrain reconciliation and shelf damage finish here. The
+        // constructor uploads the initial grid after saved overlays are applied.
+        if (audio != null) {
+            audio.updateAcousticGrid(activeLevelSnapshot.width,
+                    activeLevelSnapshot.height, activeLevelSnapshot.solid);
+        }
     }
     private boolean weaponSwitchPressed;
     private boolean flashlightTogglePressed;
@@ -5185,10 +5191,6 @@ public final class RustFpsScene extends PixelScene {
             // shared snapshot or transition to a different floor.
             markEarlyFrame("audio begin");
             if (audio != null) {
-                if (activeLevelSnapshot != null) {
-                    audio.updateAcousticGrid(activeLevelSnapshot.width,
-                            activeLevelSnapshot.height, activeLevelSnapshot.solid);
-                }
                 audio.updateFrame((int)state[RustFpsBridge.EVENT_FLAGS],
                         (int)state[RustFpsBridge.EXTRA_AUDIO_FLAGS],
                         state[RustFpsBridge.PLAYER_X],

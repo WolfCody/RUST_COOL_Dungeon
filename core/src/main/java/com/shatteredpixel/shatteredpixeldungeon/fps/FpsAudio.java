@@ -33,6 +33,7 @@ public final class FpsAudio implements AutoCloseable {
     private final RustFpsBridge bridge;
     private final boolean nativeMixer;
     private boolean[] lastAcousticGrid;
+    private int lastAcousticWidth;
     private boolean vehicleActive;
 
     public FpsAudio(RustFpsBridge bridge, int levelWidth, int levelHeight, boolean[] solid) {
@@ -217,11 +218,15 @@ public final class FpsAudio implements AutoCloseable {
                 || (long)width * height != solid.length) {
             return;
         }
-        if (Arrays.equals(lastAcousticGrid, solid)) {
+        if (width == lastAcousticWidth && Arrays.equals(lastAcousticGrid, solid)) {
             return;
         }
         bridge.updateNativeAudioAcousticGrid(width, height, solid);
-        lastAcousticGrid = solid.clone();
+        lastAcousticWidth = width;
+        if (lastAcousticGrid == null || lastAcousticGrid.length != solid.length) {
+            lastAcousticGrid = new boolean[solid.length];
+        }
+        System.arraycopy(solid, 0, lastAcousticGrid, 0, solid.length);
     }
 
     /** Update the live listener and forward only playable, fresh Rust one-shots. */
