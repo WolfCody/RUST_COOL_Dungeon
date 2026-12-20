@@ -28,6 +28,9 @@ android {
     }
 
     defaultConfig {
+        if (providers.gradleProperty("wolfArm64Only").getOrElse("false").toBoolean()) {
+            ndk { abiFilters "arm64-v8a" }
+        }
         manifestPlaceholders = [appName:appName]
         applicationId appPackageName
 
