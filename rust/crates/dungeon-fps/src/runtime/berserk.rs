@@ -63,13 +63,27 @@ impl Berserk {
         self.swept_moon = false;
     }
 
-    pub(super) fn deflect_moon(&mut self, player: Vec2, yaw: f32, pos: Vec2, magic: bool) -> bool {
+    pub(super) fn deflect_moon(
+        &mut self,
+        player: Vec2,
+        yaw: f32,
+        pos: Vec2,
+        magic: bool,
+        breaks_guard: bool,
+    ) -> bool {
         if self.status() != 2 {
             return false;
         }
         let (sin, cos) = yaw.sin_cos();
         let (dx, dy) = (pos.x - player.x, pos.y - player.y);
         if (dx * cos - dy * sin).atan2(dx * sin + dy * cos).abs() > 1.18 {
+            return false;
+        }
+        // Allow a well-timed deflection; a held guard buckles on impact.
+        if breaks_guard && self.frame > PARRY_WINDOW_START + 5. {
+            self.frame = PARRY_WINDOW_END + 0.01;
+            self.counter = None;
+            self.event = Some(BladeEvent::Clang);
             return false;
         }
         if magic {

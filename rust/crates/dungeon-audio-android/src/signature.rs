@@ -180,3 +180,49 @@ pub(super) fn bells(third: bool) -> StaticSoundData {
         slice: None,
     }
 }
+
+/// Short mono sources for Kira's spatial tracks, synthesized once on load.
+/// The rasp follows a falling fundamental with noisy, uneven glottal pulses.
+pub(super) fn court(index: usize) -> StaticSoundData {
+    let count = [6200, 18600, 14600, 25200][index];
+    let mut frames = Vec::with_capacity(count);
+    let mut seed = 0x3a57b19u32;
+    let (mut low, mut mid) = (0., 0.);
+    for i in 0..count {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let noise = seed as i32 as f32 / i32::MAX as f32;
+        low += 0.055 * (noise - low);
+        mid += 0.42 * (noise - mid);
+        let t = i as f32 / RATE as f32;
+        let x = i as f32 / count as f32;
+        let p = TAU * t;
+        let env = (x * std::f32::consts::PI).sin();
+        let sample = match index {
+            0 => {
+                ((p * 94.).sin() * 0.46 + mid * 0.62) * (-29. * t).exp()
+                    + (noise - mid) * 0.19 * (-49. * (t - 0.055).abs()).exp()
+            }
+            1 => {
+                let a = p * (81. - 15. * x) + 0.65 * (p * 17.).sin() + low * 0.6;
+                let throat = (a.sin() + 0.55 * (a * 2.).sin() + 0.34 * (a * 4.).sin()) * 0.23;
+                (throat + low * 0.77 + mid * 0.09) * (0.78 + 0.22 * (p * 26.).sin()) * env
+            }
+            2 => (low * 0.63 + (mid - low) * 0.11) * env * (1. - 0.56 * x),
+            _ => {
+                ((p * 52.).sin() * 0.18
+                    + (p * 55.).sin() * 0.13
+                    + (p * 107.).sin() * 0.12
+                    + low * 0.22)
+                    * env
+            }
+        };
+        let v = sample.clamp(-0.86, 0.86) * (t * 700.).min(1.) * ((1. - x) * 13.).min(1.);
+        frames.push(Frame::new(v, v));
+    }
+    StaticSoundData {
+        sample_rate: RATE,
+        frames: frames.into(),
+        settings: Default::default(),
+        slice: None,
+    }
+}

@@ -222,6 +222,82 @@ public final class FpsCampaignDialogueTest {
             System.out.println("PASS ghost intro, stable Rust roster, original reward, 3D throughout");
         }
     }
+    private static void openTownShop(RustFpsScene fps, RustFpsBridge bridge, Shopkeeper keeper) throws Exception {
+        check(bridge.facingCell()==keeper.pos, "merchant outside DDA target");
+        Object target=method(RustFpsScene.class,"currentInteractionTarget",float[].class).invoke(fps,bridge.state());
+        check(target!=null && (boolean)method(RustFpsScene.class,"performFpsInteraction",target.getClass()).invoke(fps,target),
+                "merchant action missing");
+        check(field(RustFpsScene.class,"surfaceShopOpen").getBoolean(fps),"missing town supplies");
+        var ctor=field(RustFpsScene.class,"touchInput").getType().getDeclaredConstructor(RustFpsScene.class);
+        ctor.setAccessible(true);
+        var input=(com.badlogic.gdx.InputProcessor)ctor.newInstance(fps);
+        input.touchDown(390,400,0,0);
+        input.touchUp(390,400,0,0);
+        drain();
+        check(RustFpsScene.isCampaignDialogueOpen(),"town sale failed to pause FPS");
+    }
+
+    static void townTrade() throws Exception {
+        initFloor(0,4960123L);
+        SurfaceShopkeeper keeper=mob(SurfaceShopkeeper.class);
+        check(keeper!=null,"missing town merchant");
+        adjacent(keeper);
+        Item stack=new com.shatteredpixel.shatteredpixeldungeon.items.food.Food().quantity(3);
+        Dungeon.hero.belongings.backpack.items.add(stack);
+        FpsLevelSnapshot snapshot=FpsLevelSnapshot.captureCurrentFloor();
+        var neutral=new ArrayList<NPC>();
+        snapshot.collectFrameNpcs(neutral,new ArrayList<>());
+        check(neutral.contains(keeper),"merchant invisible");
+        try(RustFpsBridge b=new RustFpsBridge(snapshot)){
+            RustFpsScene fps=attachFps(snapshot,b);
+            sampleInnPlayer(snapshot,b);
+            turn(b,snapshot,keeper.pos);
+            int before=Dungeon.gold;
+            openTownShop(fps,b,keeper);
+            WndBag pack=window(fps,WndBag.class);
+            var selector=pack.getSelector();
+            check(selector.itemSelectable(stack) && !selector.itemSelectable(new OperatorRadio()),"sale filters");
+            pack.hide();
+            selector.onSelect(stack);
+            WndTradeItem confirmation=window(fps,WndTradeItem.class);
+            check(Dungeon.gold==before && stack.quantity()==3,"selection sold without confirmation");
+            var button=windowButton(confirmation);
+            method(button.getClass(),"onClick").invoke(button);
+            drain();
+            check(stack.quantity()==2 && Dungeon.gold==before+10 && keeper.buybackItems.size()==1,"single sale");
+            WndTradeItem.sell(stack,keeper);
+            WndTradeItem.sell(stack,keeper);
+            check(!Dungeon.hero.belongings.contains(stack) && Dungeon.gold==before+30
+                    && keeper.buybackItems.size()==2,"whole stack or stale sale");
+            close(fps,window(fps,WndBag.class));
+            openTownShop(fps,b,keeper);
+            WndOptions options=window(fps,WndOptions.class);
+            method(options.getClass(),"onSelect",int.class).invoke(options,2);
+            check(keeper.buybackItems.size()==1 && Dungeon.gold==before+20,"buyback");
+            close(fps,options);
+        }
+        var save = new com.watabou.utils.Bundle();
+        Dungeon.level.storeInBundle(save);
+        var restored = new SurfaceTownLevel();
+        restored.restoreFromBundle(save);
+        check(restored.mobs.stream().filter(m -> m instanceof Shopkeeper).count()==1
+                && ((Shopkeeper)restored.findMob(restored.merchantCell())).buybackItems.size()==1,
+                "merchant history lost or duplicated");
+        Dungeon.level.mobs.remove(keeper);
+        var legacy = new com.watabou.utils.Bundle();
+        Dungeon.level.storeInBundle(legacy);
+        var repaired = new SurfaceTownLevel();
+        repaired.restoreFromBundle(legacy);
+        check(repaired.merchantCell()>=0 && repaired.merchantCell()!=Dungeon.hero.pos
+                && repaired.heaps.valueList().size()==Dungeon.level.heaps.valueList().size(),"missing keeper or restocked shop");
+        System.out.println("PASS Wolf Haven save repair, merchant, touch, confirmation, single/stack sale, stale selection and buyback");
+    }
+
+    static Gizmo windowButton(Window window) throws Exception {
+        for (Gizmo child : members(window)) if (child instanceof com.shatteredpixel.shatteredpixeldungeon.ui.RedButton) return child;
+        throw new AssertionError("missing trade confirmation");
+    }
+
     static void shop() throws Exception {
         initFloor(6,59);
         Shopkeeper keeper=mob(Shopkeeper.class);
@@ -829,6 +905,7 @@ public final class FpsCampaignDialogueTest {
     public static void main(String[] args)throws Exception {
         boot(args[0]);
         try {
+            townTrade();
             surfaceInnVisibility();
             crippleStairHandoff(true);
             crippleStairHandoff(false);

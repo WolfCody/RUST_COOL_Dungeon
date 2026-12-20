@@ -213,6 +213,28 @@ public final class FpsRedMoonTest {
             }
             court.syncBossState(checkpoint, false);
         }
+        // In phase two the large sword is planted at the altar. The two
+        // outer vertices of the first light strip straddle the katana tip.
+        int[] slash = checkpoint.clone();
+        slash[1] = 50000;
+        slash[5] = 9;
+        slash[6] = Float.floatToIntBits(.12f);
+        slash[7] = Float.floatToIntBits(.32f);
+        slash[13] = 2;
+        slash[14] = 0;
+        slash[21] = 8;
+        court.syncBossState(slash, false);
+        try (RustFpsBridge katana = new RustFpsBridge(floor)) {
+            float[] pose = katana.moonBossPalette();
+            float[] fx = new float[MOON_FX_FLOATS];
+            check(katana.moonFx(15.5f, 14.5f, 1.5f, fx) >= 42, "missing basic cut trail");
+            for (int i = 0; i < 3; i++) {
+                float tip = pose[MOON_KATANA_MATRIX + 12 + i]
+                        + 1.60449f * pose[MOON_KATANA_MATRIX + 4 + i];
+                check(Math.abs((fx[7 + i] + fx[14 + i]) * .5f - tip) < .001f,
+                        "trail followed the planted sword");
+            }
+        }
         float[] durations = {.92f, .58f, .62f, .54f};
         for (int action : new int[]{32,33,34,35,41,42}) {
             float duration = action >= 41 ? .85f : durations[action-32];
@@ -228,7 +250,7 @@ public final class FpsRedMoonTest {
             court.syncBossState(words,false);
             try (RustFpsBridge resumed = new RustFpsBridge(floor)) {
                 float[] frame = resumed.moonBossPalette();
-                check(resumed.score()==(action<34?2:3),"phase score on restore");
+                check(resumed.score()==3,"Saiga Requiem must resume from phase two");
                 check(frame != null && frame[MOON_ACTION]==action && !resumed.moonCinematic(),
                         "late-phase pose failed to restore: "+action);
                 float[] fx = new float[MOON_FX_FLOATS];

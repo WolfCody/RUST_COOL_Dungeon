@@ -6,13 +6,19 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::OnceLock;
 
 pub const PALETTE_FLOATS: usize = 10 * 16;
-const SCALE: f32 = 0.85;
+use dungeon_core::red_moon_floor::{DUEL_SCALE as SCALE, DUEL_TIP};
 const STRIDE: usize = 12;
 const KATANA: &[u8; 1728 * 3 * 20] =
     include_bytes!("../assets/models/moon_katana/katana_vertices.bin");
 static KATANA_MESH: OnceLock<Vec<f32>> = OnceLock::new();
 static SCABBARD_MESH: OnceLock<Vec<f32>> = OnceLock::new();
-const DRAW_LENGTH: f32 = 0.93;
+const DRAW_LENGTH: f32 = DUEL_TIP + 0.03;
+
+// Stretch only the steel above the guard. Preserve the UVs, tang and cloth.
+fn steel_y(y: f32) -> f32 {
+    const GUARD: f32 = 0.167;
+    y + (y - GUARD).max(0.) * (DUEL_TIP - 0.891) / (0.891 - GUARD)
+}
 pub const WEAPON_PALETTE_FLOATS: usize = 32;
 use crate::moon_weapon_stage::{self, Beat};
 const BLADE: &[u8; 7208 * 3 * 14] = include_bytes!("../assets/models/berserk/vertices.bin");
@@ -392,13 +398,27 @@ pub fn weapon_vertices(part: i32) -> Option<&'static [f32]> {
             let mut out = Vec::with_capacity(1728 * 3 * STRIDE);
             for v in KATANA.chunks_exact(20) {
                 let f = |i: usize| f32::from_le_bytes(v[4 * i..4 * i + 4].try_into().unwrap());
-                out.extend_from_slice(&[f(0), f(1), f(2), 9., 9., 0., f(3), f(4), 1., 1., 1., 1.]);
+                out.extend_from_slice(&[
+                    f(0),
+                    steel_y(f(1)),
+                    f(2),
+                    9.,
+                    9.,
+                    0.,
+                    f(3),
+                    f(4),
+                    if f(1) > 0.18 { 1.28 } else { 1. },
+                    1.,
+                    1.,
+                    1.,
+                ]);
             }
             out
         })),
         1 => Some(SCABBARD_MESH.get_or_init(|| {
             let mut out = Vec::with_capacity(72 * STRIDE);
             let ring = |y: f32, x: f32, w: f32, d: f32| {
+                let y = steel_y(y);
                 [[x - w, y, -d], [x + w, y, -d], [x + w, y, d], [x - w, y, d]]
             };
             let rings = [
@@ -1443,6 +1463,28 @@ fn write_rig(
     }
     let clock = time.rem_euclid(10000.);
     let mut p = pose(action, phase.clamp(0., 1.), clock);
+    // Blend locomotion and recoil through a common guard. The saved
+    // normalized clock fixes the same pose on either side of a reload.
+    if combat.is_some() {
+        let ready = pose(8, 0., clock);
+        let t = phase.clamp(0., 1.);
+        match action {
+            2..=7 => p = ready.mix(p, smooth(t / 0.16) * smooth((1. - t) / 0.18)),
+            16 => {
+                let weight = (PI * t).sin();
+                p = ready.mix(p, weight);
+                p.stride -= 0.32 * weight;
+                p.spine[1] -= 0.18 * weight;
+            }
+            36 => {
+                let impact = smooth((t - 0.43) / 0.16) * (1. - smooth((t - 0.59) / 0.32));
+                p.drop += 0.065 * impact;
+                p.nod -= 0.21 * impact;
+                p.spine[1] += 0.13 * impact;
+            }
+            _ => {}
+        }
+    }
     let stage = combat.as_ref().map(|(phase, progress, _)| {
         let beat = match action {
             31 => Beat::PlantAndDraw,
@@ -1542,6 +1584,41 @@ fn write_rig(
                     reach,
                 );
             }
+            // The return cut rises from the opposite hip. Both keys
+            // share the wound pose at 34 -> 35, including the blade roll.
+            if matches!(action, 34 | 35) {
+                let coil = Pose {
+                    hand: [0.41, 0.08, 0.81],
+                    angles: [1.21, -0.51, -0.65],
+                    spine: [-0.56, 0.27, 0.13],
+                    drop: 0.16,
+                    stride: -0.38,
+                    ..pose(8, 0., clock)
+                };
+                let high = Pose {
+                    hand: [-0.08, 0.39, 1.50],
+                    angles: [-1.12, 0.68, -0.29],
+                    spine: [0.68, -0.03, -0.12],
+                    stride: 0.42,
+                    ..coil
+                };
+                let ready = pose(8, 0., clock);
+                let hit = Pose {
+                    hand: [0.14, 0.53, 1.23],
+                    angles: [0., 0.06, -0.47],
+                    spine: [0.12, 0.17, 0.],
+                    ..ready
+                };
+                let mark = dungeon_core::red_moon_floor::CRESCENT_CONTACT;
+                p = if action == 34 {
+                    ready.mix(coil, smooth(phase / 0.8))
+                } else if phase < mark {
+                    coil.mix(hit, smooth(phase / mark))
+                } else {
+                    hit.mix(high, smooth((phase - mark) / 0.18))
+                        .mix(ready, smooth((phase - 0.8) / 0.2))
+                };
+            }
             // Locked contact frames still belong to the existing combat
             // simulation. Adjust the silhouette rather than the hit schedule.
             if matches!(
@@ -1559,6 +1636,15 @@ fn write_rig(
                     0.
                 };
                 p.free = blend([-0.44, 0.07, 1.01], [-0.18, 0.50, 1.20], swing);
+                if !dungeon_core::red_moon_floor::leads_with_katana(*boss_phase, action) {
+                    let w = if matches!(action, 10 | 18 | 45 | 55) {
+                        smooth(phase * 3.)
+                    } else {
+                        smooth((1. - phase) * 4.)
+                    };
+                    p.free = blend(p.free, [-p.hand[0], p.hand[1], p.hand[2]], w);
+                    p.hand = blend(p.hand, [0.46, 0.09, 1.12], w);
+                }
             }
         }
     }
@@ -1649,10 +1735,23 @@ fn write_rig(
         let planted = Frame::translation([x, y, 1.62 * SCALE + 0.025])
             .then_local(Frame::x(-FRAC_PI_2))
             .scaled(SCALE);
+        let heavy =
+            boss_phase >= 3 && !dungeon_core::red_moon_floor::leads_with_katana(boss_phase, action);
+        let transfer = if !heavy {
+            0.
+        } else if matches!(action, 10 | 18 | 45 | 55) {
+            smooth(phase * 3.)
+        } else {
+            smooth((1. - phase) * 4.)
+        };
         let left_sword = joints[8]
             .then_local(Frame::translation(left))
-            .then_local(Frame::z(p.angles[0] * 0.64))
-            .then_local(Frame::x((0.25 + 0.50 * p.angles[1]).clamp(-0.25, 0.85)));
+            .then_local(Frame::z(p.angles[0] * mix(0.64, 1., transfer)))
+            .then_local(Frame::x(mix(
+                (0.25 + 0.50 * p.angles[1]).clamp(-0.25, 0.85),
+                p.angles[1].clamp(-0.3, 1.65),
+                transfer,
+            )));
         joints[9] = frame_between(
             frame_between(joints[9], planted, stage.greatsword_to_altar),
             left_sword,
@@ -1666,7 +1765,11 @@ fn write_rig(
         ]));
         let grip = joints[8]
             .then_local(Frame::translation(palm))
-            .then_local(blade);
+            .then_local(frame_between(
+                blade,
+                Frame::z(-1.34).then_local(Frame::x(0.38)),
+                transfer,
+            ));
         let turn = smooth((stage.katana_draw - 0.54) / 0.46);
         let mut katana = frame_between(withdrawn, grip, turn);
         if boss_phase <= 1 || stage.katana_draw == 0. {
@@ -1747,6 +1850,14 @@ mod tests {
     fn boss_uses_original_textured_katana_and_separate_scabbard_mesh() {
         let blade = weapon_vertices(0).unwrap();
         let sheath = weapon_vertices(1).unwrap();
+        let tip = |v: &[f32]| {
+            v.chunks_exact(STRIDE)
+                .filter(|v| v[3] == 9.)
+                .map(|v| v[1])
+                .fold(0f32, f32::max)
+        };
+        assert!((tip(blade) - tip(vertices())).abs() < 0.001);
+        assert!(tip(sheath) > tip(blade));
         assert_eq!(blade.len(), 1728 * 3 * STRIDE);
         assert!(blade
             .chunks_exact(STRIDE)

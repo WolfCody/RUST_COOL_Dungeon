@@ -4,7 +4,7 @@ Owner requested quiet but weighty Nordic/Viking folk and wordless Russian milita
 
 ## Included
 
-- **Viking Intro (Loop)** (1:04), Alexander Nakarada, CC BY 4.0. The original MP3 and its attribution are unchanged.
+- **Viking Intro (Loop)** (1:04), Alexander Nakarada, CC BY 4.0. The bundled copy is a smaller stereo VBR MP3 without the embedded cover image; attribution is unchanged.
 - **Blue Hour** (0:22) and **Market Lanterns** (0:27), original, sample-free pieces composed for the project. See the bundled music credits and the procedural renderer in `tools/`.
 
 The jukebox on the west wall of the Howling Wolf tavern, facing the town spawn, is the only town music source. Its output fades with distance, on foot or in the car. In 3D, approach the speaker and use the interaction button to open its control panel. The explicit power buttons leave the panel open, and the Town tracks button returns to the three bundled tracks. In 2D, tap the speaker from an adjacent tile to toggle it.

@@ -143,13 +143,18 @@ pub fn write_palette(
     let torso = Frame::read(torso);
     torso.write(&mut out[..16]);
     let t = time.rem_euclid(240.) * (2. * PI / 240.);
-    let (lift, side) = gesture(action, progress);
+
     for chain in 0..3 {
         let crosswind = (chain as f32 - 1.) * 0.50;
         let mut parent = torso;
         for section in 0..3 {
             let id = 1 + chain * 3 + section;
             let s = section as f32;
+            // Delay the hem relative to the shoulders without retaining frame history.
+            let (lift, side) = gesture(
+                action,
+                progress - 0.065 * s * (PI * progress.clamp(0., 1.)).sin(),
+            );
             let wave = (t * 81. - 0.62 * s + crosswind).sin();
             let flutter = (t * 151. - 1.21 * s - crosswind).sin();
             // Pitch is always back from the body bind; less leverage at

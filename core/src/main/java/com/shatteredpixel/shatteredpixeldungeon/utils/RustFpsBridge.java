@@ -493,7 +493,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public int moonFx(float x,float y,float z,float[] vp,float aspect,float[] cuts,float[] out) {
         if (moonFrame == null || handle == 0 || moonFrame[MOON_DEFEATED] != 0f) return 0;
         if (moonFrame[MOON_CUT] > 0) return nativeMoonFx(handle,x,y,z,vp,aspect,cuts,out);
-        return moonFrame[MOON_ACTION] < 18f ? 0 : nativeMoonFx(handle,x,y,z,null,aspect,null,out);
+        float action = moonFrame[MOON_ACTION];
+        return action < 8f || (action > 13f && action < 18f) ? 0 : nativeMoonFx(handle,x,y,z,null,aspect,null,out);
     }
 
     private void readMoon(int choice) {

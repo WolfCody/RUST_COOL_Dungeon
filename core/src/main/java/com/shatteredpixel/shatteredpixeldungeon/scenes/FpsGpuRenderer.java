@@ -2853,6 +2853,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 if (sheet == null || cell < 0 || cell >= levelSnapshot.floorHeights.length) continue;
                 float x = cell % levelSnapshot.width + 0.5f;
                 float y = cell / levelSnapshot.width + 0.5f;
+                // Includes the widest NPC atlas, raised weapon and rifle offset.
+                // Cull before looking up textures or building a sprite batch.
+                if (!worldCamera.frustum.sphereInFrustum(x, y, levelSnapshot.floorHeights[cell] + 0.7f, 1.2f)) continue;
                 float yaw = (float)Math.atan2(playerX - x, playerY - y);
                 int frame = sheet.idleFrames[(int)(Math.max(0f, postTime) * sheet.idleFps) % sheet.idleFrames.length];
                 appendEnemySpriteBillboard(enemySpriteBatch(sheet), sheet, frame, false,
@@ -2868,6 +2871,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 }
                 float x = cell % levelSnapshot.width + 0.5f;
                 float y = cell / levelSnapshot.width + 0.5f;
+                // Includes the widest NPC atlas, raised weapon and rifle offset.
+                // Cull before looking up textures or building a sprite batch.
+                if (!worldCamera.frustum.sphereInFrustum(x, y, levelSnapshot.floorHeights[cell] + 0.7f, 1.2f)) continue;
                 float yaw = (float)Math.atan2(playerX - x, playerY - y);
                 FpsEnemySpriteCatalog.Sheet sheet = FpsEnemySpriteCatalog.townResidentSheet(resident.role);
                 int frame = sheet.idleFrames[(int)(Math.max(0f, postTime) * sheet.idleFps) % sheet.idleFrames.length];
@@ -2905,9 +2911,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             if (offset + 3 >= state.length || state[offset + 3] < 0.5f) continue;
             FpsEnemySpriteCatalog.Sheet sheet = FpsEnemySpriteCatalog.mirrorImageSheet();
             if (sheet == null) break;
-            EnemySpriteBatch batch = prism ? enemySpriteBatches.computeIfAbsent(
-                    "prism:" + sheet.texturePath, key -> new EnemySpriteBatch(sheet.texturePath, true))
-                    : enemySpriteBatch(sheet);
+            EnemySpriteBatch batch = enemySpriteBatch(sheet, prism);
             int columns = Math.max(1, batch.texture.getWidth() / sheet.frameWidth);
             int rows = Math.max(1, batch.texture.getHeight() / sheet.frameHeight);
             int tier = Math.max(0, Math.min(rows - 1,
@@ -2948,10 +2952,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     private EnemySpriteBatch enemySpriteBatch(FpsEnemySpriteCatalog.Sheet sheet) {
-        EnemySpriteBatch batch = enemySpriteBatches.get(sheet.texturePath);
+        return enemySpriteBatch(sheet, false);
+    }
+
+    private EnemySpriteBatch enemySpriteBatch(FpsEnemySpriteCatalog.Sheet sheet, boolean prism) {
+        String key = prism ? "prism:" + sheet.texturePath : sheet.texturePath;
+        EnemySpriteBatch batch = enemySpriteBatches.get(key);
         if (batch == null) {
-            batch = new EnemySpriteBatch(sheet.texturePath);
-            enemySpriteBatches.put(sheet.texturePath, batch);
+            batch = new EnemySpriteBatch(sheet.texturePath, prism);
+            enemySpriteBatches.put(key, batch);
         }
         return batch;
     }
@@ -4133,21 +4142,18 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private static final class EnemySpriteBatch {
         final Texture texture;
         Mesh mesh;
-        float[] vertices = new float[RustFpsBridge.MAX_ENEMIES * 6 * 5];
+        // Most atlases here have one resident. Grow on demand for crowds.
+        float[] vertices = new float[4 * 6 * 5];
         int vertexCount;
 
         final boolean prism;
-
-        EnemySpriteBatch(String texturePath) {
-            this(texturePath, false);
-        }
 
         EnemySpriteBatch(String texturePath, boolean prism) {
             this.prism = prism;
             texture = new Texture(Gdx.files.internal(texturePath));
             texture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
             texture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
-            mesh = createMesh(RustFpsBridge.MAX_ENEMIES * 6);
+            mesh = createMesh(vertices.length / 5);
         }
 
         private static Mesh createMesh(int capacity) {

@@ -251,7 +251,7 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
     if frame.len() < 174
         || frame[165] != 0.
         || out.len() < MAX_FLOATS
-        || !matches!(frame[163] as i32, 18..=39 | 41..=58)
+        || !matches!(frame[163] as i32, 8..=13 | 18..=39 | 41..=58)
         || !frame[..174]
             .iter()
             .chain(&camera)
@@ -269,7 +269,7 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
     let side = [-s, c, 0.];
     let time = frame[173].rem_euclid(1000.);
     let hand = anchor(frame, 5, [-0.617, 0.033, 0.97]);
-    let tip = anchor(frame, 9, [0., 1.59, 0.]);
+    let tip = anchor(frame, 9, [0., dungeon_core::red_moon_floor::DUEL_TIP, 0.]);
     let floor = Plane {
         center: offset(root, UP, 0.027),
         x: X,
@@ -286,6 +286,60 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
         used: 0,
         right,
     };
+    if matches!(action, 8..=13 | 18 | 19 | 27..=30 | 34 | 35 | 45 | 46 | 50 | 51 | 55 | 56) {
+        let grip = anchor(frame, 9, [0.; 3]);
+        let wind = matches!(action, 8 | 10 | 12 | 18 | 27 | 29 | 34 | 45 | 50 | 55);
+        let power = if wind {
+            0.2 + 0.8 * smooth(progress)
+        } else {
+            1. - smooth((progress - 0.68) / 0.32)
+        };
+        fx.strip(
+            mix(grip, tip, 0.12),
+            tip,
+            mul(right, 0.016),
+            fade(HOT, power),
+        );
+        for i in 0..7 {
+            let q = 0.22 + i as f32 * 0.119;
+            let mark = mix(grip, tip, q);
+            fx.spark(mark, 0.018 + 0.022 * power, fade(RED, power));
+            fx.strip(
+                offset(mark, UP, -0.055),
+                offset(mix(grip, tip, q + 0.031), UP, 0.055),
+                mul(right, 0.009),
+                fade(HOT, power),
+            );
+        }
+        if !wind {
+            // Ribbon in the current weapon plane. Thrusts shed light backwards.
+            let axis = sub(tip, grip);
+            let tangent = match action {
+                13 | 30 => mul(front, -0.85),
+                11 | 46 => UP,
+                35 => sub(side, UP),
+                9 => add(side, UP),
+                _ => side,
+            };
+            let mut prev = tip;
+            for i in 1..=12 {
+                let t = i as f32 / 12.;
+                let sweep = t * smooth(progress * 4.) * power;
+                let end = offset(
+                    offset(grip, axis, 1. - 0.28 * sweep * sweep),
+                    tangent,
+                    sweep,
+                );
+                fx.quad(
+                    [prev, end, mix(grip, end, 0.57), mix(grip, prev, 0.57)],
+                    fade(RED, (1. - t) * power * 0.74),
+                    fade(BLOOD, 0.),
+                );
+                fx.strip(prev, end, mul(right, 0.013), fade(HOT, (1. - t) * power));
+                prev = end;
+            }
+        }
+    }
     match action {
         18 | 19 => {
             let power = if action == 18 {
@@ -1073,7 +1127,7 @@ mod tests {
     fn packet_is_bounded_and_reproducible_across_restore() {
         let mut a = vec![-9.; MAX_FLOATS + 1];
         let mut b = vec![0.; MAX_FLOATS];
-        for action in (18..=39).chain(41..=58) {
+        for action in (8..=13).chain(18..=39).chain(41..=58) {
             for i in 0..=20 {
                 let f = frame(action, i as f32 / 20.);
                 let n = write(&f, [16., 12., 1.5], [16., 10., 0.], &mut a);

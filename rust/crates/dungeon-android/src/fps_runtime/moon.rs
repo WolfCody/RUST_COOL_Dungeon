@@ -34,7 +34,25 @@ fn cinematic_weight(action: i32, progress: f32) -> f32 {
 
 // Edge-trigger the existing Berserk recordings on fixed ticks, including
 // ticks that would otherwise be skipped by a slow display frame.
-pub(super) fn blade_cue(action: i32) -> u32 {
+pub(super) fn action_audio(flags: u32, phase: i32, action: i32) -> u32 {
+    use dungeon_audio::live::*;
+    let katana = dungeon_core::red_moon_floor::leads_with_katana(phase, action);
+    let code = match action {
+        2..=4 | 6 | 7 | 29 => STONE_STEP,
+        8 | 10 | 12 | 18 | 20 | 36 => WOLF_GROWL,
+        16 | 37 => WOLF_BREATH,
+        23 | 25 | 32 | 43 | 45 | 50 | 53 | 55 => RUNE_DRONE,
+        15 | 27 | 28 | 52 if katana => return KatanaCue::Clang.event(flags),
+        27 => return boss_event(flags, BladeSound::Clang as u32),
+        9 | 11 | 13 | 19 | 30 | 35 | 44 | 51 | 54 | 56 if katana => {
+            return KatanaCue::Sweep.event(flags)
+        }
+        _ => return boss_event(flags, blade_cue(action)),
+    };
+    court_event(flags, code)
+}
+
+fn blade_cue(action: i32) -> u32 {
     let sound = match action {
         5..=7 => BladeSound::Raise,
         9 | 19 => BladeSound::Sweep,
@@ -51,17 +69,6 @@ pub(super) fn blade_cue(action: i32) -> u32 {
         _ => return 0,
     };
     sound as u32
-}
-
-/// Only the boss uses the cinematic katana bank. Phase 1 keeps its Berserk
-/// cues; earth impacts, bells and the reclaimed Berserk also stay distinct.
-pub(super) fn boss_action_audio(flags: u32, action: i32, phase: i32) -> u32 {
-    use dungeon_audio::live::{boss_event, KatanaCue};
-    match (phase, action) {
-        (2.., 9 | 13 | 19 | 30 | 35 | 44 | 51) | (2, 54 | 56) => KatanaCue::Sweep.event(flags),
-        (2.., 15 | 28 | 52) => KatanaCue::Clang.event(flags),
-        _ => boss_event(flags, blade_cue(action)),
-    }
 }
 
 /// Short gameplay cues fire once from an authoritative step boundary.
@@ -143,7 +150,7 @@ impl AndroidFpsSession {
         }
         match self.runtime.red_moon_boss() {
             Some(boss) if boss.action == 1 || boss.hp == 0 => MOON_THRESHOLD,
-            Some(boss) if boss.phase() == 3 => 3,
+            Some(boss) if boss.phase() >= 2 => 3,
             Some(_) => 2,
             None if self.moon_court => MOON_THRESHOLD,
             None if self.depth == 0 && (self.width, self.height) == (20, 18) => 11,
@@ -191,7 +198,7 @@ impl AndroidFpsSession {
         } else {
             boss.yaw
         };
-        let t = boss.progress();
+        let t = boss.weapon_stage_progress();
         let ease = |start: f32, end: f32| {
             let a = ((t - start) / (end - start)).clamp(0., 1.);
             a * a * (3. - 2. * a)
@@ -215,23 +222,26 @@ impl AndroidFpsSession {
                 31 => -0.55 + 0.94 * t,
                 57 => 0.49 - 0.86 * t,
                 58 => -0.31 + 0.45 * t,
-                20 => -0.16 + 0.10 * boss.progress(),
+                20 => -0.62 + 0.56 * ease(0., 1.),
                 21 => -0.06 + 0.20 * boss.progress(),
                 47 => -0.42 + 0.24 * boss.progress(),
                 48 => -0.18 + 0.36 * boss.progress(),
                 49 => 0.18 + 0.22 * boss.progress(),
-                36..=39 => 0.24,
+                36 => -0.32 + 0.56 * ease(0., 1.),
+                37..=39 => 0.24,
                 _ => 0.14 + 0.08 * boss.progress(),
             };
         let radius = match boss.action {
             31 => 4.05 - 2.1 * ease(0., 0.56) + 1.2 * ease(0.66, 1.),
             57 => 2.8 - 1.35 * ease(0., 0.32) + 2.2 * ease(0.38, 0.68),
-            20 => 5.15 - 0.45 * boss.progress(),
+            20 => 6.3 - 1.6 * ease(0., 1.),
             21 => 4.7,
             47 => 4.4 - 1.7 * boss.progress(),
             48 => 2.7 - 0.65 * boss.progress(),
             49 => 2.05 + 2.8 * boss.progress(),
-            36..=39 => 3.5,
+            36 => 4.1 - 1.6 * ease(0., 1.),
+            37 => 2.5,
+            38 | 39 => 2.5 + 1.6 * ease(0., 1.),
             _ => 4.7 + 0.5 * boss.progress(),
         };
         let (sin, cos) = angle.sin_cos();
@@ -245,7 +255,9 @@ impl AndroidFpsSession {
                 0.69 + 0.55 * ease(0.27, 0.52),
                 1.19 + 0.33 * ease(0.26, 0.5),
             ),
-            36..=39 => (1.04, 0.91),
+            20 => (0.38 + 0.90 * ease(0., 1.), 1.55 - 0.35 * ease(0., 1.)),
+            36 => (1.48 - 0.44 * ease(0., 1.), 1.35 - 0.44 * ease(0.1, 0.85)),
+            37..=39 => (1.04, 0.91),
             _ => (1.28, 1.20),
         };
         let z = pose.position.z + (height - pose.position.z) * weight;
@@ -266,6 +278,7 @@ impl AndroidFpsSession {
         Some((shot, weight))
     }
 
+    #[cfg(test)]
     fn moon_frame(&self, frame: &mut [f32; FRAME]) -> Option<[i32; SAVE]> {
         self.moon_frame_with_weapons(frame, &mut [0.; moon_avatar::WEAPON_PALETTE_FLOATS])
     }
@@ -565,8 +578,17 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         let Ok(session) = get_session_mut(&mut guard, handle) else {
             return 0;
         };
-        if session.moon_frame(&mut frame).is_none() || frame[HUD + 5] != 0. {
+        let mut weapons = [0.; moon_avatar::WEAPON_PALETTE_FLOATS];
+        if session
+            .moon_frame_with_weapons(&mut frame, &mut weapons)
+            .is_none()
+            || frame[HUD + 5] != 0.
+        {
             return 0;
+        }
+        // The FX scratch palette is independent of the skinned body upload.
+        if dungeon_core::red_moon_floor::leads_with_katana(frame[161] as i32, frame[163] as i32) {
+            frame[144..160].copy_from_slice(&weapons[..16]);
         }
         let player = session.runtime.player_controller();
         let pos = player.position();
@@ -631,6 +653,7 @@ mod tests {
             (31, BELL_PLANT_CONTACT, 8),
             (31, BELL_DRAW_SOUND, 11),
             (57, BELL_RECLAIM_CONTACT, 6),
+            (58, 0.5, 7),
         ] {
             assert_eq!(
                 handoff_audio(0, action, marker - 0.001, marker),
@@ -638,9 +661,16 @@ mod tests {
             );
             assert_eq!(handoff_audio(0, action, marker, marker + 0.001), 0);
         }
-        assert_eq!(boss_action_audio(0, 9, 1), 3 << lane);
-        assert_eq!(boss_action_audio(0, 9, 2), 12 << lane);
-        assert_eq!(boss_action_audio(0, 52, 3), 13 << lane);
+        assert_eq!(action_audio(0, 1, 9), 3 << lane);
+        assert_eq!(action_audio(0, 2, 9), 2 << lane);
+        assert_eq!(action_audio(0, 3, 52), 7 << lane);
+        // The fourth phase can still swing the reclaimed greatsword.
+        assert_eq!(action_audio(0, 4, 19), 3 << lane);
+        assert_eq!(action_audio(0, 4, 9), 2 << lane);
+        assert_eq!(
+            action_audio(0, 4, 8),
+            dungeon_audio::live::WOLF_GROWL << lane
+        );
     }
 
     #[test]
@@ -678,7 +708,18 @@ mod tests {
                 break;
             }
         }
-        assert_eq!(sequence, [8, 11]);
+        use dungeon_audio::live::{KatanaCue, STONE_STEP, WOLF_BREATH};
+        // Two steps to the altar, Berserk plant, one draw, then recovery.
+        assert_eq!(
+            sequence,
+            [
+                STONE_STEP,
+                STONE_STEP,
+                8,
+                KatanaCue::Draw as u32,
+                WOLF_BREATH
+            ]
+        );
     }
 
     #[test]
@@ -695,6 +736,7 @@ mod tests {
             for progress in [0f32, 0.5, 1.] {
                 saved[6] = (progress * 2.).to_bits() as i32;
                 assert!(lab.runtime.restore_red_moon(&saved));
+                assert_eq!(lab.score(), 3);
                 let (shot, weight) = lab.moon_camera(pose).unwrap();
                 if progress == 0.5 {
                     assert_eq!(weight, 1.);

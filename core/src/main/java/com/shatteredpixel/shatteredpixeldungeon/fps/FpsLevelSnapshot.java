@@ -719,7 +719,7 @@ public final class FpsLevelSnapshot {
         return DungeonTileSheet.getVisualWithAlts(visual, cell);
     }
 
-    private static final Comparator<NPC> BY_CELL = Comparator.comparingInt(npc -> npc.pos);
+    private static final Comparator<NPC> BY_CELL = (a, b) -> Integer.compare(a.pos, b.pos);
 
     /** Refill renderer-owned lists from live actors. Never cache visibility across frames. */
     public void collectFrameNpcs(ArrayList<NPC> neutral, ArrayList<TownResident> residents) {
@@ -737,7 +737,7 @@ public final class FpsLevelSnapshot {
                 neutral.add((NPC)mob);
             }
         }
-        if (neutral.size() > 1) neutral.sort(BY_CELL);
+        if (neutral.size() > 1) java.util.Collections.sort(neutral, BY_CELL);
     }
 
     public int surfaceMerchantCell() {

@@ -48,7 +48,7 @@ impl RedMoonBoss {
     // actual step, separation radius, court boundary and contact functions.
     fn projected_hit(&mut self, s: Strike, target: Vec2) -> bool {
         self.player = target;
-        let travel = s.travel_speed() * s.duration * s.contact;
+        let travel = s.travel_speed() * self.cut_duration(s) * s.contact;
         let remaining = (direction(self.pos, target).length() - 0.92).max(0.);
         self.step(travel.min(remaining), 0., 1.);
         self.contact(s) > 0
@@ -61,13 +61,13 @@ impl RedMoonBoss {
         let mut best: f32 = 0.;
         // The wolf can recommit only after recovery. Consider a close sweep,
         // an area denial spin and two gap closers, never a second spell.
-        let reset = previous.duration * (1. - previous.contact);
+        let reset = self.cut_duration(previous) * (1. - previous.contact);
         for s in [MOVES[0], MOVES[3], MOVES[2], MOVES[7]] {
             if s.wind == previous.wind {
                 continue;
             }
             let mut next = *self;
-            let eta = reset + self.warning_time(s) + s.duration * s.contact;
+            let eta = reset + self.warning_time(s) + self.cut_duration(s) * s.contact;
             let aim = direction(self.pos, predict(self.player, escape, eta * 0.70));
             next.yaw = aim.y.atan2(aim.x);
             if next.projected_hit(s, predict(self.player, escape, eta)) {
@@ -84,7 +84,7 @@ impl RedMoonBoss {
         if pace < 0.35 && self.read.side() == 0. && self.read.count(DuelRead::RETREAT) < 2 {
             return 0.;
         }
-        let eta = self.warning_time(s) + s.duration * s.contact;
+        let eta = self.warning_time(s) + self.cut_duration(s) * s.contact;
         let mut wind = *self;
         wind.yaw = delta.y.atan2(delta.x);
         if s.wind == WIND_CRESCENT {

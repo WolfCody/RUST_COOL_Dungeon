@@ -35,6 +35,8 @@ import com.shatteredpixel.shatteredpixeldungeon.effects.Speck;
 import com.shatteredpixel.shatteredpixeldungeon.effects.particles.ElmoParticle;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
+import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
 import com.shatteredpixel.shatteredpixeldungeon.items.armor.Armor;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.missiles.MissileWeapon;
 import com.shatteredpixel.shatteredpixeldungeon.journal.Notes;
@@ -206,6 +208,13 @@ public class Shopkeeper extends NPC {
 		return GameScene.selectItem( itemSelector );
 	}
 
+	public static boolean canSellToMerchant(Item item) {
+		if (item == null) return false;
+		if (Dungeon.level instanceof SurfaceTownLevel
+				&& (item.unique || item instanceof Bag || item.isEquipped(Dungeon.hero))) return false;
+		return canSell(item);
+	}
+
 	public static boolean canSell(Item item){
 		if (item.value() <= 0)                                              return false;
 		if (item.unique && !item.stackable)                                 return false;
@@ -222,12 +231,12 @@ public class Shopkeeper extends NPC {
 
 		@Override
 		public boolean itemSelectable(Item item) {
-			return Shopkeeper.canSell(item);
+			return canSellToMerchant(item);
 		}
 
 		@Override
 		public void onSelect( Item item ) {
-			if (item != null && Dungeon.hero != null && Dungeon.hero.isAlive()) {
+			if (Dungeon.hero != null && Dungeon.hero.isAlive() && itemSelectable(item)) {
 				WndBag parentWnd = sell();
 				GameScene.show( new WndTradeItem( item, parentWnd ) );
 			}

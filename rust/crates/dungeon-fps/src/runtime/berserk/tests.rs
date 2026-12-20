@@ -258,3 +258,20 @@ fn katana_cross_cut_and_precise_thrust_preserve_stowed_ammo() {
     assert_eq!(targets, [2]);
     assert_eq!(game.weapon(), ammo);
 }
+
+#[test]
+fn late_guard_breaks_only_against_heavy_steel() {
+    for (age, heavy, success) in [(2., true, true), (9., true, false), (9., false, true)] {
+        let mut blade = Berserk {
+            action: Action::Guard,
+            frame: PARRY_WINDOW_START + age,
+            ..Default::default()
+        };
+        assert_eq!(
+            blade.deflect_moon(Vec2::default(), 0., Vec2::new(0., 1.), false, heavy),
+            success
+        );
+        assert_eq!(blade.target().is_some(), success);
+        assert_ne!(blade.status(), 2);
+    }
+}

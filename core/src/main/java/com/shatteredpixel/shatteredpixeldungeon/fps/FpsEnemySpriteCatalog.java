@@ -181,8 +181,17 @@ public final class FpsEnemySpriteCatalog {
     public static Sheet mirrorImageSheet() {
         if (Dungeon.hero == null) return null;
         String texture = Dungeon.hero.heroClass.spritesheet();
-        return MIRROR_SHEETS.computeIfAbsent(texture, path ->
-                neutralSheet(-16, path, 12, 15, 1.35f, 2, 0, 0, 1, 0));
+        return heroSheet(MIRROR_SHEETS, texture, -16, 1.35f);
+    }
+
+    // Map.computeIfAbsent requires API 24. Keep the render loop usable on API 21.
+    private static Sheet heroSheet(java.util.Map<String, Sheet> cache, String path, int id, float height) {
+        Sheet sheet = cache.get(path);
+        if (sheet == null) {
+            sheet = neutralSheet(id, path, 12, 15, height, 2, 0, 0, 1, 0);
+            cache.put(path, sheet);
+        }
+        return sheet;
     }
 
     public static Sheet neutralNpcSheet(NPC npc) {
@@ -210,10 +219,12 @@ public final class FpsEnemySpriteCatalog {
     public static final Sheet TOWN_RIFLE = new Sheet(-4, "sprites/wf516_item.png",
             16, 16, 0.62f, 1, 1, 1, 1, new int[]{0}, null, null, null);
 
+    // One descriptor per hero atlas, shared by residents and guards.
+    private static final java.util.Map<String, Sheet> TOWN_SHEETS = new java.util.HashMap<>();
+
     public static Sheet townResidentSheet(com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident.Role role) {
         if (role.heroClass == null) return SURFACE_MERCHANT;
-        return new Sheet(-2, role.texturePath(), 12, 15, 1.10f, 2, 2, 2, 2,
-                new int[]{0, 0, 1, 0}, null, null, null);
+        return heroSheet(TOWN_SHEETS, role.texturePath(), -2, 1.10f);
     }
 
     private static final Sheet[] SHEETS = new Sheet[] {

@@ -315,6 +315,16 @@ impl WeaponAudioEngine {
         self.transient_emitters
             .retain(|emitter| emitter.expires_at > now);
 
+        let mut events = events;
+        if let Some((position, voice)) = self.blade.spatial(&mut events) {
+            self.play_spatial_transient(
+                position,
+                voice,
+                (2.5, 32.),
+                0.88,
+                Duration::from_millis(3000),
+            );
+        }
         let flags = self.blade.emit(events, |voice| {
             let _ = self.local_report_track.play(voice);
         });

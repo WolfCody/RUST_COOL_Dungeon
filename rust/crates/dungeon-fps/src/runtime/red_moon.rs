@@ -133,6 +133,7 @@ impl FpsRuntime {
                 self.player.yaw_radians(),
                 boss.pos,
                 boss.magic_contact(),
+                boss.breaks_guard(),
             ) {
                 self.parry.event = Some(ParryEvent::Guard);
                 if !boss.magic_contact() {
