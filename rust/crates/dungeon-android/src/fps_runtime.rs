@@ -3412,8 +3412,8 @@ impl AndroidFpsSession {
                 None => 0,
             };
             if let Some(boss) = self.runtime.red_moon_boss() {
-                if let Some((key, count)) =
-                    previous_moon_action.and_then(|(action, progress, _)| boss.judgment((action, progress)))
+                if let Some((key, count)) = previous_moon_action
+                    .and_then(|(action, progress, _)| boss.judgment((action, progress)))
                 {
                     self.judgment.strike(
                         [boss.pos.x, boss.pos.y, 0.],

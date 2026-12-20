@@ -269,13 +269,15 @@ impl AndroidFpsSession {
         };
         if boss.visible()
             && !moon_avatar::write_combat_palette(
-                [boss.pos.x, boss.pos.y, 0.],
-                boss.yaw,
-                boss.action,
-                boss.progress(),
-                boss.time(),
-                boss.phase(),
-                boss.weapon_stage_progress(),
+                moon_avatar::CombatPose {
+                    position: [boss.pos.x, boss.pos.y, 0.],
+                    yaw: boss.yaw,
+                    action: boss.action,
+                    progress: boss.progress(),
+                    time: boss.time(),
+                    phase: boss.phase(),
+                    stage_progress: boss.weapon_stage_progress(),
+                },
                 &mut frame[..HUD],
                 weapons,
             )
@@ -479,14 +481,19 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     output: JFloatArray<'_>,
 ) -> jboolean {
     use dungeon_render::moon_cape;
-    if env.get_array_length(&boss).ok().map_or(true, |n| n < 9 * 16)
+    if env
+        .get_array_length(&boss)
+        .ok()
+        .map_or(true, |n| n < 9 * 16)
         || env.get_array_length(&output).ok() != Some(moon_cape::PALETTE_FLOATS as i32)
     {
         return 0;
     }
     let mut torso = [0.; 16];
     let mut palette = [0.; moon_cape::PALETTE_FLOATS];
-    if env.get_float_array_region(&boss, 8 * 16, &mut torso).is_err()
+    if env
+        .get_float_array_region(&boss, 8 * 16, &mut torso)
+        .is_err()
         || !moon_cape::write_palette(&torso, action, progress, time, &mut palette)
     {
         return 0;

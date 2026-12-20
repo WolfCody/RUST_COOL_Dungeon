@@ -1395,26 +1395,30 @@ pub fn write_palette(
     write_rig(position, yaw, action, phase, time, None, out)
 }
 
-/// Boss-only weapon choreography. Ordinary Dzek and the old JNI palette
-/// retain the original behavior and shape.
+/// Fixed-tick boss snapshot, with the separate visual clock for weapon handoffs.
+pub struct CombatPose {
+    pub position: [f32; 3],
+    pub yaw: f32,
+    pub action: i32,
+    pub progress: f32,
+    pub time: f32,
+    pub phase: i32,
+    pub stage_progress: f32,
+}
+
+/// Boss-only weapon choreography; ordinary Dzek keeps the legacy palette.
 pub fn write_combat_palette(
-    position: V,
-    yaw: f32,
-    action: i32,
-    progress: f32,
-    time: f32,
-    phase: i32,
-    stage_progress: f32,
+    pose: CombatPose,
     out: &mut [f32],
     weapons: &mut [f32; WEAPON_PALETTE_FLOATS],
 ) -> bool {
     write_rig(
-        position,
-        yaw,
-        action,
-        progress,
-        time,
-        Some((phase, stage_progress, weapons)),
+        pose.position,
+        pose.yaw,
+        pose.action,
+        pose.progress,
+        pose.time,
+        Some((pose.phase, pose.stage_progress, weapons)),
         out,
     )
 }
@@ -1680,13 +1684,15 @@ mod tests {
         let mut w = [0.; WEAPON_PALETTE_FLOATS];
         let mut sample = |phase, action, t, x| {
             assert!(write_combat_palette(
-                [x, 12., 0.],
-                0.7,
-                action,
-                t,
-                10.,
-                phase,
-                t,
+                CombatPose {
+                    position: [x, 12., 0.],
+                    yaw: 0.7,
+                    action,
+                    progress: t,
+                    time: 10.,
+                    phase,
+                    stage_progress: t,
+                },
                 &mut p,
                 &mut w
             ));
@@ -1720,7 +1726,7 @@ mod tests {
         assert!(blade
             .chunks_exact(STRIDE)
             .all(|v| v[3] == 9. && (0.0..=1.0).contains(&v[6])));
-        assert!(sheath.len() > 0 && sheath.len() % (3 * STRIDE) == 0);
+        assert!(!sheath.is_empty() && sheath.len() % (3 * STRIDE) == 0);
         assert!(sheath.chunks_exact(STRIDE).all(|v| v[6] == -3.));
         assert!(weapon_vertices(2).is_none());
     }
