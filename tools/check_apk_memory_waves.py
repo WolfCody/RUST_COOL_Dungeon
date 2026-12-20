@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Keep APK audio compression lossless and prevent duplicate packaged takes."""
+import re
 import sys
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -13,10 +14,26 @@ NAMES = (
 SOURCE = Path(__file__).resolve().parents[1] / "core/src/main/assets/fps_audio"
 
 
+def check_score(names):
+    # Cover the cue table, jukebox, menus and legacy level/boss callbacks.
+    java = SOURCE.parents[1] / "java"
+    required = set()
+    for source in java.rglob("*.java"):
+        required.update(re.findall(r'"(music/[\w.-]+\.(?:ogg|mp3))"', source.read_text(encoding="utf-8")))
+    packed = {n.removeprefix("assets/") for n in names if n.startswith("assets/music/")}
+    missing = required - packed
+    retired = {n for n in packed if re.fullmatch(
+        r"music/(?:theme_finale|(?:sewers|prison|caves|city|halls)_(?:[123]|tense|boss|boss_finale))\.ogg", n)}
+    if not required or missing or retired:
+        raise ValueError(f"Invalid score: missing={sorted(missing)}, retired={sorted(retired)}")
+    print(f"Checked {len(required)} music paths against packaged assets")
+
+
 def check_apk(apk):
     before = after = 0
     with ZipFile(apk) as package:
         names = package.namelist()
+        check_score(names)
         for name in NAMES:
             key = "assets/fps_audio/" + name
             packed = key + ".pcmwave"

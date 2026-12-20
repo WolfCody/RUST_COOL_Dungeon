@@ -59,6 +59,14 @@ android {
     androidResources {
         // Keep source takes available to tools/pack_wf516.py. The APK uses
         // the verified bodycam bank and Rust-generated casing sounds.
+        // Campaign callbacks now share the FPS score. Keep original masters outside APKs.
+        ['sewers', 'prison', 'caves', 'city', 'halls'].each { region ->
+            ['1', '2', '3', 'tense', 'boss'].each { cue ->
+                ignoreAssetsPatterns.add(region + '_' + cue + '.ogg')
+            }
+        }
+        ignoreAssetsPatterns.addAll(['theme_finale.ogg', 'caves_boss_finale.ogg',
+                                     'city_boss_finale.ogg', 'halls_boss_finale.ogg'])
         // Keep original paintings in source control for future editions.
         ignoreAssetsPatterns.addAll(['night_wolf.jpg', 'field_unit.jpg'])
         ignoreAssetsPatterns.add('casing_drop_*')
