@@ -1,0 +1,59 @@
+{
+ "Idle": {
+  "frames": 90,
+  "fps": 30,
+  "loop": true,
+  "events": {}
+ },
+ "HeavyStrike": {
+  "frames": 44,
+  "fps": 30,
+  "loop": false,
+  "events": {
+   "whoosh": 20,
+   "hit": 23,
+   "recover": 31
+  }
+ },
+ "Sweep": {
+  "frames": 32,
+  "fps": 30,
+  "loop": false,
+  "events": {
+   "whoosh": 10,
+   "hit_start": 11,
+   "hit_peak": 14,
+   "hit_end": 17,
+   "recover": 22
+  }
+ },
+ "Parry": {
+  "frames": 20,
+  "fps": 30,
+  "loop": false,
+  "events": {
+   "raise_start": 0,
+   "window_start": 4,
+   "window_end": 14
+  }
+ },
+ "ParryHit": {
+  "frames": 15,
+  "fps": 30,
+  "loop": false,
+  "events": {
+   "clang": 2,
+   "riposte_ready": 15
+  }
+ },
+ "Riposte": {
+  "frames": 20,
+  "fps": 30,
+  "loop": false,
+  "events": {
+   "whoosh": 3,
+   "hit": 6,
+   "recover": 8
+  }
+ }
+}
