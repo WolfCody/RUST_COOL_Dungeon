@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The same joint 9 and palette as the depth-tested sword. World ribbons
 //! remain at contact even if the knight or the bodycam moves away.
-use crate::moon_avatar::{write_palette, PALETTE_FLOATS};
+use crate::moon_avatar::{write_combat_palette, CombatPose, PALETTE_FLOATS, WEAPON_PALETTE_FLOATS};
+use dungeon_core::red_moon_floor::{leads_with_katana, DUEL_TIP};
 type V = [f32; 3];
 const SAMPLES: usize = 7;
 pub const WORDS: usize = 16;
@@ -84,15 +85,10 @@ impl Judgment {
         }
         paused
     }
-    pub fn strike(
-        &mut self,
-        origin: V,
-        yaw: f32,
-        action: i32,
-        clock: f32,
-        contact: f32,
-        count: usize,
-    ) {
+    pub fn strike(&mut self, pose: CombatPose, count: usize) {
+        let origin = pose.position;
+        let contact = pose.progress;
+        let mut weapons = [0.; WEAPON_PALETTE_FLOATS];
         let mut palette = [0.; PALETTE_FLOATS];
         // First sweep, then the returning edge, then the line traced by
         // the forte across the tip's path. No authored screen diagonals.
@@ -107,11 +103,23 @@ impl Judgment {
             let mut arc = [[[0.; 3]; 2]; SAMPLES];
             for (j, pair) in arc.iter_mut().enumerate() {
                 let t = start + (end - start) * j as f32 / (SAMPLES - 1) as f32;
-                if !write_palette(origin, yaw, action, t, clock, &mut palette) {
+                if !write_combat_palette(
+                    CombatPose {
+                        progress: t,
+                        stage_progress: t,
+                        ..pose
+                    },
+                    &mut palette,
+                    &mut weapons,
+                ) {
                     return;
                 }
-                let m = &palette[9 * 16..];
-                *pair = [0.28, 1.59]
+                let m = if leads_with_katana(pose.phase, pose.action) {
+                    &weapons[..16]
+                } else {
+                    &palette[9 * 16..]
+                };
+                *pair = [0.28, DUEL_TIP]
                     .map(|d| std::array::from_fn(|axis| m[12 + axis] + m[4 + axis] * d));
             }
             let crit = i == 0 && count == 3;
@@ -254,6 +262,18 @@ impl Judgment {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn impact(position: V, action: i32, progress: f32, time: f32) -> CombatPose {
+        CombatPose {
+            position,
+            yaw: 0.,
+            action,
+            progress,
+            time,
+            phase: 3,
+            stage_progress: progress,
+        }
+    }
+
     const P: [f32; 16] = [
         1., 0., 0., 0., 0., 1., 0., 0., 0., 0., -1.01, -1., 0., 0., -0.1, 0.,
     ];
@@ -274,7 +294,7 @@ mod tests {
         // Camera at +X looking back at Dzek, with +Z up.
         for (action, count, key, d) in [(30, 2, 0.74, 1.3), (30, 2, 0.74, 2.1), (51, 3, 0.48, 8.)] {
             let mut fx = Judgment::default();
-            fx.strike([0.; 3], 0., action, 10., key, count);
+            fx.strike(impact([0.; 3], action, key, 10.), count);
             fx.advance(0.2);
             let mut packet = [0.; WORDS];
             let vp = [
@@ -305,7 +325,7 @@ mod tests {
     #[test]
     fn a_distant_fang_still_projects_and_the_camera_changes_the_cut() {
         let mut fx = Judgment::default();
-        fx.strike([0., 0., -8.], 0., 51, 2., 0.48, 3);
+        fx.strike(impact([0., 0., -8.], 51, 0.48, 2.), 3);
         let mut packet = [0.; WORDS];
         fx.present([0.; 3], &P, 1.8, &mut packet, &mut []);
         let far = packet;
@@ -317,7 +337,7 @@ mod tests {
         roll[5] = 0.;
         fx.present([0.; 3], &roll, 1.8, &mut packet, &mut []);
         assert_ne!(packet[..4], far[..4]);
-        fx.strike([0., 0., -2.], 0., 51, 2., 0.48, 3);
+        fx.strike(impact([0., 0., -2.], 51, 0.48, 2.), 3);
         fx.present([0.; 3], &P, 1.8, &mut packet, &mut []);
         assert!(packet[12] > far[12]);
     }
@@ -325,7 +345,7 @@ mod tests {
     #[test]
     fn fixed_pause_three_echoes_two_presented_flashes_then_expire() {
         let mut fx = Judgment::default();
-        fx.strike([0., 0., -3.], 0., 51, 2., 0.48, 3);
+        fx.strike(impact([0., 0., -3.], 51, 0.48, 2.), 3);
         let mut packet = [0.; WORDS];
         let mut stop = 0;
         for frame in 0..61 {

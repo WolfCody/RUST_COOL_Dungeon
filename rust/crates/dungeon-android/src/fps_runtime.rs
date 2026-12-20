@@ -3416,11 +3416,15 @@ impl AndroidFpsSession {
                     .and_then(|(action, progress, _)| boss.judgment((action, progress)))
                 {
                     self.judgment.strike(
-                        [boss.pos.x, boss.pos.y, 0.],
-                        boss.yaw,
-                        boss.action,
-                        boss.time(),
-                        key,
+                        dungeon_render::moon_avatar::CombatPose {
+                            position: [boss.pos.x, boss.pos.y, 0.],
+                            yaw: boss.yaw,
+                            action: boss.action,
+                            time: boss.time(),
+                            progress: key,
+                            phase: boss.phase(),
+                            stage_progress: key,
+                        },
                         count,
                     );
                     self.previous_render_camera = None;
