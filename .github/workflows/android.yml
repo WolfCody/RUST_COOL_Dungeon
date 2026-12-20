@@ -143,7 +143,7 @@ jobs:
           retention-days: 14
 
       - name: Build and audit compact playtest
-        if: github.event_name == 'push' && github.event.head_commit.message == 'ci: publish WF516 compact preview 934'
+        if: github.event_name == 'push' && github.event.head_commit.message == 'ci-publish WF516 compact preview 934'
         run: |
           set -euo pipefail
           cargo check --locked --manifest-path rust/Cargo.toml
@@ -179,14 +179,14 @@ jobs:
           sha256sum *.apk > SHA256SUMS
 
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' && github.event.head_commit.message == 'ci: publish WF516 compact preview 934'
+        if: github.event_name == 'push' && github.event.head_commit.message == 'ci-publish WF516 compact preview 934'
         with:
           name: verified-preview
           path: preview/
           if-no-files-found: error
 
   publish-preview:
-    if: github.event_name == 'push' && github.event.head_commit.message == 'ci: publish WF516 compact preview 934'
+    if: github.event_name == 'push' && github.event.head_commit.message == 'ci-publish WF516 compact preview 934'
     needs: android-debug
     runs-on: ubuntu-latest
     permissions:
