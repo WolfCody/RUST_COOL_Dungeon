@@ -295,7 +295,7 @@ public final class RustFpsScene extends PixelScene {
     private int townTradeStartGold = -1;
     private RenderedTextBlock weaponReadout;
     // Noosa system font supports Cyrillic and other scripts; the GPU HUD font is ASCII only.
-    private final RenderedTextBlock[] overlayLabels = new RenderedTextBlock[8];
+    private final RenderedTextBlock[] overlayLabels = new RenderedTextBlock[11];
     private final FpsHudLayout.Rect[] overlayBounds = new FpsHudLayout.Rect[overlayLabels.length];
     private int overlayWidth, overlayHeight;
     private final RenderedTextBlock[] bladeLabels = new RenderedTextBlock[3];
@@ -416,7 +416,7 @@ public final class RustFpsScene extends PixelScene {
     private Bag backpackView;
     private final java.util.ArrayList<Bag> backpackBagStack = new java.util.ArrayList<>();
     private Item selectedBackpackReference;
-    private String backpackStatus = "SELECT AN ITEM";
+    private String backpackStatus = "";
     private Item assigningQuickSlotItem;
     private int tacticalQuickSelection = -1;
     private boolean tacticalWheelOpen;
@@ -715,6 +715,10 @@ public final class RustFpsScene extends PixelScene {
                 rect.top * height + (h - label.height()) * .5f);
     }
 
+    private static String packText(String key, Object... args) {
+        return Messages.get(RustFpsScene.class, "pack_" + key, args);
+    }
+
     private void positionPackLabel(int index, String value, FpsHudLayout.Rect rect) {
         RenderedTextBlock label = packLabels[index];
         if (label == null || Camera.main == null) return;
@@ -722,8 +726,8 @@ public final class RustFpsScene extends PixelScene {
         int maxWidth = Math.max(1, (int)(rect.w(width) - 2f));
         if (!value.equals(label.text())) label.text(value, maxWidth);
         else label.maxWidth(maxWidth);
-        label.align(RenderedTextBlock.LEFT_ALIGN);
-        label.setPos(rect.x(width), rect.top * height);
+        float x = rect.x(width), y = rect.top * height;
+        if (label.left() != x || label.top() != y) label.setPos(x, y);
         label.visible = true;
     }
 
@@ -1204,7 +1208,7 @@ public final class RustFpsScene extends PixelScene {
         }
 
         // The default LibGDX BitmapFont is ASCII-only. Use the project's
-        // system-font text renderer so the contextual action stays Russian.
+        // system font for localized interaction prompts.
         interactionLabel = PixelScene.renderTextBlock("", 4);
         interactionLabel.hardlight(0xE6D9C2);
         interactionLabel.camera = Camera.main;
@@ -1239,6 +1243,7 @@ public final class RustFpsScene extends PixelScene {
             label.camera = Camera.main;
             label.hardlight(0xE6D9C2);
             label.visible = false;
+            label.align(RenderedTextBlock.LEFT_ALIGN);
             packLabels[i] = label;
             add(label);
         }
@@ -1346,7 +1351,7 @@ public final class RustFpsScene extends PixelScene {
             backpackBagStack.clear();
             selectedBackpackReference = null;
             backpackScrollOffset = 0;
-            backpackStatus = "SELECT AN ITEM";
+            backpackStatus = packText("select");
             backpackFloorKeys = 0;
             if (backpackView != null && activeLevelSnapshot != null && Dungeon.branch == 0) {
                 for (Notes.Record record : Notes.getRecords(Dungeon.depth)) {
@@ -4393,7 +4398,7 @@ public final class RustFpsScene extends PixelScene {
         Item.updateQuickslot();
         refreshTacticalItems();
         assigningQuickSlotItem = null;
-        backpackStatus = "ASSIGNED TO QUICK SLOT " + (slot + 1);
+        backpackStatus = packText("assigned", slot + 1);
         showFpsHudFeedback(backpackStatus);
         return true;
     }
@@ -4402,7 +4407,7 @@ public final class RustFpsScene extends PixelScene {
         if (rejectSleepingAction()) return;
         Item item = selectedBackpackItem();
         if (!(item instanceof EquipableItem) || Dungeon.hero == null) {
-            backpackStatus = "SELECT EQUIPMENT FIRST";
+            backpackStatus = packText("select_gear");
             return;
         }
         equipCampaignItem((EquipableItem)item);
@@ -4428,7 +4433,7 @@ public final class RustFpsScene extends PixelScene {
             success = runCampaignGearMutationWithoutTurn(hero,
                     () -> item.doUnequip(hero, true, false));
             if (!success) {
-                backpackStatus = "CANNOT UNEQUIP / CURSED OR SLOT BLOCKED";
+                backpackStatus = packText("blocked");
                 return false;
             }
             if (ownQuickSlot >= 0 && isCampaignItemOwned(item)) {
@@ -4436,7 +4441,7 @@ public final class RustFpsScene extends PixelScene {
             }
             Item.updateQuickslot();
             backpackStatus = hero.belongings.backpack.contains(item)
-                    ? "EQUIPMENT STORED IN FIELD PACK" : "EQUIPMENT DROPPED / PACK FULL";
+                    ? packText("stored") : packText("dropped_full");
             showFpsHudFeedback(backpackStatus);
             selectedBackpackReference = null;
             assigningQuickSlotItem = null;
@@ -4519,7 +4524,7 @@ public final class RustFpsScene extends PixelScene {
         Item.updateQuickslot();
         selectedBackpackReference = null;
         assigningQuickSlotItem = null;
-        backpackStatus = "EQUIPPED: " + item.name().toUpperCase(java.util.Locale.ROOT);
+        backpackStatus = packText("equipped", item.name());
         showFpsHudFeedback(backpackStatus);
         syncCampaignWorldAfterInventoryMutation();
         return true;
@@ -4550,10 +4555,10 @@ public final class RustFpsScene extends PixelScene {
             } else if (action == 3) {
                 Item selected = selectedBackpackItem();
                 if (selected == null || !isCampaignItemOwned(selected)) {
-                    backpackStatus = "SELECT AN ITEM FIRST";
+                    backpackStatus = packText("select");
                 } else {
                     assigningQuickSlotItem = selected;
-                    backpackStatus = "TAP QUICK SLOT 1-" + QuickSlot.SIZE;
+                    backpackStatus = packText("choose_slot", QuickSlot.SIZE);
                 }
             } else if (selectedBackpackItem() instanceof Bag
                     && backpackView.items.contains(selectedBackpackItem())) {
@@ -4576,7 +4581,7 @@ public final class RustFpsScene extends PixelScene {
             Item selected = backpackDisplayItemAt(index);
             selectedBackpackReference = selected;
             assigningQuickSlotItem = null;
-            backpackStatus = selected == null ? "SELECT AN ITEM"
+            backpackStatus = selected == null ? packText("select")
                     : selected instanceof TavernBottle ? ((TavernBottle)selected).label()
                     : selected.name().toUpperCase(java.util.Locale.ROOT);
             return true;
@@ -4597,7 +4602,7 @@ public final class RustFpsScene extends PixelScene {
         Item item = selectedBackpackItem();
         if (useTacticalItem(item)) return;
         if (item == null || Dungeon.hero == null) {
-            backpackStatus = "SELECT AN ITEM FIRST";
+            backpackStatus = packText("select");
         } else if (item instanceof F1) {
             setInventoryOpen(false);
             throwPressed = true;
@@ -4630,19 +4635,19 @@ public final class RustFpsScene extends PixelScene {
         if (rejectSleepingAction()) return;
         Item item = selectedBackpackItem();
         if (item == null || Dungeon.hero == null || backpackView == null) {
-            backpackStatus = "SELECT AN ITEM FIRST";
+            backpackStatus = packText("select");
             return;
         }
         Hero hero = Dungeon.hero;
         if (!item.actions(hero).contains(Item.AC_DROP)) {
-            backpackStatus = "THIS ITEM CANNOT BE DROPPED";
+            backpackStatus = packText("no_drop");
             return;
         }
         if (item instanceof EquipableItem && isCampaignGearEquipped(item)) {
             boolean unequipped = runCampaignGearMutationWithoutTurn(hero,
                     () -> ((EquipableItem)item).doUnequip(hero, true, false));
             if (!unequipped) {
-                backpackStatus = "CANNOT DROP / CURSED EQUIPMENT";
+                backpackStatus = packText("cursed");
                 return;
             }
         }
@@ -6825,15 +6830,9 @@ public final class RustFpsScene extends PixelScene {
             if (!redMoon) drawFieldButton(shapes, pads.pack, width, height, inventoryOpen, false);
             drawFieldButton(shapes, pads.exit, width, height, false, false);
             shapes.end();
-            batch.begin();
-            font.setColor(0.89f, 0.86f, 0.78f, 1.0f);
-            float scale = font.getData().scaleX;
-            if (pads.blade) font.getData().setScale(Math.min(scale * .8f, width / 855f));
-            if (pads.readouts != null) font.getData().setScale(Math.min(scale * .80f, pads.pack.w(width) / 54f));
-            if (!redMoon) drawLabel(batch, font, inventoryOpen ? "CLOSE" : "PACK", pads.pack, width, height);
-            drawLabel(batch, font, inventoryOpen && loadoutOwner != null ? Messages.get(OperatorTreeWindow.class, "open") : "MENU", pads.exit, width, height);
-            font.getData().setScale(scale);
-            batch.end();
+            // The bitmap font lacks Cyrillic glyphs, including the operator tree label.
+            if (!redMoon) positionOverlayLabel(7, inventoryOpen ? packActions[4] : packTitle, pads.pack);
+            positionOverlayLabel(8, inventoryOpen && loadoutOwner != null ? treeTitle : menuTitle, pads.exit);
         }
 
         private void drawDeath(float width, float height) {
@@ -7965,6 +7964,23 @@ public final class RustFpsScene extends PixelScene {
             radioUiBatch.dispose();
         }
 
+        private final String[] packActions = {
+                packText("use"), packText("gear"), packText("drop"), packText("slot"), packText("close")
+        };
+        private final String packOpen = packText("open"), packBack = packText("back");
+        private final String packRemove = packText("remove"), packTitle = packText("title");
+        private final String packSwipe = packText("swipe"), packBagSwipe = packText("bag_swipe");
+        private final String wornTag = packText("worn"), bagTag = packText("bag");
+        private final String treeTitle = Messages.get(OperatorTreeWindow.class, "open");
+        private final String menuTitle = packText("menu"), packEmpty = packText("empty");
+        private FpsHudLayout.Rect packHeading, packHint, packCapacity, emptyList;
+        private int shownCount = -1, shownCapacity = -1, shownWorn = -1;
+        private String capacityLabel;
+        private final FpsHudLayout.Rect[] packButtons = new FpsHudLayout.Rect[5];
+        private FpsHudLayout.PackLayout packPanel;
+        private FpsHudLayout.Controls packControls;
+        private float packWidth, packHeight;
+
         private void drawBackpackPanel(float width, float height) {
             if (!inventoryOpen || bridge == null) {
                 return;
@@ -7980,7 +7996,25 @@ public final class RustFpsScene extends PixelScene {
             int count = backpackView != null ? backpackDisplayCount() : packCount;
             int capacity = backpackView != null ? backpackView.capacity()
                     : Math.max(0, (int)state[RustFpsBridge.BACKPACK_CAPACITY]);
-            FpsHudLayout.PackLayout pack = new FpsHudLayout.PackLayout(width, height, controls());
+            if (packPanel == null || packWidth != width || packHeight != height || packControls != controls()) {
+                packControls = controls();
+                packWidth = width;
+                packHeight = height;
+                packPanel = new FpsHudLayout.PackLayout(width, height, packControls);
+                float top = height - packPanel.y - packPanel.height;
+                packHeading = new FpsHudLayout.Rect(packPanel.x / width, (top + 4f * packPanel.scale) / height,
+                        packPanel.width * .41f / width, 18f * packPanel.scale / height);
+                packCapacity = new FpsHudLayout.Rect((packPanel.x + packPanel.width * .41f) / width,
+                        packHeading.top, packPanel.width * .59f / width, packHeading.height);
+                emptyList = new FpsHudLayout.Rect(packPanel.x / width, (top + 90f * packPanel.scale) / height,
+                        packPanel.width / width, 22f * packPanel.scale / height);
+                packHint = new FpsHudLayout.Rect(packPanel.x / width, (top + 23f * packPanel.scale) / height,
+                        packPanel.width / width, 16f * packPanel.scale / height);
+                for (int i = 0; i < packButtons.length; i++) {
+                    packButtons[i] = packPanel.actionBounds(i, width, height);
+                }
+            }
+            FpsHudLayout.PackLayout pack = packPanel;
             float uiScale = pack.scale;
             float panelWidth = pack.width, panelHeight = pack.height;
             float panelX = pack.x, panelY = pack.y;
@@ -8017,31 +8051,20 @@ public final class RustFpsScene extends PixelScene {
             shapes.end();
 
             boolean showJournalKeys = isRootBackpackView() && backpackFloorKeys > 0;
-            if (showJournalKeys) {
-                positionOverlayLabel(5, Messages.get(RustFpsScene.class, "pack_journal_keys",
-                        backpackFloorKeys), new FpsHudLayout.Rect(panelX / width,
-                        (height - panelY - panelHeight + 23.0f * uiScale) / height,
-                        panelWidth / width, 16.0f * uiScale / height));
+            positionOverlayLabel(5, showJournalKeys ? packText("journal_keys", backpackFloorKeys)
+                    : backpackBagStack.isEmpty() ? packSwipe : packBagSwipe, packHint);
+            positionOverlayLabel(6, packTitle, packHeading);
+            int equipped = isRootBackpackView() ? wornCount : -1;
+            if (capacityLabel == null || shownCount != packCount || shownCapacity != capacity || shownWorn != equipped) {
+                shownCount = packCount;
+                shownCapacity = capacity;
+                shownWorn = equipped;
+                capacityLabel = equipped < 0 ? packText("slots", packCount, capacity)
+                        : packText("capacity", packCount, capacity, equipped);
             }
+            positionOverlayLabel(9, capacityLabel, packCapacity);
+            if (count == 0) positionOverlayLabel(10, packEmpty, emptyList);
             batch.begin();
-            font.setColor(new Color(0.88f, 0.85f, 0.76f, 1.0f));
-            font.draw(batch, "FIELD PACK", panelX + 22.0f * uiScale,
-                    panelY + panelHeight - 9.0f * uiScale);
-            font.setColor(new Color(0.68f, 0.66f, 0.59f, 1.0f));
-            String capacityLabel = isRootBackpackView()
-                    ? packCount + "/" + capacity + " PACK  /  " + wornCount + " WORN"
-                    : packCount + "/" + capacity + " SLOTS";
-            font.draw(batch, capacityLabel,
-                    panelX + panelWidth - (isRootBackpackView() ? 188.0f : 112.0f) * uiScale,
-                    panelY + panelHeight - 9.0f * uiScale);
-            font.setColor(new Color(0.48f, 0.49f, 0.46f, 1.0f));
-            if (!showJournalKeys) {
-                font.draw(batch, backpackBagStack.isEmpty()
-                                ? "CAMPAIGN PACK + EQUIPPED GEAR  /  SWIPE TO SCROLL"
-                                : "CONTAINER CONTENTS  /  SWIPE TO SCROLL",
-                        panelX + 22.0f * uiScale, panelY + panelHeight - 26.0f * uiScale);
-            }
-
             for (int row = 0; row < visibleRows; row++) {
                 int i = backpackScrollOffset + row;
                 if (i >= count) break;
@@ -8067,33 +8090,28 @@ public final class RustFpsScene extends PixelScene {
                 boolean wornRow = displayedItem instanceof EquipableItem
                         && isCampaignGearEquipped(displayedItem);
                 if (selectedRow) {
-                    font.setColor(new Color(0.72f, 0.55f, 0.31f, 1.0f));
+                    font.setColor(0.72f, 0.55f, 0.31f, 1.0f);
                 } else if (wornRow) {
-                    font.setColor(new Color(0.73f, 0.65f, 0.47f, 0.96f));
+                    font.setColor(0.73f, 0.65f, 0.47f, 0.96f);
                 } else {
-                    font.setColor(new Color(0.58f, 0.58f, 0.53f, 0.96f));
+                    font.setColor(0.58f, 0.58f, 0.53f, 0.96f);
                 }
-                font.draw(batch, String.format(java.util.Locale.ROOT, "%02d", i + 1),
+                font.draw(batch, hudText.packIndex(i + 1),
                         panelX + 23.0f * uiScale, rowY);
-                font.setColor(new Color(0.85f, 0.83f, 0.77f, 1.0f));
+                font.setColor(0.85f, 0.83f, 0.77f, 1.0f);
                 if (displayedItem != null) {
                     drawPackItemIcon(batch, displayedItem, panelX + 49f * uiScale,
                             rowY - 11f * uiScale, 21f * uiScale);
                 }
-                String rowName = name + (wornRow ? "  [WORN]" : bag ? "  [BAG]" : "");
+                String rowName = wornRow ? name + "  " + wornTag : bag ? name + "  " + bagTag : name;
                 positionPackLabel(row, rowName, new FpsHudLayout.Rect(
                         (panelX + 76f * uiScale) / width, (height - rowY - 8f * uiScale) / height,
                         (panelWidth - 156f * uiScale) / width, 22f * uiScale / height));
-                font.setColor(new Color(0.73f, 0.68f, 0.56f, 1.0f));
+                font.setColor(0.73f, 0.68f, 0.56f, 1.0f);
                 if (quantity > 1) {
-                    font.draw(batch, "x" + quantity,
+                    font.draw(batch, hudText.begin().append('x').append(quantity),
                             panelX + panelWidth - 70.0f * uiScale, rowY);
                 }
-            }
-            if (count == 0) {
-                font.setColor(new Color(0.58f, 0.59f, 0.56f, 0.92f));
-                font.draw(batch, "PACK EMPTY", panelX + 22.0f * uiScale,
-                        panelY + panelHeight - 94.0f * uiScale);
             }
             if (selectedBackpackItem() instanceof TavernBottle) {
                 TavernBottle drink = (TavernBottle)selectedBackpackItem();
@@ -8104,7 +8122,7 @@ public final class RustFpsScene extends PixelScene {
                                 (panelWidth - 32f * uiScale) / width, 27f * uiScale / height));
             } else if (selectedBackpackItem() != null) {
                 Item selected = selectedBackpackItem();
-                font.setColor(new Color(0.76f, 0.73f, 0.65f, 0.96f));
+                font.setColor(0.76f, 0.73f, 0.65f, 0.96f);
                 String description = selected.desc();
                 if (description.length() > 92) description = description.substring(0, 89) + "...";
                 positionPackLabel(FpsHudLayout.PackLayout.MAX_ROWS, description,
@@ -8112,13 +8130,13 @@ public final class RustFpsScene extends PixelScene {
                                 (height - panelY - 51f * uiScale) / height,
                                 (panelWidth - 32f * uiScale) / width, 27f * uiScale / height));
             }
-            font.setColor(new Color(0.68f, 0.65f, 0.57f, 0.96f));
+            font.setColor(0.68f, 0.65f, 0.57f, 0.96f);
             positionPackLabel(FpsHudLayout.PackLayout.MAX_ROWS + 1, backpackStatus,
                     new FpsHudLayout.Rect((panelX + 16f * uiScale) / width,
                             (height - panelY - 21f * uiScale) / height,
                             (panelWidth - 122f * uiScale) / width, 20f * uiScale / height));
             if (count > visibleRows) {
-                font.setColor(new Color(0.56f, 0.55f, 0.49f, 0.95f));
+                font.setColor(0.56f, 0.55f, 0.49f, 0.95f);
                 font.draw(batch, (backpackScrollOffset + 1) + "-"
                                 + Math.min(count, backpackScrollOffset + visibleRows)
                                 + " / " + count,
@@ -8126,14 +8144,14 @@ public final class RustFpsScene extends PixelScene {
                         panelY + 18.0f * uiScale);
             }
             batch.end();
-            String lastAction = selectedBackpackItem() instanceof Bag
-                    && backpackView != null && backpackView.items.contains(selectedBackpackItem())
-                    ? "OPEN" : !backpackBagStack.isEmpty() ? "BACK" : "CLOSE";
-            String[] actionLabels = {"USE", "GEAR", "DROP", "SLOT", lastAction};
+            Item selection = selectedBackpackItem();
+            String lastAction = selection instanceof Bag
+                    && backpackView != null && backpackView.items.contains(selection)
+                    ? packOpen : !backpackBagStack.isEmpty() ? packBack : packActions[4];
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             float actionY = pack.actionY;
             float actionWidth = pack.actionWidth();
-            for (int action = 0; action < actionLabels.length; action++) {
+            for (int action = 0; action < packButtons.length; action++) {
                 float actionX = pack.actionX(action);
                 shapes.setColor(0.045f, 0.048f, 0.050f, 0.98f);
                 shapes.rect(actionX, actionY, actionWidth, pack.actionHeight);
@@ -8141,14 +8159,12 @@ public final class RustFpsScene extends PixelScene {
                 shapes.rect(actionX, actionY, actionWidth, 1.0f * uiScale);
             }
             shapes.end();
-            batch.begin();
-            for (int action = 0; action < actionLabels.length; action++) {
-                float actionX = pack.actionX(action);
-                font.setColor(new Color(0.82f, 0.78f, 0.69f, 1.0f));
-                font.draw(batch, actionLabels[action], actionX + 4.0f * uiScale,
-                        actionY + 19.0f * uiScale);
+            // Slots 0–4 are free while the pack owns the screen. The journal uses 5.
+            for (int i = 0; i < packButtons.length; i++) {
+                String caption = i == 4 ? lastAction
+                        : i == 1 && isCampaignGearEquipped(selection) ? packRemove : packActions[i];
+                positionOverlayLabel(i, caption, packButtons[i]);
             }
-            batch.end();
         }
 
         private void drawFailure(float width, float height) {

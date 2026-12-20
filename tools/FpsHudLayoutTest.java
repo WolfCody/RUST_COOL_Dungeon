@@ -380,6 +380,10 @@ final class FpsHudLayoutTest {
         expect(p.rowAt(p.x + p.width / 2, p.firstRowY - p.rows * p.rowHeight, 0, 22) == -1,
                 "invisible row selected");
         for (int i = 0; i < 5; i++) {
+            FpsHudLayout.Rect caption = p.actionBounds(i, width, height);
+            checkProjectionMatchesTouch(caption, width, height);
+            expect(p.actionAt(caption.x(width) + caption.w(width)/2, caption.bottom(height) + caption.h(height)/2) == i,
+                    "pack label outside touch area");
             expect(p.actionAt(p.actionX(i) + p.actionWidth() / 2, p.actionY + p.actionHeight / 2) == i,
                     "action mismatch");
             if (i < 4) expect(p.actionAt(p.actionX(i) + p.actionWidth() + 2 * p.scale,

@@ -14,6 +14,12 @@ final class FpsHudText {
         return buffer;
     }
 
+    CharSequence packIndex(int oneBased) {
+        begin();
+        if (oneBased < 10) buffer.append('0');
+        return buffer.append(oneBased);
+    }
+
     CharSequence counter(String label, int value, int limit, boolean unlimited) {
         begin();
         if (!label.isEmpty()) buffer.append(label).append(' ');

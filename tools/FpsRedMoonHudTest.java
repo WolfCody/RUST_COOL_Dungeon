@@ -27,6 +27,20 @@ public final class FpsRedMoonHudTest {
         FpsHudLayout.Controls controls = blade ? FpsHudLayout.onFoot(true)
                 : FpsHudLayout.nativeOnFoot(false, RustFpsBridge.clawLayout(w*3, 540, 12, 0, 0, 12, 1f, 1f));
         check(blade || controls.readouts != null, "adaptive layout missing");
+        // Shared field controls must fit the same phone widths as the encounter.
+        var pack = new FpsHudLayout.PackLayout(w*3, 540, controls);
+        var label = PixelScene.renderTextBlock("", 5);
+        label.align(RenderedTextBlock.CENTER_ALIGN);
+        var fit = method(RustFpsScene.class, "fitHudLabel", RenderedTextBlock.class,
+                String.class, FpsHudLayout.Rect.class, int.class, int.class);
+        String[] actions = {"use", "gear", "drop", "slot", "close", "open", "back", "remove"};
+        for (int i = 0; i < actions.length; i++) {
+            var box = pack.actionBounds(i == 7 ? 1 : Math.min(i, 4), w*3, 540);
+            fit.invoke(null, label, Messages.get(RustFpsScene.class, "pack_" + actions[i]), box, w, 180);
+            localized(label, language);
+            check(label.width() <= box.w(w) + 1 && label.height() <= box.h(180) + 1, "pack caption overflow");
+        }
+        label.destroy();
         RedMoonHud hud = new RedMoonHud();
         RenderedTextBlock title = (RenderedTextBlock)field(RedMoonHud.class, "title").get(hud);
         RenderedTextBlock line = (RenderedTextBlock)field(RedMoonHud.class, "line").get(hud);

@@ -5,6 +5,9 @@ import java.util.Locale;
 final class FpsHudTextTest {
     public static void main(String[] args) {
         FpsHudText text = new FpsHudText();
+        check("01", text.packIndex(1));
+        check("10", text.packIndex(10));
+        check("123", text.packIndex(123));
         check("9/INF", text.counter("", 9, 65_000, true));
         check("0/42", text.counter("", 0, 42, false));
         check("HP 20/20", text.counter("HP", 20, 20, false));

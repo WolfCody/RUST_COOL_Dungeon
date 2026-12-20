@@ -349,6 +349,11 @@ final class FpsHudLayout {
 
         float actionX(int action) { return x + 6f * scale + action * (actionWidth() + 4f * scale); }
 
+        Rect actionBounds(int index, float screenWidth, float screenHeight) {
+            return new Rect(actionX(index) / screenWidth, (screenHeight - actionY - actionHeight) / screenHeight,
+                    actionWidth() / screenWidth, actionHeight / screenHeight);
+        }
+
         int actionAt(float px, float py) {
             if (py < actionY || py >= actionY + actionHeight) return -1;
             for (int i = 0; i < 5; i++) {
