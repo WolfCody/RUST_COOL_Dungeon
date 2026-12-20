@@ -24,6 +24,12 @@ public final class RustTitleBridge {
         return nativeWindowSkin();
     }
 
+    public static byte[] night() {
+        RustLibrary.ensureLoaded();
+        return nativeNight();
+    }
+
+    private static native byte[] nativeNight();
     static native byte[] nativeWindowSkin();
 
     /** Render-thread only. A negative result requests the legacy array ABI. */

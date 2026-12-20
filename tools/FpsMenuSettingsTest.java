@@ -15,6 +15,7 @@ import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.shatteredpixel.shatteredpixeldungeon.ui.OperatorPortrait;
+import com.shatteredpixel.shatteredpixeldungeon.ui.TitleBackground;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Languages;
@@ -206,6 +207,14 @@ public final class FpsMenuSettingsTest {
             }
         }
         check(seen == 7, "missing portraits");
+        var landscape = new TitleBackground(420, 180);
+        var portrait = new TitleBackground(180, 420);
+        var sky = (com.watabou.noosa.Image)members(landscape).get(0);
+        var tall = (com.watabou.noosa.Image)members(portrait).get(0);
+        check(sky.texture.width == 192 && sky.texture == tall.texture, "shared skyline");
+        check(sky.width() >= 420 && tall.height() >= 420, "skyline must cover both screens");
+        landscape.destroy();
+        portrait.destroy();
         var panel = Chrome.get(Chrome.Type.WINDOW);
         check(panel.texture.width == 64 && panel.texture.height == 74, "missing Rust skin");
         check(panel.marginHor() == 12 && panel.marginVer() == 12, "dialog margins");

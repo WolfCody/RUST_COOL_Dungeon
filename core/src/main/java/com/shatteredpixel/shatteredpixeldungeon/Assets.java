@@ -248,12 +248,6 @@ public class Assets {
 	public static class Splashes {
 		public static final String OPERATORS = "splashes/operators.jpg";
 
-		public static class Title {
-			public static final String ARCHS         = "splashes/title/archs.png";
-			public static final String BACK_CLUSTERS = "splashes/title/back_clusters.png";
-			public static final String MID_MIXED     = "splashes/title/mid_mixed.png";
-			public static final String FRONT_SMALL   = "splashes/title/front_small.png";
-		}
 	}
 
 	public static class Sprites {

@@ -99,9 +99,64 @@ pub fn atlas() -> Vec<u8> {
     pixels
 }
 
+/// A single pixel-art night pass for secondary menus. No simulation RNG,
+/// per-frame work or screen-sized intermediate texture.
+pub fn night() -> Vec<u8> {
+    let mut pixels = Vec::with_capacity(192 * 128 * 4);
+    for y in 0i32..128 {
+        for x in 0i32..192 {
+            let seed = (x * 7919 + y * 104729) as u32;
+            let noise = seed.wrapping_mul(0x9e3779b9).rotate_left(11) ^ seed;
+            let d2 = (x - 143).pow(2) + (y - 35).pow(2);
+            let halo = (3600 - d2).max(0) / 160;
+            let fog = (84 - (y - 84).abs()) / 3 + halo;
+            let mut rgb = [6 + fog / 4, 15 + fog, 20 + fog];
+            if d2 <= 14 * 14 {
+                rgb = if (x - 138).pow(2) + (y - 31).pow(2) < 13 * 13 {
+                    [18, 48, 51]
+                } else {
+                    [97, 167, 155]
+                };
+            } else if noise % 211 == 1 && y < 65 {
+                rgb = [72, 111, 110];
+            }
+            // Broken ridgelines with a saddle behind the reading area.
+            let peak = |period: i32, offset: i32| ((x + offset) % period - period / 2).abs();
+            let ridge = 56 + peak(73, 16) / 2 + peak(23, 3) / 2 + peak(9, 1) / 2;
+            if y >= ridge {
+                rgb = [13, 35 + (y - ridge) / 3, 40 + (y - ridge) / 3];
+            }
+            if y >= 71 + peak(77, 44) / 2 + peak(19, 5) / 2 {
+                rgb = [9, 26, 31];
+            }
+            let tree = (x / 9 * 31) % 19;
+            let h = y - 83 - tree;
+            if y >= 105 + peak(81, 18) / 3
+                || (h >= 0 && (x % 9 - 4).abs() <= (h / 5 + h % 6 / 3).min(4))
+            {
+                rgb = [6, 17, 21];
+            }
+            // Keep the center quiet under text. Quantize the mist to two-tone steps.
+            for c in rgb {
+                pixels.push((c - (c + x + y) % 2) as u8);
+            }
+            pixels.push(255);
+        }
+    }
+    pixels
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn backdrop_has_an_opaque_horizon() {
+        let p = night();
+        assert_eq!(p.len(), 192 * 128 * 4);
+        assert!(p.chunks_exact(4).all(|px| px[3] == 255));
+        assert!(p[(35 * 192 + 155) * 4 + 1] > p[(125 * 192 + 155) * 4 + 1]);
+    }
+
     #[test]
     fn skin_preserves_reading_surfaces_and_action_cues() {
         let data = atlas();
