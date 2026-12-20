@@ -31,7 +31,6 @@ pub const BLADE_COUNTER: u32 = 1 << 15;
 pub const BLADE_PROFILE_SHIFT: u32 = 16;
 pub const BOSS_CUE_SHIFT: u32 = 19;
 pub const BOSS_MASK: u32 = 15 << BOSS_CUE_SHIFT;
-pub const KATANA_CUT: u32 = 11;
 pub const STONE_STEP: u32 = 12;
 pub const WOLF_GROWL: u32 = 13;
 pub const WOLF_BREATH: u32 = 14;
@@ -47,13 +46,34 @@ pub fn boss_event(flags: u32, cue: u32) -> u32 {
     if cue & PLAYER_CUES == 0 {
         return flags;
     }
-    let code = cue.trailing_zeros() - 6;
+    // Boss slots 2 and 7 are reserved for the katana. Local player bits
+    // are independent and keep all eight original recordings.
+    let code = match cue.trailing_zeros() - 6 {
+        2 => 1, // raise -> draw
+        7 => 6, // impact -> clang
+        other => other,
+    };
     (flags & !(15 << BOSS_CUE_SHIFT)) | (code << BOSS_CUE_SHIFT)
 }
 
 /// Two and three strokes share the boss lane with the eight sword cues.
 pub fn bell_event(flags: u32, third: bool) -> u32 {
     (flags & !(15 << BOSS_CUE_SHIFT)) | ((9 + u32::from(third)) << BOSS_CUE_SHIFT)
+}
+
+/// Boss-only clips in the four-bit lane alongside bells and court sounds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum KatanaCue {
+    Draw = 11,
+    Sweep = 2,
+    Clang = 7,
+}
+
+impl KatanaCue {
+    pub fn event(self, flags: u32) -> u32 {
+        (flags & !(15 << BOSS_CUE_SHIFT)) | ((self as u32) << BOSS_CUE_SHIFT)
+    }
 }
 
 pub const SAMPLE_RATE: u32 = 24_000;

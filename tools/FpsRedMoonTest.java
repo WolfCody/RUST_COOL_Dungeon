@@ -261,6 +261,38 @@ public final class FpsRedMoonTest {
             }
             check(court.bossState()[5]==action,"late-phase checkpoint lost");
         }
+        int[] latePoseSave = court.bossState();
+        int[] finalBell = checkpoint.clone();
+        finalBell[1] = 15_001;
+        finalBell[5] = 8;
+        finalBell[6] = Float.floatToIntBits(0f);
+        finalBell[7] = Float.floatToIntBits(.45f);
+        finalBell[13] = 3;
+        finalBell[14] = 0;
+        court.syncBossState(finalBell, false);
+        try (RustFpsBridge beforeLastBell = new RustFpsBridge(floor)) {
+            check(beforeLastBell.moonBossFrame()[MOON_PHASE] == 3, "fourth phase came early");
+        }
+        finalBell[1] = 15_000;
+        court.syncBossState(finalBell, false);
+        try (RustFpsBridge lastBell = new RustFpsBridge(floor)) {
+            tick(lastBell);
+            float[] frame = lastBell.moonBossFrame();
+            check(frame[MOON_PHASE] == 4 && frame[MOON_ACTION] == 58
+                    && frame[MOON_HP] == 15_000 && lastBell.moonCinematic(), "fourth bell threshold");
+            for (int i = 0; i < 45; ++i) tick(lastBell);
+            float[] fx = new float[MOON_FX_FLOATS];
+            check(lastBell.moonFx(15.5f,14.5f,1.5f,fx) > 0, "fourth bell effects");
+        }
+        try (RustFpsBridge restoredBell = new RustFpsBridge(floor)) {
+            check(restoredBell.moonBossFrame()[MOON_ACTION] == 58
+                    && restoredBell.moonBossFrame()[MOON_PHASE] == 4, "fourth bell restore");
+            for (int i = 0; i < 160; ++i) tick(restoredBell);
+            check(restoredBell.moonBossFrame()[MOON_PHASE] == 4
+                    && restoredBell.moonBossFrame()[MOON_HP] == 15_000
+                    && !restoredBell.moonCinematic(), "fourth phase action/regen");
+        }
+        court.syncBossState(latePoseSave, false);
         int[] wounded = court.bossState();
         wounded[5]=2;
         wounded[6]=0;

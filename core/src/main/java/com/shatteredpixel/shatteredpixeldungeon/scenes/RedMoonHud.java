@@ -12,7 +12,7 @@ import com.watabou.utils.DeviceCompat;
 /** Noosa projection of the Rust encounter. The simulation owns all line and attack clocks. */
 final class RedMoonHud extends Group {
     private static final int MAX_HP = 100_000;
-    private static final int[] STAGE_TINT = {0, 0xE3B271, 0xF66950, 0xE5325F};
+    private static final int[] STAGE_TINT = {0, 0xE3B271, 0xF66950, 0xE5325F, 0xD92B38};
     // Same top-origin rectangles for drawing and touch. Leave the stick, wheel and attack pads clear.
     private FpsHudLayout.Rect leftBox, rightBox;
     private final FpsHudLayout.Rect crownBox = new FpsHudLayout.Rect(.368f, .382f, .264f, .106f);
@@ -37,8 +37,8 @@ final class RedMoonHud extends Group {
     private final RenderedTextBlock line = label(7, 0xFFF2DC);
     private final RenderedTextBlock first = label(7, 0x95F8ED);
     private final RenderedTextBlock second = label(7, 0xFFB5AC);
-    private final String[] phases = new String[4], shortPhases = new String[4];
-    private final String[] lines = new String[35], cues = new String[58], replies = new String[10];
+    private final String[] phases = new String[5], shortPhases = new String[5];
+    private final String[] lines = new String[36], cues = new String[59], replies = new String[10];
     private final String stepHint = msg("step");
     private final String returnHint = msg("lab"), descendHint = msg("descend"), withAmulet = msg("return_amulet"), noScroll = msg("no_scroll");
     private int width, height, lastHp = -1, lastLine = -1, lastPhase = -1, lastCue = -1;
@@ -57,7 +57,7 @@ final class RedMoonHud extends Group {
         for (int i = 1; i < lines.length; i++) lines[i] = msg("line" + i);
         for (int i = 0; i < replies.length; i++) replies[i] = msg("reply" + i);
         for (int id : new int[]{5, 8, 10, 12, 14, 15, 18, 19, 20, 21, 22, 23, 24,
-                25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57}) cues[id] = msg("cue" + id);
+                25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58}) cues[id] = msg("cue" + id);
     }
 
     private static String msg(String key) {
@@ -126,7 +126,7 @@ final class RedMoonHud extends Group {
         boolean ending = (action >= 36 && action <= 39 && !(action >= 38 && progress >= 1f))
                 || (action >= 47 && action <= 49 && !(action == 49 && progress >= 1f));
         boolean offer = action == 37 && progress >= 1f;
-        boolean ritual = (action >= 20 && action <= 22) || action == 31 || action == 57 || ending;
+        boolean ritual = (action >= 20 && action <= 22) || action == 31 || action == 57 || action == 58 || ending;
         boolean resized = width != Camera.main.width || height != Camera.main.height
                 || lastControls != controls || ritual != lastRitual || offer != lastOffer || canCleanse != lastCleanse || hasCrown != lastCrown;
         lastCrown = hasCrown;
@@ -142,7 +142,7 @@ final class RedMoonHud extends Group {
         float w = lanes == null ? .388f : lanes.contacts.width;
         float h = lanes == null ? .092f : lanes.nearest.top + lanes.nearest.height - y;
         int current = Math.max(0, Math.min(MAX_HP, (int)Math.ceil(hp)));
-        int stage = Math.max(1, Math.min(3, phase));
+        int stage = Math.max(1, Math.min(4, phase));
         if (resized) {
             // Blade campaign reserves the lower right for its tactical slot.
             // The adaptive firearm HUD keeps two effect lines below the choices.
@@ -174,7 +174,7 @@ final class RedMoonHud extends Group {
             blood.visible = !ritual && current > 0;
             place(blood, x, y + h * .81f, w * current / MAX_HP, h * .19f);
         }
-        int signal = !offer && (ending || action < 36 || (action >= 43 && action <= 46) || (action >= 50 && action <= 57)) && action >= 0 && action < cues.length && cues[action] != null ? action : 0;
+        int signal = !offer && (ending || action < 36 || (action >= 43 && action <= 46) || (action >= 50 && action <= 58)) && action >= 0 && action < cues.length && cues[action] != null ? action : 0;
         if (resized || signal != lastCue) {
             lastCue = signal;
             cue.visible = cuePlate.visible = signal > 0;

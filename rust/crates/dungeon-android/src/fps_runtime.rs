@@ -3447,12 +3447,13 @@ impl AndroidFpsSession {
                             );
                         }
                     }
-                    if action == boss.action && matches!(action, 31 | 57) {
-                        let cue = moon::handoff_cue(action, old, boss.weapon_stage_progress());
-                        if cue != 0 {
-                            self.extra_audio_flags =
-                                dungeon_audio::live::boss_event(self.extra_audio_flags, cue);
-                        }
+                    if action == boss.action && matches!(action, 31 | 57 | 58) {
+                        self.extra_audio_flags = moon::handoff_audio(
+                            self.extra_audio_flags,
+                            action,
+                            old,
+                            boss.weapon_stage_progress(),
+                        );
                     }
                 }
                 if Some(boss.action) != previous_moon_action.map(|v| v.0) {

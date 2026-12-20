@@ -18,6 +18,7 @@ fn cinematic_weight(action: i32, progress: f32) -> f32 {
     };
     match action {
         31 | 57 => smooth(progress / 0.22) * smooth((1. - progress) / 0.24),
+        58 => 0.65 * smooth(progress / 0.26) * smooth((1. - progress) / 0.3),
         20 => smooth(progress * 2.),
         21 => 1.,
         22 => smooth((1. - progress) * 2.),
@@ -41,8 +42,11 @@ pub(super) fn action_audio(flags: u32, phase: i32, action: i32) -> u32 {
         8 | 10 | 12 | 18 | 20 | 36 => WOLF_GROWL,
         16 | 37 => WOLF_BREATH,
         23 | 25 | 32 | 43 | 45 | 50 | 53 | 55 => RUNE_DRONE,
+        15 | 27 | 28 | 52 if katana => return KatanaCue::Clang.event(flags),
         27 => return boss_event(flags, BladeSound::Clang as u32),
-        9 | 11 | 13 | 19 | 28 | 30 | 35 | 51 if katana => KATANA_CUT,
+        9 | 11 | 13 | 19 | 30 | 35 | 44 | 51 | 54 | 56 if katana => {
+            return KatanaCue::Sweep.event(flags)
+        }
         _ => return boss_event(flags, blade_cue(action)),
     };
     court_event(flags, code)
@@ -68,14 +72,16 @@ fn blade_cue(action: i32) -> u32 {
 }
 
 /// Short gameplay cues fire once from an authoritative step boundary.
-pub(super) fn handoff_cue(action: i32, old: f32, now: f32) -> u32 {
+pub(super) fn handoff_audio(flags: u32, action: i32, old: f32, now: f32) -> u32 {
+    use dungeon_audio::live::{boss_event, KatanaCue};
     use dungeon_core::red_moon_floor::{BELL_DRAW_SOUND, BELL_PLANT_CONTACT, BELL_RECLAIM_CONTACT};
     let crossed = |marker: f32| old < marker && now >= marker;
     match action {
-        31 if crossed(BELL_PLANT_CONTACT) => BladeSound::Slam as u32,
-        31 if crossed(BELL_DRAW_SOUND) => BladeSound::Draw as u32,
-        57 if crossed(BELL_RECLAIM_CONTACT) => BladeSound::Clang as u32,
-        _ => 0,
+        31 if crossed(BELL_PLANT_CONTACT) => boss_event(flags, BladeSound::Slam as u32),
+        31 if crossed(BELL_DRAW_SOUND) => KatanaCue::Draw.event(flags),
+        57 if crossed(BELL_RECLAIM_CONTACT) => boss_event(flags, BladeSound::Clang as u32),
+        58 if crossed(0.5) => KatanaCue::Clang.event(flags),
+        _ => flags,
     }
 }
 
@@ -215,6 +221,7 @@ impl AndroidFpsSession {
             + match boss.action {
                 31 => -0.55 + 0.94 * t,
                 57 => 0.49 - 0.86 * t,
+                58 => -0.31 + 0.45 * t,
                 20 => -0.62 + 0.56 * ease(0., 1.),
                 21 => -0.06 + 0.20 * boss.progress(),
                 47 => -0.42 + 0.24 * boss.progress(),
@@ -641,14 +648,78 @@ mod tests {
         use dungeon_core::red_moon_floor::{
             BELL_DRAW_SOUND, BELL_PLANT_CONTACT, BELL_RECLAIM_CONTACT,
         };
+        let lane = dungeon_audio::live::BOSS_CUE_SHIFT;
         for (action, marker, cue) in [
-            (31, BELL_PLANT_CONTACT, BladeSound::Slam),
-            (31, BELL_DRAW_SOUND, BladeSound::Draw),
-            (57, BELL_RECLAIM_CONTACT, BladeSound::Clang),
+            (31, BELL_PLANT_CONTACT, 8),
+            (31, BELL_DRAW_SOUND, 11),
+            (57, BELL_RECLAIM_CONTACT, 6),
+            (58, 0.5, 7),
         ] {
-            assert_eq!(handoff_cue(action, marker - 0.001, marker), cue as u32);
-            assert_eq!(handoff_cue(action, marker, marker + 0.001), 0);
+            assert_eq!(
+                handoff_audio(0, action, marker - 0.001, marker),
+                cue << lane
+            );
+            assert_eq!(handoff_audio(0, action, marker, marker + 0.001), 0);
         }
+        assert_eq!(action_audio(0, 1, 9), 3 << lane);
+        assert_eq!(action_audio(0, 2, 9), 2 << lane);
+        assert_eq!(action_audio(0, 3, 52), 7 << lane);
+        // The fourth phase can still swing the reclaimed greatsword.
+        assert_eq!(action_audio(0, 4, 19), 3 << lane);
+        assert_eq!(action_audio(0, 4, 9), 2 << lane);
+        assert_eq!(
+            action_audio(0, 4, 8),
+            dungeon_audio::live::WOLF_GROWL << lane
+        );
+    }
+
+    #[test]
+    fn campaign_tick_sends_one_katana_draw_in_the_audio_snapshot() {
+        let mut court = red_moon_session().unwrap();
+        // Enter the same live 3D campaign scene as the player, and restore
+        // its checkpoint at the start of the existing second Bell handoff.
+        let mut checkpoint = court.runtime.red_moon_boss().unwrap().save();
+        checkpoint[1] = 66_000;
+        checkpoint[5] = 31;
+        checkpoint[6] = 0f32.to_bits() as i32;
+        checkpoint[7] = 2.3f32.to_bits() as i32;
+        checkpoint[13] = 2;
+        checkpoint[14] = 5;
+        assert!(court.runtime.restore_red_moon(&checkpoint));
+        let idle = FrameControls {
+            move_forward: 0.,
+            move_right: 0.,
+            look_x: 0.,
+            look_y: 0.,
+            sprint: false,
+            trigger_held: false,
+        };
+        let mut sequence = Vec::new();
+        for _ in 0..(3 * SIMULATION_HZ as usize) {
+            court
+                .step(1.0 / f64::from(SIMULATION_HZ), idle, false, false)
+                .unwrap();
+            let extra = court.state_snapshot()[EXTRA_AUDIO_FLAGS_INDEX] as u32;
+            let code = (extra >> dungeon_audio::live::BOSS_CUE_SHIFT) & 15;
+            if code != 0 {
+                sequence.push(code);
+            }
+            if court.runtime.red_moon_boss().unwrap().action != 31 {
+                break;
+            }
+        }
+        use dungeon_audio::live::{KatanaCue, STONE_STEP, WOLF_BREATH};
+        // Two steps to the altar, Berserk plant, one draw, then recovery.
+        assert_eq!(
+            sequence,
+            [
+                STONE_STEP,
+                STONE_STEP,
+                8,
+                KatanaCue::Draw as u32,
+                WOLF_BREATH
+            ]
+        );
     }
 
     #[test]
