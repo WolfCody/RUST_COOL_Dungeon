@@ -5756,8 +5756,51 @@ public final class RustFpsScene extends PixelScene {
                     tacticalQuickMask(), tacticalQuickSelection);
             if (decision == -2) tacticalWheelOpen = true;
         }
+        private FpsHudLayout.PackLayout touchPack;
+        private FpsHudLayout.Controls touchControls;
+        private int touchWidth, touchHeight, startAction, startRow;
+        private Item startItem;
         private float backpackScrollLastY, backpackTouchStartX, backpackTouchStartY;
         private boolean backpackDragged, backpackTouchInList;
+
+        private void clearPackTouch() {
+            backpackScrollPointer = -1;
+            touchPack = null;
+            touchControls = null;
+            startItem = null;
+        }
+
+        // Android may deliver the last part of a swipe only on release.
+        private void movePackTouch(int x, int y) {
+            if (touchWidth != Gdx.graphics.getWidth() || touchHeight != Gdx.graphics.getHeight()
+                    || touchControls != controls()) {
+                clearPackTouch();
+                return;
+            }
+            float slop = 6f * touchPack.scale;
+            if (Math.abs(y - backpackTouchStartY) > slop || Math.abs(x - backpackTouchStartX) > slop) {
+                backpackDragged = true;
+            }
+            if (!backpackDragged || !backpackTouchInList) return;
+            int rows = (int)((backpackScrollLastY - y) / touchPack.rowHeight);
+            if (rows != 0) {
+                int requested = backpackScrollOffset + rows;
+                backpackScrollOffset = touchPack.clampOffset(requested, backpackDisplayCount());
+                backpackScrollLastY = requested == backpackScrollOffset
+                        ? backpackScrollLastY - rows * touchPack.rowHeight : y;
+            }
+        }
+
+        private boolean samePackTarget(int x, int y) {
+            if (touchPack == null || backpackDragged) return false;
+            if (startAction >= 0) {
+                return touchPack.actionAt(x, touchHeight - y) == startAction
+                        && selectedBackpackItem() == startItem;
+            }
+            return startRow >= 0 && startItem != null
+                    && touchPack.rowAt(x, touchHeight - y, backpackScrollOffset, backpackDisplayCount()) == startRow
+                    && backpackDisplayItemAt(startRow) == startItem;
+        }
 
         private void consumePointer(int pointer) {
             if (pointer >= 0 && pointer < consumedPointers.length) consumedPointers[pointer] = true;
@@ -6024,6 +6067,13 @@ public final class RustFpsScene extends PixelScene {
             if (inventoryOpen) {
                 if (backpackScrollPointer == -1) {
                     FpsHudLayout.PackLayout pack = new FpsHudLayout.PackLayout(width, height, controls());
+                    touchPack = pack;
+                    touchWidth = (int)width;
+                    touchHeight = (int)height;
+                    touchControls = controls();
+                    startAction = pack.actionAt(screenX, height - screenY);
+                    startRow = pack.rowAt(screenX, height - screenY, backpackScrollOffset, backpackDisplayCount());
+                    startItem = startAction >= 0 ? selectedBackpackItem() : backpackDisplayItemAt(startRow);
                     backpackScrollPointer = pointer;
                     backpackScrollLastY = backpackTouchStartY = screenY;
                     backpackTouchStartX = screenX;
@@ -6186,19 +6236,8 @@ public final class RustFpsScene extends PixelScene {
                 }
                 return true;
             }
-            if (inventoryOpen && pointer == backpackScrollPointer) {
-                FpsHudLayout.PackLayout pack = new FpsHudLayout.PackLayout(
-                        Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), controls());
-                if (Math.abs(screenY - backpackTouchStartY) > 6f * pack.scale
-                        || Math.abs(screenX - backpackTouchStartX) > 6f * pack.scale) {
-                    backpackDragged = true;
-                }
-                float delta = backpackScrollLastY - screenY;
-                if (backpackDragged && backpackTouchInList && Math.abs(delta) >= pack.rowHeight) {
-                    int rows = (int)(delta / pack.rowHeight);
-                    backpackScrollOffset = pack.clampOffset(backpackScrollOffset + rows, backpackDisplayCount());
-                    backpackScrollLastY -= rows * pack.rowHeight;
-                }
+            if (inventoryOpen && pointer == backpackScrollPointer && touchPack != null) {
+                movePackTouch(screenX, screenY);
                 return true;
             }
             if (pointer < 0 || pointer >= MAX_POINTERS || isConsumedPointer(pointer)) return true;
@@ -6265,12 +6304,10 @@ public final class RustFpsScene extends PixelScene {
                 return releasePointer(pointer, false);
             }
             if (campaignDialogue || ascensionPromptOpen()) return false;
-            if (pointer == backpackScrollPointer && inventoryOpen && !backpackDragged) {
-                float width = Gdx.graphics.getWidth(), height = Gdx.graphics.getHeight();
-                FpsHudLayout.PackLayout pack = new FpsHudLayout.PackLayout(width, height, controls());
-                if (Math.abs(screenX - backpackTouchStartX) <= 6f * pack.scale
-                        && Math.abs(screenY - backpackTouchStartY) <= 6f * pack.scale) {
-                    handleBackpackTap(screenX, screenY, width, height);
+            if (pointer == backpackScrollPointer && inventoryOpen && touchPack != null) {
+                movePackTouch(screenX, screenY);
+                if (samePackTarget(screenX, screenY)) {
+                    handleBackpackTap(screenX, screenY, touchWidth, touchHeight);
                 }
             }
             return releasePointer(pointer, false);
@@ -6307,7 +6344,7 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
             if (pointer == backpackScrollPointer) {
-                backpackScrollPointer = -1;
+                clearPackTouch();
                 if (isConsumedPointer(pointer)) {
                     consumedPointers[pointer] = false;
                     return true;
@@ -6354,7 +6391,7 @@ public final class RustFpsScene extends PixelScene {
             lookLastX = lookLastY = 0.0f;
             fireLastX = fireLastY = 0.0f;
             leanLeftPointer = leanRightPointer = -1;
-            backpackScrollPointer = -1;
+            clearPackTouch();
             for (int i = 0; i < consumedPointers.length; i++) consumedPointers[i] = true;
         }
     }

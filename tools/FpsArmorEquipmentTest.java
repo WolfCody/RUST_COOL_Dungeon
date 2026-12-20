@@ -36,6 +36,58 @@ public final class FpsArmorEquipmentTest {
                 .invoke(scene, px, py, w, h), "EQUIP/UNEQUIP touch was not handled");
     }
 
+    private static void packGestures(RustFpsScene fps, Item starter) throws Exception {
+        var touch = field(RustFpsScene.class, "touchInput");
+        var ctor = touch.getType().getDeclaredConstructor(RustFpsScene.class);
+        ctor.setAccessible(true);
+        var input = (com.badlogic.gdx.InputProcessor)ctor.newInstance(fps);
+        touch.set(fps, input);
+        var pack = new FpsHudLayout.PackLayout(960, 540, (FpsHudLayout.Controls)sceneMethod("controls").invoke(fps));
+        var selected = field(RustFpsScene.class, "selectedBackpackReference");
+        selected.set(fps, starter);
+        int y = Math.round(540 - pack.actionY - pack.actionHeight / 2);
+        int gear = Math.round(pack.actionX(1) + pack.actionWidth() / 2);
+        int drop = Math.round(pack.actionX(2));
+        input.touchDown(drop - 2, y, 0, 0);
+        input.touchUp(drop + 1, y, 0, 0);
+        check(Dungeon.hero.belongings.armor == starter, "gap triggered drop");
+        input.touchDown(gear, y, 0, 0);
+        input.touchCancelled(gear, y, 0, 0);
+        input.touchDown(gear, y, 0, 0);
+        input.touchDragged(gear + 35, y, 0);
+        input.touchUp(gear, y, 0, 0);
+        check(Dungeon.hero.belongings.armor == starter, "cancel or drag triggered unequip");
+        input.touchDown(gear, y, 0, 0);
+        selected.set(fps, null);
+        input.touchUp(gear, y, 0, 0);
+        check(Dungeon.hero.belongings.armor == starter, "stale gear tap");
+        int row = Math.round(540 - pack.firstRowY);
+        input.touchDown(480, row, 0, 0);
+        input.touchUp(480, row, 0, 0);
+        check(selected.get(fps) != null, "row tap ignored");
+        var bag = Dungeon.hero.belongings.backpack;
+        int original = bag.items.size();
+        for (int i = 0; i < pack.rows + 2; i++) bag.items.add(new LeatherArmor());
+        var offset = field(RustFpsScene.class, "backpackScrollOffset");
+        int step = (int)Math.ceil(pack.rowHeight);
+        input.touchDown(480, row, 0, 0);
+        input.touchUp(480, row - step, 0, 0);
+        check(offset.getInt(fps) == 1, "release-only swipe lost");
+        input.touchDown(480, row, 0, 0);
+        input.touchDragged(480, row + step, 0);
+        input.touchUp(480, row + step, 0, 0);
+        check(offset.getInt(fps) == 0, "reverse swipe failed");
+        while (bag.items.size() > original) bag.items.remove(bag.items.size() - 1);
+        selected.set(fps, starter);
+        input.touchDown(gear, y, 0, 0);
+        input.touchDown(drop + 20, y, 1, 0);
+        input.touchUp(drop + 20, y, 1, 0);
+        check(Dungeon.hero.belongings.armor == starter, "second finger triggered drop");
+        input.touchUp(gear + 2, y, 0, 0);
+        check(Dungeon.hero.belongings.armor == null, "valid gear tap ignored");
+        System.out.println("PASS pack gap, cancel, drag, stale selection, row and multi-touch");
+    }
+
     private static void openPack(RustFpsScene scene) throws Exception {
         sceneMethod("setInventoryOpen", boolean.class).invoke(scene, true);
     }
@@ -73,7 +125,8 @@ public final class FpsArmorEquipmentTest {
             float time = hero.cooldown();
             Dungeon.quickslot.setSlot(3, starter);
             openPack(fps);
-            equipTap(fps, starter);
+            bridge.step(0f, 0, 0, 0, 0, 0, false, false, false, false, false, 5, 1, floor.captureCurrentEnemyAttackRollMultipliers());
+            packGestures(fps, starter);
             check(hero.belongings.armor == null && pack.contains(starter),
                     "unequipped starter armor did not return to the backpack");
             check(Dungeon.quickslot.getSlot(starter) == 3 && hero.ready && hero.cooldown() == time,
