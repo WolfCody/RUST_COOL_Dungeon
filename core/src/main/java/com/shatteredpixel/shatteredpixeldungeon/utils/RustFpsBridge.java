@@ -314,25 +314,6 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     public RustFpsBridge(FpsLevelSnapshot levelSnapshot, boolean redMoon, boolean blackWolfDzek) {
-        this(levelSnapshot, redMoon, blackWolfDzek, false);
-    }
-
-    public static RustFpsBridge gunTestLab() {
-        return new RustFpsBridge(null, false, false, true);
-    }
-
-    private final float[] gunTest;
-    public float[] gunTestFrame() { return gunTest; }
-    public void gunTestCare(int action) {
-        if (gunTest != null && handle != 0 && !nativeGunTestFrame(handle, action, gunTest)) {
-            throw new IllegalStateException("GuNTest session unavailable");
-        }
-    }
-    private static native long nativeCreateGunTest();
-    private static native boolean nativeGunTestFrame(long handle, int action, float[] packet);
-
-    private RustFpsBridge(FpsLevelSnapshot levelSnapshot, boolean redMoon, boolean blackWolfDzek, boolean drill) {
-        gunTest = drill ? new float[100] : null;
         level = levelSnapshot;
         this.blackWolfDzek = blackWolfDzek;
         RuntimeDiagnostics.mark("RustFpsBridge: ensure Rust library loaded");
@@ -349,7 +330,7 @@ public final class RustFpsBridge implements AutoCloseable {
         if (levelSnapshot == null) {
             backpackNames = new String[0];
             RuntimeDiagnostics.mark("RustFpsBridge: nativeCreate training arena");
-            handle = drill ? nativeCreateGunTest() : redMoon ? nativeCreateRedMoon() : nativeCreateV2(SPDSettings.wolfLive());
+            handle = redMoon ? nativeCreateRedMoon() : nativeCreateV2(SPDSettings.wolfLive());
         } else {
             backpackNames = levelSnapshot.backpackNames.clone();
             RuntimeDiagnostics.mark("RustFpsBridge: nativeCreateFromLevel campaign snapshot");
@@ -428,10 +409,6 @@ public final class RustFpsBridge implements AutoCloseable {
 
         RuntimeDiagnostics.mark("RustFpsBridge: read initial world mesh layout");
         try {
-            if (drill) {
-                fieldOperator = 7;
-                gunTestCare(0);
-            }
             refreshWorldMesh(1L);
         } catch (RuntimeException error) {
             close();
@@ -1299,7 +1276,6 @@ public final class RustFpsBridge implements AutoCloseable {
             RuntimeDiagnostics.mark("RustFpsBridge: nativeStep " + diagnosticStep + " complete");
         }
         if (moonFrame != null) readMoon(0);
-        if (gunTest != null) gunTestCare(0);
         if (checkpoint) RuntimeDiagnostics.mark("RustFpsBridge: world mesh refresh begin");
         refreshWorldMesh((long)state[WORLD_MESH_REVISION]);
         if (checkpoint) RuntimeDiagnostics.mark("RustFpsBridge: door panel refresh begin");

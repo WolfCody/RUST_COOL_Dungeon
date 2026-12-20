@@ -98,7 +98,7 @@ impl AndroidFpsSession {
         });
     }
 
-    pub(super) fn bind_operator(&mut self, id: i32, fresh: bool) -> bool {
+    fn bind_operator(&mut self, id: i32, fresh: bool) -> bool {
         let Some(op) = Operator::from_id(id) else {
             return false;
         };

@@ -9,7 +9,6 @@
 mod berserk;
 pub use berserk::{BladeEvent, BERSERK_HEAVY_REACH};
 mod challenge;
-pub mod guntest;
 pub use challenge::ChallengeTerrain;
 mod exotic_scroll;
 use exotic_scroll::PendingExoticScroll;
@@ -675,7 +674,6 @@ pub struct FpsRuntime {
     training: FieldTraining,
     /// Operator steel profile in the shared sword slot. Zero is Dzek's original.
     pub personal_blade: u8,
-    pub gun_test: Option<guntest::Drill>,
     pub field_tree: crate::field_tree::FieldTree,
     berserk: Option<berserk::Berserk>,
     red_moon: Option<crate::red_moon_boss::RedMoonBoss>,
@@ -752,7 +750,6 @@ impl FpsRuntime {
             parry: self.parry,
             katana: self.katana,
             training: self.training,
-            gun_test: self.gun_test,
             field_tree: self.field_tree,
             personal_blade: self.personal_blade,
             berserk: self.berserk,
@@ -835,7 +832,6 @@ impl FpsRuntime {
             parry: parry::Parry::default(),
             katana: false,
             training: FieldTraining::None,
-            gun_test: None,
             field_tree: Default::default(),
             personal_blade: 0,
             berserk: None,
@@ -890,10 +886,7 @@ impl FpsRuntime {
     /// The viewmodel's hands are occupied until the fixed-step animation ends.
     /// A committed inventory receipt alone does not keep the hands occupied.
     pub const fn hands_busy(&self) -> bool {
-        self.rune_fx.is_some()
-            || self.drink_fx.is_some()
-            || self.incapacitated()
-            || matches!(&self.gun_test, Some(drill) if drill.patient.treating())
+        self.rune_fx.is_some() || self.drink_fx.is_some() || self.incapacitated()
     }
 
     pub fn scanner_remaining(&self) -> f32 {
@@ -909,7 +902,6 @@ impl FpsRuntime {
         collision: GridCollision<'_>,
     ) -> Result<AimRay, ControllerError> {
         let mut player = self.player;
-        self.lab_controls(&mut controls, delta);
         self.apply_confusion(&mut controls, delta);
         player.update_with_levitation(
             delta,
@@ -920,21 +912,6 @@ impl FpsRuntime {
             self.potion_remaining(PotionTimer::Levitation) > delta,
         )?;
         player.aim_ray()
-    }
-
-    fn lab_controls(&self, controls: &mut ControlInput, delta: f32) {
-        if let Some(drill) = &self.gun_test {
-            let p = &drill.patient;
-            controls.sprint &= p.can_run();
-            controls.jump_pressed &= p.can_run();
-            controls.move_forward *= p.movement();
-            controls.move_right *= p.movement();
-            let t = drill.time;
-            controls.look_delta_x +=
-                p.tremor() * 0.58 * ((t * 9.3).sin() - ((t - delta) * 9.3).sin());
-            controls.look_delta_y +=
-                p.tremor() * 0.47 * ((t * 13.7).sin() - ((t - delta) * 13.7).sin());
-        }
     }
 
     fn apply_confusion(&self, controls: &mut ControlInput, time_offset: f32) {
@@ -3444,7 +3421,6 @@ impl FpsRuntime {
         } else {
             input.controls
         };
-        self.lab_controls(&mut controls, input.delta_seconds);
         let movement_intent = if controls.sprint {
             (controls.move_forward * controls.move_forward
                 + controls.move_right * controls.move_right)
@@ -3481,11 +3457,7 @@ impl FpsRuntime {
         let stamina_spread = self.stamina.spread_multiplier();
         let aim_spread_multiplier = (1.0
             + (movement_spread - 1.0) * handling_penalty_scale * self.field_tree.motion())
-            * (1.0 + (stamina_spread - 1.0) * handling_penalty_scale)
-            * self
-                .gun_test
-                .as_ref()
-                .map_or(1., |a| 1. + a.patient.tremor());
+            * (1.0 + (stamina_spread - 1.0) * handling_penalty_scale);
         let aim_ray = match input.aim_ray_override {
             Some(ray) => ray,
             None => self.player.aim_ray().map_err(FpsRuntimeError::Controller)?,
@@ -3631,11 +3603,6 @@ impl FpsRuntime {
             let hit_damage =
                 self.field_tree
                     .shot(hit_damage, self.training, head, self.weapon.magazine() == 0);
-            let hit_damage = if let Some(drill) = self.gun_test.as_mut() {
-                drill.plate_hit(target_id, hit_damage, head, impact.hit.point.z)
-            } else {
-                hit_damage
-            };
             let impact = ShotImpact {
                 damage: hit_damage,
                 ..impact
@@ -3946,7 +3913,7 @@ impl FpsRuntime {
         // movement tick into a global aggro event.
         let horizontal_speed = self.player.velocity().length();
         let player_footstep_noise = if player_alive && horizontal_speed >= 0.6 {
-            let stance_loudness = if controls.sprint {
+            let stance_loudness = if input.controls.sprint {
                 0.78
             } else if self.training == FieldTraining::QuietStep {
                 0.21
@@ -4018,238 +3985,208 @@ impl FpsRuntime {
                 alive: enemy.is_living_hostile(),
             }));
         }
-        if let Some(drill) = &mut self.gun_test {
-            drill.tick(
-                input.delta_seconds,
-                collision,
-                &mut self.enemies,
-                player_position,
-                horizontal_speed,
-                controls.sprint,
-                player_shot_noise.or(player_footstep_noise),
-                enemy_frames,
-            )?;
-            let lost = self.player_health.vitals().hp() - drill.patient.vitality();
-            if lost > 0 {
-                let event = FpsDamageEvent {
-                    source_id: drill.patient.source(),
-                    target_id: player_id,
-                    damage: lost as u16,
-                    kind: FpsDamageKind::EnemyProjectile,
+        for (enemy_index, enemy) in self.enemies.iter_mut().enumerate() {
+            let charmed = enemy.siren_charm_remaining > 0.0;
+            enemy.siren_charm_remaining =
+                (enemy.siren_charm_remaining - input.delta_seconds).max(0.0);
+            let sense = sense_for_enemy(input.enemy_senses, enemy_index, enemy.id());
+            let rival = if enemy.campaign_ally {
+                let source = crate::amok::Candidate {
+                    id: enemy.id(),
+                    position: enemy.brain.position(),
+                    alive: enemy.health.vitals().is_alive(),
                 };
-                let resolution = self
-                    .player_health
-                    .apply_damage_event(event, DamageModifiers::neutral())
-                    .map_err(FpsRuntimeError::Damage)?;
-                damage.push(FpsDamageFeedback::from_resolution(event, resolution));
-            }
-        } else {
-            for (enemy_index, enemy) in self.enemies.iter_mut().enumerate() {
-                let charmed = enemy.siren_charm_remaining > 0.0;
-                enemy.siren_charm_remaining =
-                    (enemy.siren_charm_remaining - input.delta_seconds).max(0.0);
-                let sense = sense_for_enemy(input.enemy_senses, enemy_index, enemy.id());
-                let rival = if enemy.campaign_ally {
-                    let source = crate::amok::Candidate {
-                        id: enemy.id(),
-                        position: enemy.brain.position(),
-                        alive: enemy.health.vitals().is_alive(),
-                    };
-                    crate::amok::target(
-                        source,
-                        enemy.brain.config().sight_range,
-                        amok_candidates,
-                        collision,
-                    )
-                } else if enemy.amok.active() {
-                    let sight = enemy.brain.config().sight_range;
-                    enemy.amok.choose(
-                        amok_candidates[enemy_index],
-                        if enemy.blindness_remaining > 0.0 {
-                            sight.min(BLIND_SIGHT_DISTANCE_SQUARED.sqrt())
-                        } else {
-                            sight
-                        },
-                        amok_candidates,
-                        collision,
-                    )
-                } else {
-                    None
-                };
-                let mut perception = EnemyPerception {
-                    player_id,
-                    player_position,
-                    player_alive,
-                    player_visible: sense.player_visible
-                        && !charmed
-                        && !player_invisible
-                        && within_blind_sight(
-                            enemy.brain.position(),
-                            player_position,
-                            enemy.blindness_remaining,
-                        ),
-                    magic_bolt_path_clear: sense.magic_bolt_path_clear,
-                    player_defense_skill: input.player_defense_skill,
-                    player_defense_roll_multiplier: input.player_defense_roll_multiplier,
-                    enemy_attack_roll_multiplier: input
-                        .enemy_attack_roll_multipliers
-                        .get(enemy_index)
-                        .copied()
-                        .unwrap_or(1.0),
-                    noise: sense
-                        .noise
-                        .or(enemy_alert_network.noise_for(enemy.id()))
-                        .or(player_shot_noise)
-                        .or(player_footstep_noise),
-                };
-                if enemy.campaign_ally {
-                    // A follower can approach its owner without seeing that owner as prey.
-                    if rival.is_none()
-                        && player_alive
-                        && !crate::mirror::overlaps(enemy.brain.position(), player_position)
-                    {
-                        enemy.brain.beckon(player_position);
-                    }
-                    perception.player_visible = false;
-                    perception.noise = None;
-                }
-                let rival = rival.or_else(|| {
-                    if enemy.campaign_ally
-                        || (!has_visible_mirrors && !has_campaign_allies)
-                        || !enemy.health.vitals().is_alive()
-                    {
-                        return None;
-                    }
-                    let source = crate::amok::Candidate {
-                        id: enemy.id(),
-                        position: enemy.brain.position(),
-                        alive: true,
-                    };
-                    let mut sight = enemy.brain.config().sight_range;
+                crate::amok::target(
+                    source,
+                    enemy.brain.config().sight_range,
+                    amok_candidates,
+                    collision,
+                )
+            } else if enemy.amok.active() {
+                let sight = enemy.brain.config().sight_range;
+                enemy.amok.choose(
+                    amok_candidates[enemy_index],
                     if enemy.blindness_remaining > 0.0 {
-                        sight = sight.min(BLIND_SIGHT_DISTANCE_SQUARED.sqrt());
-                    }
-                    // A visible engaged Prismatic guard actively intercepts threats
-                    // around the hero without forcing aggro through walls.
-                    let guard = mirror_candidates[crate::mirror::PRISM];
-                    if guard.alive
-                        && perception.player_visible
-                        && Vec2::new(
-                            guard.position.x - player_position.x,
-                            guard.position.y - player_position.y,
-                        )
-                        .length()
-                            <= 4.0
-                    {
-                        if let Some(protector) =
-                            crate::amok::target(source, sight.min(5.0), &[guard], collision)
-                        {
-                            return Some(protector);
-                        }
-                    }
-                    if perception.player_visible && !enemy.amok.active() {
-                        sight = sight.min(
-                            Vec2::new(
-                                source.position.x - player_position.x,
-                                source.position.y - player_position.y,
-                            )
-                            .length(),
-                        );
-                    }
-                    crate::amok::target(source, sight, &mirror_candidates, collision)
-                        .or_else(|| crate::amok::target(source, sight, &campaign_allies, collision))
-                });
-                if let Some(rival) = rival {
-                    perception.player_id = rival.id;
-                    perception.player_position = rival.position;
-                    perception.player_alive = true;
-                    perception.player_visible = true;
-                    perception.magic_bolt_path_clear = true;
-                    // The supplied defense values belong to the hero, not the rival.
-                    perception.player_defense_skill = 0;
-                    perception.player_defense_roll_multiplier = 1.0;
-                    perception.noise = None;
-                }
-                let panic = enemy.dread_remaining;
-                if panic > 0.0 && enemy.health.vitals().is_alive() && player_alive {
-                    let pos = enemy.brain.position();
-                    let tile_distance = (pos.x.floor() - player_position.x.floor())
-                        .abs()
-                        .max((pos.y.floor() - player_position.y.floor()).abs());
-                    let dread_visible = self.potion_timers[PotionTimer::MindVision as usize] > 0.0
-                        || within_blind_sight(
-                            player_position,
-                            pos,
-                            self.player_blindness_remaining,
-                        ) && (sense.player_visible && tile_distance <= enemy.dread_sight
-                            || self.magical_sight_remaining > 0.0 && tile_distance <= 12.0);
-                    if tile_distance >= 6.0 && !dread_visible {
-                        enemy.dread_remaining = 0.0;
-                        enemy.dread_escaped = true;
-                        enemy.health.sync_campaign_health(0, false);
-                        enemy.brain.mark_dead();
-                    }
-                }
-                let speed = enemy
-                    .health
-                    .status_effects()
-                    .movement_multiplier()
-                    .min((1.0 - 0.1 * enemy.icy_chill).max(0.5));
-                let brain_frame =
-                    if panic != 0.0 && enemy.health.vitals().is_alive() && player_alive {
-                        enemy.dread_remaining =
-                            panic.signum() * (panic.abs() - input.delta_seconds).max(0.0);
-                        enemy.brain.advance_scroll_panic(
-                            input.delta_seconds,
-                            perception,
-                            collision,
-                            speed,
-                            panic > 0.0,
-                            player_position,
-                        )
+                        sight.min(BLIND_SIGHT_DISTANCE_SQUARED.sqrt())
                     } else {
-                        if !player_alive {
-                            enemy.dread_remaining = 0.0;
-                        }
-                        enemy.brain.advance_with_speed_multiplier(
-                            input.delta_seconds,
-                            perception,
-                            collision,
-                            speed,
-                        )
-                    }
-                    .map_err(FpsRuntimeError::Enemy)?;
-
-                if let Some(event) = brain_frame.attack {
-                    enemy_attacks.push(event);
-                }
-                let alive = enemy.health.vitals().is_alive();
-                let visible = sense.player_visible
-                    && alive
+                        sight
+                    },
+                    amok_candidates,
+                    collision,
+                )
+            } else {
+                None
+            };
+            let mut perception = EnemyPerception {
+                player_id,
+                player_position,
+                player_alive,
+                player_visible: sense.player_visible
+                    && !charmed
+                    && !player_invisible
                     && within_blind_sight(
+                        enemy.brain.position(),
                         player_position,
-                        brain_frame.position,
-                        self.player_blindness_remaining,
-                    );
-                let dx = brain_frame.position.x - player_position.x;
-                let dy = brain_frame.position.y - player_position.y;
-                let scanned = alive
-                    && !enemy.campaign_ally
-                    && !visible
-                    && (self.potion_timers[PotionTimer::MindVision as usize] > 0.0
-                        || self.scanner_remaining > 0.0 && dx * dx + dy * dy <= 14.0 * 14.0
-                        || self.magical_sight_remaining > 0.0
-                            && Self::within_magical_sight(player_position, brain_frame.position));
-                enemy_frames.push(FpsEnemyFrame {
-                    enemy_id: enemy.id(),
-                    health: enemy.health.vitals().hp(),
-                    alive,
-                    visible,
-                    scanned,
-                    brain: brain_frame,
-                });
+                        enemy.blindness_remaining,
+                    ),
+                magic_bolt_path_clear: sense.magic_bolt_path_clear,
+                player_defense_skill: input.player_defense_skill,
+                player_defense_roll_multiplier: input.player_defense_roll_multiplier,
+                enemy_attack_roll_multiplier: input
+                    .enemy_attack_roll_multipliers
+                    .get(enemy_index)
+                    .copied()
+                    .unwrap_or(1.0),
+                noise: sense
+                    .noise
+                    .or(enemy_alert_network.noise_for(enemy.id()))
+                    .or(player_shot_noise)
+                    .or(player_footstep_noise),
+            };
+            if enemy.campaign_ally {
+                // A follower can approach its owner without seeing that owner as prey.
+                if rival.is_none()
+                    && player_alive
+                    && !crate::mirror::overlaps(enemy.brain.position(), player_position)
+                {
+                    enemy.brain.beckon(player_position);
+                }
+                perception.player_visible = false;
+                perception.noise = None;
             }
+            let rival = rival.or_else(|| {
+                if enemy.campaign_ally
+                    || (!has_visible_mirrors && !has_campaign_allies)
+                    || !enemy.health.vitals().is_alive()
+                {
+                    return None;
+                }
+                let source = crate::amok::Candidate {
+                    id: enemy.id(),
+                    position: enemy.brain.position(),
+                    alive: true,
+                };
+                let mut sight = enemy.brain.config().sight_range;
+                if enemy.blindness_remaining > 0.0 {
+                    sight = sight.min(BLIND_SIGHT_DISTANCE_SQUARED.sqrt());
+                }
+                // A visible engaged Prismatic guard actively intercepts threats
+                // around the hero without forcing aggro through walls.
+                let guard = mirror_candidates[crate::mirror::PRISM];
+                if guard.alive
+                    && perception.player_visible
+                    && Vec2::new(
+                        guard.position.x - player_position.x,
+                        guard.position.y - player_position.y,
+                    )
+                    .length()
+                        <= 4.0
+                {
+                    if let Some(protector) =
+                        crate::amok::target(source, sight.min(5.0), &[guard], collision)
+                    {
+                        return Some(protector);
+                    }
+                }
+                if perception.player_visible && !enemy.amok.active() {
+                    sight = sight.min(
+                        Vec2::new(
+                            source.position.x - player_position.x,
+                            source.position.y - player_position.y,
+                        )
+                        .length(),
+                    );
+                }
+                crate::amok::target(source, sight, &mirror_candidates, collision)
+                    .or_else(|| crate::amok::target(source, sight, &campaign_allies, collision))
+            });
+            if let Some(rival) = rival {
+                perception.player_id = rival.id;
+                perception.player_position = rival.position;
+                perception.player_alive = true;
+                perception.player_visible = true;
+                perception.magic_bolt_path_clear = true;
+                // The supplied defense values belong to the hero, not the rival.
+                perception.player_defense_skill = 0;
+                perception.player_defense_roll_multiplier = 1.0;
+                perception.noise = None;
+            }
+            let panic = enemy.dread_remaining;
+            if panic > 0.0 && enemy.health.vitals().is_alive() && player_alive {
+                let pos = enemy.brain.position();
+                let tile_distance = (pos.x.floor() - player_position.x.floor())
+                    .abs()
+                    .max((pos.y.floor() - player_position.y.floor()).abs());
+                let dread_visible = self.potion_timers[PotionTimer::MindVision as usize] > 0.0
+                    || within_blind_sight(player_position, pos, self.player_blindness_remaining)
+                        && (sense.player_visible && tile_distance <= enemy.dread_sight
+                            || self.magical_sight_remaining > 0.0 && tile_distance <= 12.0);
+                if tile_distance >= 6.0 && !dread_visible {
+                    enemy.dread_remaining = 0.0;
+                    enemy.dread_escaped = true;
+                    enemy.health.sync_campaign_health(0, false);
+                    enemy.brain.mark_dead();
+                }
+            }
+            let speed = enemy
+                .health
+                .status_effects()
+                .movement_multiplier()
+                .min((1.0 - 0.1 * enemy.icy_chill).max(0.5));
+            let brain_frame = if panic != 0.0 && enemy.health.vitals().is_alive() && player_alive {
+                enemy.dread_remaining =
+                    panic.signum() * (panic.abs() - input.delta_seconds).max(0.0);
+                enemy.brain.advance_scroll_panic(
+                    input.delta_seconds,
+                    perception,
+                    collision,
+                    speed,
+                    panic > 0.0,
+                    player_position,
+                )
+            } else {
+                if !player_alive {
+                    enemy.dread_remaining = 0.0;
+                }
+                enemy.brain.advance_with_speed_multiplier(
+                    input.delta_seconds,
+                    perception,
+                    collision,
+                    speed,
+                )
+            }
+            .map_err(FpsRuntimeError::Enemy)?;
+
+            if let Some(event) = brain_frame.attack {
+                enemy_attacks.push(event);
+            }
+            let alive = enemy.health.vitals().is_alive();
+            let visible = sense.player_visible
+                && alive
+                && within_blind_sight(
+                    player_position,
+                    brain_frame.position,
+                    self.player_blindness_remaining,
+                );
+            let dx = brain_frame.position.x - player_position.x;
+            let dy = brain_frame.position.y - player_position.y;
+            let scanned = alive
+                && !enemy.campaign_ally
+                && !visible
+                && (self.potion_timers[PotionTimer::MindVision as usize] > 0.0
+                    || self.scanner_remaining > 0.0 && dx * dx + dy * dy <= 14.0 * 14.0
+                    || self.magical_sight_remaining > 0.0
+                        && Self::within_magical_sight(player_position, brain_frame.position));
+            enemy_frames.push(FpsEnemyFrame {
+                enemy_id: enemy.id(),
+                health: enemy.health.vitals().hp(),
+                alive,
+                visible,
+                scanned,
+                brain: brain_frame,
+            });
         }
+
         if player_alive {
             self.tick_moon(input.delta_seconds, aim_ray, enemy_attacks);
         }

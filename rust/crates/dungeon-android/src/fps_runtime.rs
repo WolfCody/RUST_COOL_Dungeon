@@ -33,7 +33,6 @@ use dungeon_render::billboard::{
 use dungeon_render::camera::{CameraEffects, CameraPose, Vec3 as CameraVec3};
 use dungeon_render::door_fracture_world::{frame_distance, FracturedPanel, PanelPose};
 mod field_unit;
-mod gun_test;
 mod moon;
 mod waygate;
 mod yog_gate;
@@ -3171,17 +3170,6 @@ impl AndroidFpsSession {
             let lean_response = 1.0 - (-13.5 * fixed_delta).exp();
             self.manual_lean += (self.manual_lean_target - self.manual_lean) * lean_response;
 
-            if self.runtime.gun_test.is_some() {
-                let ray = self
-                    .runtime
-                    .player_controller()
-                    .aim_ray()
-                    .map_err(|e| e.to_string())?;
-                let (_, _, _, eye) = self.bodycam_camera_pose(ray)?;
-                if let Some(drill) = self.runtime.gun_test.as_mut() {
-                    drill.aim_offset = Vec2::new(eye.x - ray.origin.x, eye.y - ray.origin.y);
-                }
-            }
             let senses = self.enemy_senses(&mut sense_scratch)?;
             // Build collision after the mutable perception update so the same
             // post-door state drives both caster Ballistica and player movement.

@@ -119,7 +119,6 @@ impl AndroidFpsSession {
             Some(boss) if boss.phase() == 3 => 3,
             Some(_) => 2,
             None if self.moon_court => MOON_THRESHOLD,
-            None if self.runtime.gun_test.is_some() => 12,
             None if self.depth == 0 && (self.width, self.height) == (20, 18) => 11,
             None if self.depth > 0 => floor_score(self.depth, self.branch),
             _ => 0, // Keep Wolf Haven's spatial jukebox and equipment labs independent.

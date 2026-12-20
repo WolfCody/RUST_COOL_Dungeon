@@ -40,7 +40,6 @@ pub mod suppression;
 pub mod tactical_slot;
 pub mod target_damage;
 pub mod throwable;
-pub mod trauma;
 pub mod weapon;
 pub mod wolf_health;
 

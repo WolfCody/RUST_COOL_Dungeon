@@ -486,40 +486,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "    return;",
             "  }",
             "  vec3 lit = albedo * hardLight * stoneGrain;",
-            "  // GuNTest: alternating banks of fluorescent and emergency fixtures.",
-            "  bool rangeMat = u_viewmodelPass < 0.5 && v_color.a > 0.633 && v_color.a < 0.648;",
-            "  if (rangeMat) {",
-            "    if (abs(v_color.a-0.641)<0.002) {",
-            "      fragColor = vec4(albedo*1.3,1.0);",
-            "      return;",
-            "    }",
-            "    vec3 p = v_worldPos;",
-            "    vec2 plane = abs(normal.z) > 0.8 ? p.xy : vec2(p.x+p.y,p.z);",
-            "    vec3 white = vec3(mod(p.x,9.)-4.5,mod(p.y,8.)-4.,p.z-3.17);",
-            "    vec3 red = vec3(white.x,mod(p.y+4.,8.)-4.,white.z);",
-            "    float overhead = (0.5+0.5*max(0.,-dot(normal,normalize(white))))/(1.+dot(white,white)*.21);",
-            "    float alarm = (0.42+0.58*max(0.,-dot(normal,normalize(red))))/(1.+dot(red,red)*.42);",
-            "    vec3 light = vec3(.157,.169,.174)+vec3(1.08,1.23,1.36)*overhead+vec3(1.86,.025,.022)*alarm;",
-            "    if (v_color.a < .638) {",
-            "      float grit = moonHash(floor(plane*121.));",
-            "      float stain = moonNoise(plane*3.)*.32 + moonNoise(plane*19.)*.22;",
-            "      vec2 joint = abs(fract(plane*vec2(.8,1.25)+.5)-.5);",
-            "      float seam = mix(.53,1.,smoothstep(.002,.012,min(joint.x,joint.y)));",
-            "      albedo *= (.43+stain+.43*grit)*seam;",
-            "      if (normal.z > .85) {",
-            "        vec3 r = reflect(normalize(p-u_cameraPos),normal);",
-            "        vec2 at = p.xy + r.xy*(3.2/max(.18,r.z));",
-            "        float dx = mod(at.x,9.)-4.5;",
-            "        vec2 dy = vec2(mod(at.y,8.),mod(at.y+4.,8.))-4.;",
-            "        vec2 gloss = 1./(1.+dx*dx*1.8+dy*dy*4.);",
-            "        albedo += (.055+grit*.28)*(gloss.x+vec3(2.,.05,.03)*gloss.y);",
-            "      }",
-            "    } else {",
-            "      light += .46*hardLight + .31*pow(max(0.,1.-abs(dot(normal,normalize(p-u_cameraPos)))),3.);",
-            "    }",
-            "    lit = albedo * light;",
-            "  }",
-            "  if (dungeon && !rangeMat) lit += albedo * dungeonLight(v_worldPos + normal * 0.15);",
+            "  if (dungeon) lit += albedo * dungeonLight(v_worldPos + normal * 0.15);",
             "  if (town) {",
             "    vec3 dusk = vec3(0.50, 0.57, 0.75) * (0.85 + 0.45 * diffuse);",
             "    vec3 dawn = vec3(0.70,0.65,0.59) + vec3(0.55,0.31,0.12) * diffuse;",
@@ -547,7 +514,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  if (u_viewmodelPass > 0.5) lit = lit * 3.2 + vec3(0.025);",
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
-            "  float outputAlpha = (rangeMat || fractureFace || fractureEdge || surface || (u_useTileAtlas > 0.5 && v_color.a > 0.45 && v_color.a < 0.55)) ? 1.0 : v_color.a;",
+            "  float outputAlpha = (fractureFace || fractureEdge || surface || (u_useTileAtlas > 0.5 && v_color.a > 0.45 && v_color.a < 0.55)) ? 1.0 : v_color.a;",
             "  fragColor = vec4(colour, outputAlpha);",
             "}");
 
@@ -1149,7 +1116,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         updateCamera(state, yogGate != null ? yogGate : inspection, targetWidth, targetHeight);
         // Container billboards need the current camera-facing basis.
         updateItemSprites(state, itemSpriteIds);
-        updateDynamicEnemies(state, bridge.gunTestFrame());
+        updateDynamicEnemies(state);
         sceneBuffer.begin();
         try {
             GL30 gl = Gdx.gl30;
@@ -2708,132 +2675,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         return t * t * (3.0f - 2.0f * t);
     }
 
-    // A single reusable builder for all four articulated rigs. The local axes
-    // match Agent::eye, including the displacement of the visor behind cover.
-    private final GunRig gunRig = new GunRig();
-    private static final class GunRig {
-        private static final int BLACK = 0x191C21, WEB = 0x393D41, IRON = 0x54595A;
-        private static final int LENS = 0xFB4828, FLASH = 0xFFBF66;
-        private static final int[] FATIGUES = {0x595A50, 0x535E65, 0x635D54, 0x4C5056};
-        private FloatBuilder out;
-        private float x, y, fx, fy, lean, upright, fall;
-
-        private void part(int color, float f, float l, float z, float a, float b, float c) {
-            part(color, f, l, z, a, b, c, 0f, 0f);
-        }
-
-        // Chamfer helmet, cloth and plate edges. Reuse two octagonal rings.
-        private final float[][] points = new float[16][3];
-        private static final float[][] BEVEL = {
-                {-.6f,-1},{.6f,-1},{1,-.6f},{1,.6f},{.6f,1},{-.6f,1},{-1,.6f},{-1,-.6f}
-        };
-
-        private void part(int color, float f, float l, float z, float a, float b, float c,
-                          float rake, float skew) {
-            boolean rounded = a>.051f && b>.051f && c>.014f;
-            int count = rounded ? 8 : 4;
-            float[][] p = points;
-            for (int i = 0; i < count*2; i++) {
-                float[] sign = rounded ? BEVEL[i%8] : BOX_SIGNS[i];
-                float up = i<count ? -1f : 1f;
-                float u = f + sign[0]*a + up*rake;
-                float h = z + up*c;
-                float v = l + sign[1]*b + up*skew
-                        + lean*Math.min(1f, Math.max(0f,(h-.63f)/.56f));
-                float d = u*upright - (h-.53f)*fall;
-                p[i][0] = x + fx*d - fy*v;
-                p[i][1] = y + fy*d + fx*v;
-                p[i][2] = Math.max(.013f, h*upright + (.19f + u*.69f)*fall);
-            }
-            float red = (color >> 16)/255f, green = (color >> 8 & 255)/255f, blue = (color & 255)/255f;
-            int start = out.size;
-            for (int i = 0; i < count; i++) {
-                int j = (i+1)%count;
-                appendEnemyTriangle(out,p[i],p[j],p[j+count],red,green,blue);
-                appendEnemyTriangle(out,p[i],p[j+count],p[i+count],red,green,blue);
-                if (i>0 && j>0) {
-                    appendEnemyTriangle(out,p[0],p[j],p[i],red,green,blue);
-                    appendEnemyTriangle(out,p[count],p[i+count],p[j+count],red,green,blue);
-                }
-            }
-            float material = color == LENS || color == FLASH ? .641f : .646f;
-            for (int i = start+11; i < out.size; i += STRIDE) out.data[i] = material;
-        }
-
-        void append(FloatBuilder builder, float[] p, int k, int id) {
-            out = builder;
-            x = p[k]; y = p[k+1]; fx = p[k+2]; fy = p[k+3];
-            lean = p[k+4];
-            float stride = (float)Math.sin(p[k+5])*.145f;
-            float reload = (float)Math.sin(p[k+7]*Math.PI/2.45f);
-            boolean firing = p[k+6] > 0, fallen = p[k+10] > 0;
-            upright = (float)Math.cos(p[k+10]*1.5707963f);
-            fall = (float)Math.sin(p[k+10]*1.5707963f);
-            int cloth = FATIGUES[id];
-            float gun = 1.173f - .18f*reload + (firing ? .023f : 0);
-            for (int i = -1; i <= 1; i += 2) {
-                float step = (stride+.04f)*i;
-                float knee = .065f+step*.69f;
-                float lift = Math.max(0f,i*(float)Math.cos(p[k+5]))*.023f;
-                part(BLACK, step+.028f, i*.131f, .074f+lift, .135f,.075f,.069f);
-                part(cloth,(step+knee)*.5f,i*.129f,.249f+lift,.07f,.071f,.154f,(knee-step)*.5f,0);
-                part(WEB,knee+.061f,i*.129f,.383f+lift,.038f,.071f,.068f);
-                part(cloth,knee*.5f,i*.116f,.535f+lift*.5f,.095f,.086f,.162f,-knee*.5f,-i*.015f);
-                part(WEB,0,i*.205f,.62f,.079f,.043f,.095f);
-                part(cloth,.081f,i*.24f,.989f,.08f,.076f,.167f,-.083f,-i*.015f);
-                part(IRON,.008f,i*.244f,1.115f,.102f,.086f,.078f);
-                part(id%2==0?0xC43B24:0xDCA750,.012f,i*.331f,1.111f,.059f,.005f,.024f);
-                float grip = i < 0 ? .257f : .478f-.162f*reload;
-                float hand = i < 0 ? -.078f : -.025f;
-                float handZ = gun - (i < 0 ? .096f : .05f);
-                part(cloth,(grip+.154f)*.5f,(i*.25f+hand)*.5f,(handZ+.85f)*.5f,
-                        .069f,.067f,(handZ-.79f)*.5f,(grip-.154f)*.5f,(hand-i*.25f)*.5f);
-                part(BLACK,grip,hand,handZ,.057f,.054f,.052f);
-            }
-            part(cloth,0,0,.732f,.126f,.192f,.109f);
-            part(BLACK,0,0,.784f,.14f,.21f,.036f);
-            part(cloth,.016f,0,1.011f,.124f,.196f,.217f,.021f,0);
-            part(WEB,-.137f,0,1.01f,.067f,.161f,.202f);
-            part(IRON,-.172f,-.134f,1.242f,.008f,.008f,.128f);
-            part(p[k+9]>0 ? WEB : BLACK,.146f,0,1.02f,.038f,.167f,.174f);
-            for (int i=-1;i<=1;i++) {
-                part(cloth,.19f,.096f*i,.934f,.037f,.042f,.078f);
-                part(BLACK,.202f,.096f*i,.972f,.03f,.044f,.009f);
-            }
-            part(BLACK,.072f,0,1.316f,.103f,.111f,.115f);
-            part(WEB,.169f,0,1.305f,.041f,.069f,.055f,-.016f,0);
-            part(0x10151B,.177f,0,1.386f,.034f,.124f,.045f);
-            for (int side=-1; side<=1; side+=2) {
-                part(fallen ? WEB : LENS,.212f,side*.054f,1.395f,.004f,.043f,.006f);
-                part(IRON,.174f,side*.068f,1.292f,.034f,.022f,.025f);
-                part(BLACK,.208f,side*.068f,1.292f,.006f,.016f,.018f);
-                part(BLACK,.147f,side*.147f,1.148f,.028f,.025f,.079f);
-                part(IRON,.174f,side*.147f,1.128f,.008f,.022f,.016f);
-            }
-            part(0xADB0A7,.185f,.065f,1.109f,.004f,.04f,.014f);
-            for (int j=0; j<=id; j++) part(BLACK,.191f,.038f+.017f*j,1.11f,.004f,.004f,.013f);
-            if (p[k+8]>0) {
-                part(cloth,.052f,0,1.453f,.156f,.151f,.045f);
-                part(IRON,.04f,0,1.51f,.127f,.128f,.018f);
-                part(BLACK,.206f,0,1.464f,.023f,.04f,.037f);
-                for (int i=-1;i<=1;i++) part(WEB,.028f,i*.138f,1.374f,.069f,.021f,.068f);
-            }
-            part(WEB,.152f,-.082f,gun,.109f,.042f,.044f);
-            part(BLACK,.344f,-.082f,gun,.142f,.042f,.055f);
-            part(IRON,.316f,-.082f,gun+.082f,.045f,.03f,.032f);
-            part(WEB,.35f,-.082f,gun-.116f-.08f*reload,.041f,.027f,.085f,-.013f,0);
-            part(WEB,.536f,-.082f,gun,.109f,.034f,.038f);
-            for (int j=0; j<6; j++) part(IRON,.444f+j*.035f,-.082f,gun+.04f,.009f,.03f,.006f);
-            part(BLACK,.712f,-.082f,gun,.085f,.017f,.017f);
-            part(IRON,.795f,-.082f,gun,.044f,.026f,.026f);
-            if (firing) {
-                part(FLASH,.93f,-.082f,gun,.101f,.027f,.027f);
-                part(FLASH,.881f,-.082f,gun,.03f,.015f,.106f,.052f,0);
-            }
-        }
-    }
-
-    private void updateDynamicEnemies(float[] state, float[] drill) {
+    private void updateDynamicEnemies(float[] state) {
         freeDzekCell = -1;
         FloatBuilder builder = enemyBuilder;
         builder.clear();
@@ -2841,11 +2683,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
         ratShadowVertexCount = 0;
         for (EnemySpriteBatch batch : enemySpriteBatches.values()) {
             batch.vertexCount = 0;
-        }
-        if (drill != null) {
-            for (int i = 0; i < 4; i++) gunRig.append(builder, drill, 48+i*12, i);
-            updateOpaqueBatch(builder, state);
-            return;
         }
         int count = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
                 (int)state[RustFpsBridge.ENEMY_COUNT]));
