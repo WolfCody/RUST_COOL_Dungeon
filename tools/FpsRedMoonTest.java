@@ -168,6 +168,7 @@ public final class FpsRedMoonTest {
                     !Dungeon.hero.belongings.backpack.contains(knife) &&
                     Dungeon.hero.belongings.backpack.contains(potion) &&
                     Dungeon.quickslot.getItem(0)==null, "ritual inventory event failed");
+            check(resumed.takeMoonInventoryChange() && !resumed.takeMoonInventoryChange(), "one wheel refresh on disarm");
         }
         try (RustFpsBridge resumed = new RustFpsBridge(floor)) {
             check(resumed.moonCinematic() && resumed.moonSealed(), "ritual checkpoint lost");
@@ -332,6 +333,7 @@ public final class FpsRedMoonTest {
             ending.chooseMoonReply(2);
             check(scroll.quantity()==1 && ending.moonBossFrame()[MOON_ACTION]==38,
                     "cleanse did not debit exactly one");
+            check(ending.takeMoonInventoryChange() && !ending.takeMoonInventoryChange(), "one wheel refresh after choice");
             for (int i=0;i<30;i++) tick(ending);
             check(!court.defeated() && !Statistics.amuletObtained && !Statistics.dzekFreed, "early victory/reward");
         }
@@ -421,8 +423,10 @@ public final class FpsRedMoonTest {
             ending.chooseMoonReply(3);
             check(ending.moonCinematic() && !Dungeon.hero.belongings.backpack.contains(crown)
                     && Dungeon.quickslot.getItem(0)==null,"crown debit");
+            check(ending.takeMoonInventoryChange() && !ending.takeMoonInventoryChange(), "one wheel refresh after choice");
             for(int i=0;i<200;i++) tick(ending);
             check(!court.defeated() && Dungeon.gold==beforeGold && !RedMoonLevel.ritualActive(),"early reward");
+            check(!ending.takeMoonInventoryChange(), "unchanged cinematic invalidated inventory");
         }
         try (RustFpsBridge ending = new RustFpsBridge(floor)) {
             check(ending.score()==32 && ending.moonBossFrame()[MOON_ACTION]==48,"lost pardon");

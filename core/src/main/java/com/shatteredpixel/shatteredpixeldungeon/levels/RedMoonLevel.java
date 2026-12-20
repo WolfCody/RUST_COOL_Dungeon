@@ -63,12 +63,13 @@ public final class RedMoonLevel extends Level {
     }
 
     /** Scene frames only deliver the Rust event. Never touch the campaign from an isolated LAB. */
-    public void syncRitual(Hero owner, boolean active) {
+    public boolean syncRitual(Hero owner, boolean active) {
         if (!active || (ritualApplied && wandsRemoved) || cleared || owner == null
-                || Dungeon.hero != owner || Dungeon.level != this) return;
+                || Dungeon.hero != owner || Dungeon.level != this) return false;
         ritualApplied = true;
         RedMoonInventory.dissolve(owner);
         wandsRemoved = true;
+        return true;
     }
 
     public static boolean ritualActive() {

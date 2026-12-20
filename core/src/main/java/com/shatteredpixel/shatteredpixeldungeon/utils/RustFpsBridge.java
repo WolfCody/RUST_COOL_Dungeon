@@ -497,13 +497,22 @@ public final class RustFpsBridge implements AutoCloseable {
         return action < 8f || (action > 13f && action < 18f) ? 0 : nativeMoonFx(handle,x,y,z,null,aspect,null,out);
     }
 
+    // Coalesce inventory changes across fixed ticks and dialogue callbacks.
+    private boolean moonInventoryChanged;
+
+    public boolean takeMoonInventoryChange() {
+        boolean changed = moonInventoryChanged;
+        moonInventoryChanged = false;
+        return changed;
+    }
+
     private void readMoon(int choice) {
         if (!nativeMoonFrame(handle, choice, moonFrame, moonSave))
             throw new IllegalStateException("Red Moon pose unavailable");
         if (moonSave != null && level.isCurrentFloor()) {
             boolean cleared = moonFrame[MOON_DEFEATED] != 0;
             if (moonSealed() && moonFrame[MOON_DUST] > 0f)
-                moonLevel.syncRitual(Dungeon.hero, true);
+                moonInventoryChanged |= moonLevel.syncRitual(Dungeon.hero, true);
             moonLevel.syncBossState(moonSave, cleared);
             if (cleared) {
                 moonSave = null;
@@ -547,6 +556,7 @@ public final class RustFpsBridge implements AutoCloseable {
             readMoon(choice);
             if (crown != null && moonFrame[MOON_ACTION] == 47) {
                 crown.detachAll(Dungeon.hero.belongings.backpack);
+                moonInventoryChanged = true;
                 Item.updateQuickslot();
             }
             return;
@@ -561,6 +571,7 @@ public final class RustFpsBridge implements AutoCloseable {
             if (moonFrame[MOON_ACTION] == 38) {
                 scroll.identify();
                 scroll.detach(Dungeon.hero.belongings.backpack);
+                moonInventoryChanged = true;
                 Item.updateQuickslot();
             }
         } else {

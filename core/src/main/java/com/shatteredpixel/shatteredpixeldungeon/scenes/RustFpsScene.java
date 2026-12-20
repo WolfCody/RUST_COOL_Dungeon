@@ -5102,7 +5102,9 @@ public final class RustFpsScene extends PixelScene {
             if (bridge.moonCinematic()) {
                 if (inventoryOpen) setInventoryOpen(false);
                 clearInputState();
-                throwStack = null;
+            }
+            if (bridge.takeMoonInventoryChange() && live && !redMoon && Dungeon.hero != null) {
+                throwStack = Dungeon.hero.belongings.getItem(F1.class);
                 refreshTacticalItems();
             }
             score.present(bridge.score());
