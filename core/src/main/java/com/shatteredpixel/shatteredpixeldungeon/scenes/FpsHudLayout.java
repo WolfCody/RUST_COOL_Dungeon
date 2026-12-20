@@ -260,6 +260,10 @@ final class FpsHudLayout {
     static final Rect RADIO_NEXT = new Rect(0.509f, 0.540f, 0.224f, 0.116f);
     static final Rect RADIO_AMMO = new Rect(0.287f, 0.418f, 0.426f, 0.101f);
     static final Rect RADIO_MEDKIT = new Rect(0.287f, 0.536f, 0.426f, 0.101f);
+    static final Rect SHOP_TRADE = new Rect(0.258f, 0.687f, 0.303f, 0.114f);
+    static final Rect SHOP_LEAVE = new Rect(0.574f, 0.687f, 0.168f, 0.114f);
+    static final Rect SHOP_TITLE = new Rect(0.257f, 0.183f, 0.486f, 0.071f);
+    static final Rect SHOP_NOTICE = new Rect(0.257f, 0.255f, 0.486f, 0.151f);
     static final Rect RADIO_CLOSE = new Rect(0.372f, 0.701f, 0.256f, 0.100f);
     static final Rect JUKEBOX = new Rect(0.195f, 0.155f, 0.610f, 0.686f);
     static final Rect JUKEBOX_TITLE = new Rect(0.225f, 0.177f, 0.550f, 0.076f);

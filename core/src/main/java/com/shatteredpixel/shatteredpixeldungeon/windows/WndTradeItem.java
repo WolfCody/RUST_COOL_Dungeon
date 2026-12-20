@@ -35,6 +35,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.MasterThievesArmband;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.missiles.MissileWeapon;
 import com.shatteredpixel.shatteredpixeldungeon.journal.Catalog;
+import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
@@ -67,13 +68,14 @@ public class WndTradeItem extends WndInfoItem {
 
 		//find the shopkeeper in the current level
 		Shopkeeper shop = null;
-		for (Char ch : Actor.chars()){
+		for (Char ch : Dungeon.level instanceof SurfaceTownLevel ? Dungeon.level.mobs : Actor.chars()){
 			if (ch instanceof Shopkeeper){
 				shop = (Shopkeeper) ch;
 				break;
 			}
 		}
 		final Shopkeeper finalShop = shop;
+		if (shop == null && Dungeon.level instanceof SurfaceTownLevel) return;
 
 		if (item.quantity() == 1 || (item instanceof MissileWeapon && item.isUpgradable())) {
 
@@ -235,7 +237,19 @@ public class WndTradeItem extends WndInfoItem {
 		sell(item, null);
 	}
 
+	// A sale window can outlive its selection. detachAll returns the input
+	// even when missing, so verify ownership before any gold or history change.
+	private static boolean validSale(Item item, Shopkeeper shop) {
+		Hero hero = Dungeon.hero;
+		if (shop == null) return true; // Alchemize has its own item selector.
+		if (hero == null || !hero.isAlive() || item == null || item.quantity() <= 0
+				|| !hero.belongings.contains(item) || !Shopkeeper.canSellToMerchant(item)) return false;
+		return Dungeon.level != null && Dungeon.level.mobs.contains(shop) && shop.isAlive()
+				&& (!(Dungeon.level instanceof SurfaceTownLevel) || shop.canInteract(hero));
+	}
+
 	public static void sell( Item item, Shopkeeper shop ) {
+		if (!validSale(item, shop)) return;
 		
 		Hero hero = Dungeon.hero;
 		
@@ -266,6 +280,7 @@ public class WndTradeItem extends WndInfoItem {
 	}
 
 	public static void sellOne( Item item, Shopkeeper shop ) {
+		if (!validSale(item, shop)) return;
 		
 		if (item.quantity() <= 1) {
 			sell( item, shop );
@@ -274,6 +289,7 @@ public class WndTradeItem extends WndInfoItem {
 			Hero hero = Dungeon.hero;
 			
 			item = item.detach( hero.belongings.backpack );
+			if (item == null) return;
 
 			//selling items in the sell interface doesn't spend time
 			hero.spend(-hero.cooldown());

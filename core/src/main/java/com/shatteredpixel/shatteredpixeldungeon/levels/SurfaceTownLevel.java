@@ -244,6 +244,19 @@ public class SurfaceTownLevel extends Level {
                 || height() == MOTOR_COURT_HEIGHT || height() == SMALL_COURT_HEIGHT
                 || height() == LEGACY_HEIGHT)) {
             migrateSurfaceMerchant();
+            // Old saves may have lost the keeper. Never recreate bought stock.
+            if (merchantCell() < 0) {
+                int hero = Dungeon.hero == null ? -1 : Dungeon.hero.pos;
+                for (int cell : new int[]{MERCHANT, MERCHANT - 1, MERCHANT + 1, MERCHANT - WIDTH,
+                        MERCHANT - WIDTH - 1, MERCHANT - WIDTH + 1}) {
+                    if (residentCellFree(cell, hero)) {
+                        SurfaceShopkeeper keeper = new SurfaceShopkeeper();
+                        keeper.pos = cell;
+                        mobs.add(keeper);
+                        break;
+                    }
+                }
+            }
             addTownResidents(Dungeon.hero == null ? -1 : Dungeon.hero.pos);
         }
     }

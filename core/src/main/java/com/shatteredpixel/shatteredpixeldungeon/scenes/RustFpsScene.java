@@ -722,6 +722,15 @@ public final class RustFpsScene extends PixelScene {
         radioShopStatus = townText("welcome");
     }
 
+    private boolean openTownTrade() {
+        if (!surfaceShopOpen || !radioShopOpen || bridge == null || activeLevelSnapshot == null) return false;
+        int cell = activeLevelSnapshot.surfaceMerchantCell();
+        FpsDungeonInteraction trade = FpsDungeonInteraction.townTrade(cell);
+        closeRadioShop();
+        return trade != null && openCampaignDialogue(new FpsInteractionTarget(
+                cell, INTERACTION_DUNGEON_UI, trade.label(), null, trade, null));
+    }
+
     private void openTownDialogue(TownResident resident) {
         talkingResident = resident;
         surfaceShopOpen = false;
@@ -3884,7 +3893,7 @@ public final class RustFpsScene extends PixelScene {
         }
         if (level instanceof SurfaceTownLevel
                 && ((SurfaceTownLevel) level).merchantCell() == cell) {
-            return new FpsInteractionTarget(cell, INTERACTION_MERCHANT, "ТОРГОВЕЦ", null);
+            return new FpsInteractionTarget(cell, INTERACTION_MERCHANT, townText("merchant"), null);
         }
         FpsDungeonInteraction dungeonInteraction = FpsDungeonInteraction.at(cell);
         if (dungeonInteraction != null) {
@@ -5911,7 +5920,10 @@ public final class RustFpsScene extends PixelScene {
                 consumePointer(pointer);
                 if (jukeboxPanelCell >= 0) {
                     useJukeboxButton(FpsHudLayout.jukeboxButtonAt(screenX, screenY, width, height));
-                } else if (FpsHudLayout.RADIO_CLOSE.contains(screenX, screenY, width, height)
+                } else if (surfaceShopOpen && FpsHudLayout.SHOP_TRADE.contains(screenX, screenY, width, height)) {
+                    openTownTrade();
+                } else if ((surfaceShopOpen ? FpsHudLayout.SHOP_LEAVE : FpsHudLayout.RADIO_CLOSE)
+                        .contains(screenX, screenY, width, height)
                         || (slot >= 0 && Dungeon.quickslot.getItem(slot) instanceof OperatorRadio)) {
                     closeRadioShop();
                 } else if (tavernMenuOpen()) {
@@ -7860,7 +7872,11 @@ public final class RustFpsScene extends PixelScene {
                 drawActionButton(radioUiShapes, FpsHudLayout.RADIO_AMMO, width, height, false, false);
                 if (second) drawActionButton(radioUiShapes, FpsHudLayout.RADIO_MEDKIT, width, height, false, false);
             }
-            drawActionButton(radioUiShapes, FpsHudLayout.RADIO_CLOSE, width, height, true, false);
+            if (surfaceShopOpen) {
+                drawActionButton(radioUiShapes, FpsHudLayout.SHOP_TRADE, width, height, false, false);
+            }
+            drawActionButton(radioUiShapes, surfaceShopOpen ? FpsHudLayout.SHOP_LEAVE : FpsHudLayout.RADIO_CLOSE,
+                    width, height, true, false);
             radioUiShapes.end();
 
             boolean bar = tavernMenuOpen();
@@ -7880,8 +7896,8 @@ public final class RustFpsScene extends PixelScene {
                 String heading = bar ? townText("bar_title", Dungeon.gold)
                         : talkingResident != null ? talkingResident.name()
                         : townText("merchant_title", Dungeon.gold);
-                positionOverlayLabel(0, heading, new FpsHudLayout.Rect(0.257f, 0.183f, 0.486f, 0.071f));
-                positionOverlayLabel(1, radioShopStatus, new FpsHudLayout.Rect(0.257f, 0.255f, 0.486f, 0.151f));
+                positionOverlayLabel(0, heading, FpsHudLayout.SHOP_TITLE);
+                positionOverlayLabel(1, radioShopStatus, FpsHudLayout.SHOP_NOTICE);
             }
             boolean supplies = talkingResident == null && !bar;
             if (bar || supplies) {
@@ -7906,7 +7922,12 @@ public final class RustFpsScene extends PixelScene {
                     : bar ? townText("jager", TownResident.tavernPrice(2)) : townText("medkit", medkitPrice(), RadioMedkit.HEAL_AMOUNT), bar || supplies
                     ? tavernTextRect(FpsHudLayout.RADIO_MEDKIT, inventoryIcons != null ? inventoryIcons : bar ? tavernWolfIcon : null) : FpsHudLayout.RADIO_MEDKIT);
             if (!second && widow) positionOverlayLabel(3, "", FpsHudLayout.RADIO_MEDKIT);
-            if (!field) positionOverlayLabel(4, bar || surfaceShopOpen || townServiceMenuOpen() ? townText("leave") : townText("end"), FpsHudLayout.RADIO_CLOSE);
+            if (surfaceShopOpen) {
+                positionOverlayLabel(5, townText("trade"), FpsHudLayout.SHOP_TRADE);
+                positionOverlayLabel(4, townText("leave"), FpsHudLayout.SHOP_LEAVE);
+            } else if (!field) {
+                positionOverlayLabel(4, bar || townServiceMenuOpen() ? townText("leave") : townText("end"), FpsHudLayout.RADIO_CLOSE);
+            }
             drawQuickSlots(width, height);
         }
 

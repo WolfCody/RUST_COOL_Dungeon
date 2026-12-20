@@ -56,6 +56,17 @@ final class FpsDungeonInteraction {
         return null;
     }
 
+    static FpsDungeonInteraction townTrade(int cell) {
+        Level level = Dungeon.level;
+        Hero hero = Dungeon.hero;
+        if (!(level instanceof SurfaceTownLevel) || hero == null || !hero.isAlive()
+                || cell < 0 || ((SurfaceTownLevel) level).merchantCell() != cell) return null;
+        Mob keeper = level.findMob(cell);
+        if (!(keeper instanceof Shopkeeper)) return null;
+        FpsDungeonInteraction trade = new FpsDungeonInteraction(level, hero, cell, keeper, null);
+        return trade.stillValid() ? trade : null;
+    }
+
     private static boolean supportedNpc(Mob m) {
         return m instanceof Ghost || m instanceof Shopkeeper || m instanceof Wandmaker
                 || m instanceof Blacksmith || m instanceof Imp || m instanceof RatKing;
@@ -117,6 +128,10 @@ final class FpsDungeonInteraction {
         if (!stillValid()) return false;
         if (npc == null) {
             GameScene.show(new WndTradeItem(heap));
+        } else if (level instanceof SurfaceTownLevel && npc instanceof Shopkeeper
+                && ((Shopkeeper)npc).buybackItems.isEmpty()) {
+            // No history yet. Go straight to the normal priced sale confirmation.
+            return Shopkeeper.sell() != null;
         } else if (npc instanceof Ghost) {
             ((Ghost)npc).interactWithQuestBoss(hero, reservedGhostBoss);
         } else {
