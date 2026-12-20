@@ -59,6 +59,8 @@ android {
     androidResources {
         // Keep source takes available to tools/pack_wf516.py. The APK uses
         // the verified bodycam bank and Rust-generated casing sounds.
+        // Keep original paintings in source control for future editions.
+        ignoreAssetsPatterns.addAll(['night_wolf.jpg', 'field_unit.jpg'])
         ignoreAssetsPatterns.add('casing_drop_*')
         ignoreAssetsPatterns.addAll(memoryWaveNames)
         if (rootProject.file('core/src/main/assets/fps_audio/ak102_bodycam_bank.zip').isFile()) {

@@ -40,6 +40,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustT
     let view = [data[0], data[1], data[2], data[3], data[4], data[5]];
     let result = if len == 7 {
         match data[6] {
+            mode if mode.fract() == 0. && (8.0..=17.0).contains(&mode) => {
+                dungeon_render::title_menu::roster(view, mode as u8)
+            }
             2.0 => fps_only_layout(view, false),
             3.0 => fps_only_layout(view, true),
             4.0 | 5.0 => terminal_layout(view, data[6] == 5.0),

@@ -124,6 +124,12 @@ public final class FpsMenuSettingsTest {
     }
 
     private static void operators() {
+        var colors = new java.util.HashSet<Integer>();
+        for (int mode : new int[]{8,9,11,17}) {
+            float[] packet = com.shatteredpixel.shatteredpixeldungeon.utils.RustTitleBridge.layout(
+                    new float[]{320,180,4,2,4,2,mode});
+            check(packet != null && packet[2] > 0, "roster JNI layout");
+        }
         int[] weapons = {1, 3, 2, 4, 7, 5, 0};
         for (HeroClass role : HeroClass.values()) {
             GamesInProgress.selectedClass = role;
@@ -133,6 +139,8 @@ public final class FpsMenuSettingsTest {
                 check(role.desc().split("\n\n").length == 3 && !role.shortDesc().isEmpty(), "operator profile " + role);
             }
             var portrait = OperatorPortrait.badge(role);
+            check(colors.add(OperatorPortrait.accent(role)), "repeated accent");
+            check(portrait.texture.width == 1536 && Math.abs(portrait.width - 380) < .1f, "atlas dimensions");
             check(portrait.width() <= 16.1f && portrait.height() <= 16.1f, "oversized badge");
             OperatorPortrait.show(portrait, role);
             check(portrait.frame().right <= 1 && portrait.frame().bottom <= 1, "portrait outside atlas");
@@ -174,6 +182,24 @@ public final class FpsMenuSettingsTest {
         dismissalKeepsScene(new WelcomeScene());
         atlasUploadInvalidatesCachedBinding();
         operators();
+        GamesInProgress.selectedClass = HeroClass.WOLF_OPERATOR;
+        HeroSelectScene roster = new HeroSelectScene();
+        scene(roster);
+        field(Game.class, "sceneClass").set(null, roster.getClass());
+        roster.create();
+        int seen = 0;
+        for (var child : members(roster)) {
+            if (child instanceof com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton
+                    && child.getClass().getSimpleName().equals("HeroBtn")) {
+                var button = (com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton)child;
+                check(Math.abs(button.icon().width() - button.width() + 2) < .1f
+                        && Math.abs(button.icon().height() - button.height() + 2) < .1f, "portrait inset");
+                seen++;
+            }
+        }
+        check(seen == 7, "missing portraits");
+        roster.destroy();
+        System.out.println("PASS seven full-tile roster portraits");
         watchArchive();
         boolean[] used = new boolean[32];
         for (int image=0; image<512; image++) {

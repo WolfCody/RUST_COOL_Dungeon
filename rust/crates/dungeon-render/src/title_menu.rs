@@ -670,3 +670,95 @@ mod fps_only_tests {
         }
     }
 }
+
+/// Roster uses slots 0..7 for portraits, 7 for the reading panel.
+/// Save rows use the same safe-area coordinate system and a separate mode.
+pub fn roster(view: [f32; 6], mode: u8) -> Option<[f32; PACKET]> {
+    let [w, h, l, t, r, b] = view;
+    let (sw, sh) = (w - l - r, h - t - b);
+    if !view.iter().all(|v| v.is_finite() && *v >= 0.) || sw < 100. || sh < 100. {
+        return None;
+    }
+    let mut out = [0.; PACKET];
+    let mut put = |i: usize, x: f32, y: f32, width: f32, height: f32| {
+        out[i * 4..i * 4 + 4].copy_from_slice(&[(l + x) / w, (t + y) / h, width / w, height / h]);
+    };
+    match mode {
+        8 => {
+            let panel = (sw * 0.35).max(104.).min(sw);
+            let side = ((panel - 14.) / 4.)
+                .min((sh * 0.16).clamp(16., 38.))
+                .floor();
+            let top = ((sh - 2. * side - 78.) * 0.46).clamp(18., 50.);
+            for i in 0..7 {
+                let n = if i < 4 { 4. } else { 3. };
+                put(
+                    i,
+                    (panel - n * (side + 2.) + 2.) * 0.5 + (i % 4) as f32 * (side + 2.),
+                    top + (i / 4) as f32 * (side + 2.),
+                    side,
+                    side,
+                );
+            }
+            put(7, 0., 0., panel, sh);
+        }
+        9 => {
+            let side = ((sw - 12.) / 7.).min(32.).floor();
+            for i in 0..7 {
+                put(
+                    i,
+                    (sw - 7. * side - 12.) * 0.5 + i as f32 * (side + 2.),
+                    sh - side,
+                    side,
+                    side,
+                );
+            }
+        }
+        11..=17 => {
+            let count = (mode - 10) as usize;
+            let width = (sw - 12.).min(168.);
+            let stride = ((sh - 42.) / count as f32).min(32.);
+            let y = 22. + (sh - 42. - stride * count as f32) * 0.5;
+            for i in 0..count {
+                put(
+                    i,
+                    (sw - width) * 0.5,
+                    y + i as f32 * stride,
+                    width,
+                    stride - 2.,
+                );
+            }
+        }
+        _ => return None,
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod roster_tests {
+    use super::*;
+    #[test]
+    fn safe_portraits_and_saves() {
+        for (w, h) in [(320., 180.), (400., 180.), (240., 180.), (180., 320.)] {
+            for mode in [if w > h { 8 } else { 9 }, 11, 14, 17] {
+                let p = roster([w, h, 5., 2., 4., 3.], mode).unwrap();
+                let slots = &p[..4 * if mode < 10 { 7 } else { (mode - 10) as usize }];
+                for (i, a) in slots.chunks_exact(4).enumerate() {
+                    assert!(
+                        a[0] * w >= 4.99
+                            && a[1] * h >= 1.99
+                            && (a[0] + a[2]) * w <= w - 3.99
+                            && (a[1] + a[3]) * h <= h - 2.99
+                    );
+                    if mode < 10 {
+                        assert!((a[2] * w - a[3] * h).abs() < 0.01);
+                    }
+                    for b in slots[..4 * i].chunks_exact(4) {
+                        assert!(a[0] >= b[0] + b[2] || a[1] >= b[1] + b[3]);
+                    }
+                }
+            }
+        }
+        assert!(roster([f32::NAN; 6], 8).is_none());
+    }
+}

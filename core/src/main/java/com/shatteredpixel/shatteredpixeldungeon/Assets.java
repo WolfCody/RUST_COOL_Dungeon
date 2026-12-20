@@ -245,8 +245,7 @@ public class Assets {
 	}
 
 	public static class Splashes {
-		public static final String FIELD_UNIT = "splashes/field_unit.jpg";
-		public static final String WOLF_OPERATOR = "splashes/night_wolf.jpg";
+		public static final String OPERATORS = "splashes/operators.jpg";
 
 		public static class Title {
 			public static final String ARCHS         = "splashes/title/archs.png";

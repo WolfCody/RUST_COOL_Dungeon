@@ -365,7 +365,7 @@ public enum HeroClass {
 	}
 
 	public String splashArt() {
-		return this == WOLF_OPERATOR ? Assets.Splashes.WOLF_OPERATOR : Assets.Splashes.FIELD_UNIT;
+		return Assets.Splashes.OPERATORS;
 	}
 
 	public boolean isUnlocked(){

@@ -59,7 +59,6 @@ import com.watabou.noosa.Camera;
 import com.watabou.noosa.ColorBlock;
 import com.watabou.noosa.Game;
 import com.watabou.noosa.Image;
-import com.watabou.noosa.NinePatch;
 import com.watabou.noosa.PointerArea;
 import com.watabou.noosa.SkinnedBlock;
 import com.watabou.noosa.tweeners.Tweener;
@@ -95,6 +94,8 @@ public class HeroSelectScene extends PixelScene {
 	private IconButton btnExit;
 
 	private RectF insets;
+	private float panelWidth;
+	private ColorBlock panel, rail;
 
 	private static boolean heroWasRandomized = true;
 	private static boolean chalWasRandomized = false;
@@ -114,19 +115,10 @@ public class HeroSelectScene extends PixelScene {
 		float w = (Camera.main.width - insets.left - insets.right);
 		float h = (Camera.main.height - insets.top - insets.bottom);
 
-		background = new Image(TextureCache.createSolid(0xFF2d2f31), 0, 0, 800, 450){
-			@Override
-			public void update() {
-				if (GamesInProgress.selectedClass != null) {
-					if (rm > 1f) {
-						rm -= Game.elapsed;
-						gm = bm = rm;
-					} else {
-						rm = gm = bm = 1;
-					}
-				}
-			}
-		};
+		float[] roster = com.shatteredpixel.shatteredpixeldungeon.utils.RustTitleBridge.roster(
+				Camera.main.width, Camera.main.height, insets, landscape() ? 8 : 9);
+		add(new ColorBlock(Camera.main.width, Camera.main.height, 0xFF091315));
+		background = new Image(TextureCache.createSolid(0xFF101D20), 0, 0, 450, 450);
 		background.scale.set(Camera.main.height/background.height);
 
 		background.x = (Camera.main.width - background.width())/2f;
@@ -145,8 +137,19 @@ public class HeroSelectScene extends PixelScene {
 		fadeRight.angle = 180;
 		add(fadeRight);
 
+		if (landscape()) {
+			panelWidth = roster == null ? Math.max(100, w/3f) : roster[30]*Camera.main.width;
+			panel = new ColorBlock(panelWidth, h, 0xFF102124);
+			panel.x = insets.left;
+			panel.y = insets.top;
+			add(panel);
+			rail = new ColorBlock(1, h, 0xFF55E3CB);
+			rail.x = insets.left + panelWidth;
+			rail.y = insets.top;
+			add(rail);
+		}
 		title = PixelScene.renderTextBlock(Messages.get(this, "title"), 12);
-		title.hardlight(Window.TITLE_COLOR);
+		title.hardlight(0x85F5DB);
 		PixelScene.align(title);
 		add(title);
 
@@ -168,7 +171,7 @@ public class HeroSelectScene extends PixelScene {
 		};
 		startBtn.icon(Icons.get(Icons.ENTER));
 		startBtn.setSize(80, 21);
-		startBtn.textColor(Window.TITLE_COLOR);
+		startBtn.textColor(0xABFFEB);
 		add(startBtn);
 		startBtn.visible = startBtn.active = false;
 
@@ -243,7 +246,7 @@ public class HeroSelectScene extends PixelScene {
 		}
 
 		if (landscape()){
-			float leftArea = Math.max(100, w/3f);
+			float leftArea = panelWidth;
 			float uiHeight = Math.min(h-20, 300);
 			float uiSpacing = (uiHeight-120)/2f;
 
@@ -255,7 +258,7 @@ public class HeroSelectScene extends PixelScene {
 			float fadeLeftScale = 47 * (leftArea - background.x)/leftArea;
 			fadeLeft.scale = new PointF(3 + Math.max(0, fadeLeftScale), background.height());
 
-			title.setPos(insets.left + (leftArea - title.width())/2f, (h-uiHeight)/2f);
+			title.setPos(insets.left + (leftArea - title.width())/2f, insets.top + (h-uiHeight)/2f);
 			align(title);
 
 			int btnWidth = HeroBtn.MIN_WIDTH + 15;
@@ -284,6 +287,7 @@ public class HeroSelectScene extends PixelScene {
 				}
 			}
 
+			if (roster != null) placeRoster(roster);
 			heroName = renderTextBlock(9);
 			heroName.setPos(insets.left, heroBtns.get(heroBtns.size()-1).bottom()+5);
 			add(heroName);
@@ -342,6 +346,10 @@ public class HeroSelectScene extends PixelScene {
 				curX += btnWidth;
 			}
 
+			if (roster != null) {
+				placeRoster(roster);
+				curY = heroBtns.get(0).top();
+			}
 			//add a darkening bar along bottom
 			if (insets.bottom > 0){
 				SkinnedBlock bar = new SkinnedBlock(Camera.main.width, insets.bottom, TextureCache.createSolid(0xAA000000));
@@ -352,7 +360,7 @@ public class HeroSelectScene extends PixelScene {
 				add(blocker);
 			}
 
-			title.setPos(insets.left + (w - title.width()) / 2f, insets.top + (h - HeroBtn.HEIGHT - title.height() - 4));
+			title.setPos(insets.left + (w - title.width()) / 2f, curY - title.height() - 4);
 
 			btnOptions.setRect(heroBtns.get(0).left() + 16, Camera.main.height-HeroBtn.HEIGHT-16, 20, 21);
 			optionsPane.setPos(heroBtns.get(0).left(), 0);
@@ -404,6 +412,15 @@ public class HeroSelectScene extends PixelScene {
 
 	}
 
+	private void placeRoster(float[] packet) {
+		for (int i = 0; i < heroBtns.size(); i++) {
+			int k = 4*i;
+			int side = Math.round(packet[k+2]*Camera.main.width);
+			heroBtns.get(i).setRect(Math.round(packet[k]*Camera.main.width),
+					Math.round(packet[k+1]*Camera.main.height), side, side);
+		}
+	}
+
 	private void updateOptionsColor(){
 		if (!SPDSettings.customSeed().isEmpty()){
 			btnOptions.icon().hardlight(1f, 1.5f, 0.67f);
@@ -421,7 +438,9 @@ public class HeroSelectScene extends PixelScene {
 		try {
 			//loading these big jpgs fails sometimes, so we have a catch for it
 			OperatorPortrait.show(background, cl);
-			background.scale.set(Camera.main.height / background.height);
+			float size = landscape() ? Math.min(Camera.main.height, Camera.main.width - panelWidth - insets.left - insets.right)
+					: Camera.main.width;
+			background.scale.set(size / background.height);
 			background.y = (Camera.main.height - background.height()) / 2f;
 		} catch (Exception e){
 			Game.reportException(e);
@@ -429,27 +448,23 @@ public class HeroSelectScene extends PixelScene {
 			background.frame(0, 0, 800, 450);
 		}
 		background.visible = true;
-		background.hardlight(1.5f,1.5f,1.5f);
+		background.x = (Camera.main.width - background.width())/2f;
+		updateFade();
 
-		float leftPortion = Math.max(100, (Camera.main.width - insets.left - insets.right)/3f);
+		float leftPortion = panelWidth;
 
 		if (landscape()) {
 
 			heroName.text(Messages.titleCase(cl.title()));
-			heroName.hardlight(Window.TITLE_COLOR);
+			heroName.hardlight(OperatorPortrait.accent(cl));
 			heroName.setPos(insets.left + (leftPortion - heroName.width() - 20)/2f, heroName.top());
 			align(heroName);
 
 			heroDesc.text(cl.shortDesc());
-			heroDesc.maxWidth(80);
+			heroDesc.maxWidth((int)panelWidth - 12);
 			heroDesc.setPos(insets.left +(leftPortion - heroDesc.width())/2f, heroName.bottom() + 5);
 			align(heroDesc);
 
-			while(startBtn.top() < heroDesc.bottom()){
-				heroDesc.maxWidth(heroDesc.maxWidth()+10);
-				heroDesc.setPos(Math.max(insets.left, (leftPortion - heroDesc.width())/2f), heroName.bottom() + 5);
-				align(heroDesc);
-			}
 
 			btnFade.visible = btnFade.active = true;
 
@@ -468,7 +483,7 @@ public class HeroSelectScene extends PixelScene {
 			startBtn.text(Messages.titleCase(cl.title()));
 			startBtn.setSize(startBtn.reqWidth() + 8, 21);
 
-			startBtn.setPos((Camera.main.width - startBtn.width())/2f, (Camera.main.height - insets.bottom - HeroBtn.HEIGHT + 2 - startBtn.height()));
+			startBtn.setPos((Camera.main.width - startBtn.width())/2f, (heroBtns.get(0).top() - 3 - startBtn.height()));
 			PixelScene.align(startBtn);
 
 			infoButton.visible = infoButton.active = true;
@@ -535,7 +550,9 @@ public class HeroSelectScene extends PixelScene {
 
 			background.x = insets.left + (w - background.width())/2f;
 
-			float leftPortion = Math.max(100, w/3f);
+			panel.alpha(alpha);
+			rail.alpha(alpha);
+			float leftPortion = panelWidth;
 
 			background.x += (leftPortion/2f)*alpha;
 
@@ -571,15 +588,18 @@ public class HeroSelectScene extends PixelScene {
 	private class HeroBtn extends StyledButton {
 
 		private HeroClass cl;
+		private ColorBlock rim;
 
 		private static final int MIN_WIDTH = 20;
 		private static final int HEIGHT = 24;
 
 		HeroBtn ( HeroClass cl ){
-			super(Chrome.Type.GREY_BUTTON_TR, "");
+			super(Chrome.Type.BLANK, "");
 
 			this.cl = cl;
 
+			rim = new ColorBlock(1, 1, 0xFFFFFFFF);
+			add(rim);
 			icon(OperatorPortrait.badge(cl));
 
 		}
@@ -587,15 +607,18 @@ public class HeroSelectScene extends PixelScene {
 		@Override
 		public void update() {
 			super.update();
-			if (cl != GamesInProgress.selectedClass){
-				if (!cl.isUnlocked()){
-					icon.brightness(0.1f);
-				} else {
-					icon.brightness(0.6f);
-				}
-			} else {
-				icon.brightness(1f);
-			}
+			boolean selected = cl == GamesInProgress.selectedClass;
+			rim.hardlight(selected ? 0x9AFFE7 : 0x325053);
+			icon.hardlight(OperatorPortrait.accent(cl));
+			float gain = selected ? 1.12f : cl.isUnlocked() ? .84f : .32f;
+			icon.rm *= gain;
+			icon.gm *= gain;
+			icon.bm *= gain;
+		}
+
+		@Override public void alpha(float value) {
+			super.alpha(value);
+			rim.alpha(value);
 		}
 
 		@Override
@@ -618,16 +641,20 @@ public class HeroSelectScene extends PixelScene {
 		@Override
 		protected void layout() {
 			super.layout();
-			//if we're super tall (i.e. rendering into display inset) then put hero at the top
-			if (height > 30) {
-				icon.y = y + (HEIGHT - icon.height()) / 2f;
-			}
+			if (icon == null || width <= 0 || height <= 0) return;
+			float side = Math.min(width, height);
+			rim.size(side, side);
+			rim.x = x + (width-side)/2f;
+			rim.y = y;
+			icon.scale.set((side - 2)/icon.width);
+			icon.x = rim.x + 1;
+			icon.y = rim.y + 1;
 		}
 	}
 
 	private class GameOptions extends Component {
 
-		private NinePatch bg;
+		private ColorBlock bg;
 
 		private ArrayList<StyledButton> buttons;
 		private ArrayList<ColorBlock> spacers;
@@ -637,7 +664,7 @@ public class HeroSelectScene extends PixelScene {
 		@Override
 		protected void createChildren() {
 
-			bg = Chrome.get(Chrome.Type.GREY_BUTTON_TR);
+			bg = new ColorBlock(1, 1, 0xFF132C30);
 			add(bg);
 
 			buttons = new ArrayList<>();
@@ -857,7 +884,7 @@ public class HeroSelectScene extends PixelScene {
 			}
 
 			for (int i = 1; i < buttons.size(); i++){
-				ColorBlock spc = new ColorBlock(1, 1, 0xFF000000);
+				ColorBlock spc = new ColorBlock(1, 1, 0xFF325456);
 				add(spc);
 				spacers.add(spc);
 			}
@@ -972,12 +999,12 @@ public class HeroSelectScene extends PixelScene {
 			for (StyledButton btn : buttons){
 				if (width < btn.reqWidth()) width = (int)btn.reqWidth();
 			}
-			width += bg.marginHor();
+			width += 8;
 
-			int top = (int)y + bg.marginTop() - 1;
+			int top = (int)y + 4 - 1;
 			int i = 0;
 			for (StyledButton btn : buttons){
-				btn.setRect(x+bg.marginLeft(), top, width - bg.marginHor(), 16);
+				btn.setRect(x+4, top, width - 8, 16);
 				top = (int)btn.bottom();
 				if (i < spacers.size()) {
 					spacers.get(i).size(btn.width(), 1);
@@ -988,7 +1015,7 @@ public class HeroSelectScene extends PixelScene {
 			}
 
 			this.width = width;
-			this.height = top+bg.marginBottom()-y-1;
+			this.height = top+4-y-1;
 			bg.size(this.width, this.height);
 
 		}

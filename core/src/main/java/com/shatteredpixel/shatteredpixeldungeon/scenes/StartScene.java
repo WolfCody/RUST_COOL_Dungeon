@@ -45,7 +45,6 @@ import com.watabou.noosa.BitmapText;
 import com.watabou.noosa.Camera;
 import com.watabou.noosa.Game;
 import com.watabou.noosa.Image;
-import com.watabou.noosa.NinePatch;
 import com.watabou.noosa.audio.Sample;
 import com.watabou.utils.RectF;
 
@@ -104,11 +103,21 @@ public class StartScene extends PixelScene {
 		yPos = Math.max(yPos, title.bottom()+2);
 		float slotLeft = insets.left + (w - SLOT_WIDTH) / 2f;
 		
+		float[] rows = com.shatteredpixel.shatteredpixeldungeon.utils.RustTitleBridge.roster(
+				Camera.main.width, Camera.main.height, insets, 10 + slotCount);
+		float rowHeight = SLOT_HEIGHT;
+		if (rows != null) {
+			slotLeft = rows[0]*Camera.main.width;
+			yPos = rows[1]*Camera.main.height;
+			rowHeight = rows[3]*Camera.main.height;
+			slotGap = 2;
+		}
+		float rowWidth = rows == null ? SLOT_WIDTH : rows[2]*Camera.main.width;
 		for (GamesInProgress.Info game : games) {
 			SaveSlotButton existingGame = new SaveSlotButton();
 			existingGame.set(game.slot);
-			existingGame.setRect(slotLeft, yPos, SLOT_WIDTH, SLOT_HEIGHT);
-			yPos += SLOT_HEIGHT + slotGap;
+			existingGame.setRect(slotLeft, yPos, rowWidth, rowHeight);
+			yPos += rowHeight + slotGap;
 			align(existingGame);
 			add(existingGame);
 			
@@ -117,8 +126,8 @@ public class StartScene extends PixelScene {
 		if (games.size() < GamesInProgress.MAX_SLOTS){
 			SaveSlotButton newGame = new SaveSlotButton();
 			newGame.set(GamesInProgress.firstEmpty());
-			newGame.setRect(slotLeft, yPos, SLOT_WIDTH, SLOT_HEIGHT);
-			yPos += SLOT_HEIGHT + slotGap;
+			newGame.setRect(slotLeft, yPos, rowWidth, rowHeight);
+			yPos += rowHeight + slotGap;
 			align(newGame);
 			add(newGame);
 		}
@@ -169,7 +178,7 @@ public class StartScene extends PixelScene {
 	
 	private static class SaveSlotButton extends Button {
 		
-		private NinePatch bg;
+		private ColorBlock bg, rail;
 		
 		private Image hero;
 		private RenderedTextBlock name;
@@ -187,8 +196,10 @@ public class StartScene extends PixelScene {
 		protected void createChildren() {
 			super.createChildren();
 			
-			bg = Chrome.get(Chrome.Type.TOAST_TR);
+			bg = new ColorBlock(1, 1, 0xFF173034);
+			rail = new ColorBlock(1, 1, 0xFFFFFFFF);
 			add( bg );
+			add(rail);
 			
 			name = PixelScene.renderTextBlock(9);
 			add(name);
@@ -201,6 +212,7 @@ public class StartScene extends PixelScene {
 			this.slot = slot;
 			GamesInProgress.Info info = GamesInProgress.check(slot);
 			newGame = info == null;
+			rail.hardlight(newGame ? 0x71ECD3 : OperatorPortrait.accent(info.heroClass));
 			if (newGame){
 				name.text( Messages.get(StartScene.class, "new"));
 				
@@ -298,9 +310,13 @@ public class StartScene extends PixelScene {
 			bg.x = x;
 			bg.y = y;
 			bg.size( width, height );
+			rail.x = x;
+			rail.y = y;
+			rail.size(2, height);
 			
 			if (hero != null){
-				hero.x = x+8;
+				hero.scale.set((height-2)/hero.width);
+				hero.x = x+3;
 				hero.y = y + (height - hero.height())/2f;
 				align(hero);
 				

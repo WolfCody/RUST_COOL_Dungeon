@@ -5,6 +5,14 @@ public final class RustTitleBridge {
     public static final long UPLOAD = 1L << 62;
     private RustTitleBridge() {}
 
+    public static float[] roster(int width, int height, com.watabou.utils.RectF safe, int mode) {
+        try {
+            return layout(new float[]{width, height, safe.left, safe.top, safe.right, safe.bottom, mode});
+        } catch (LinkageError unavailable) {
+            return null;
+        }
+    }
+
     public static float[] layout(float[] view) {
         RustLibrary.ensureLoaded();
         float[] result = new float[65];
