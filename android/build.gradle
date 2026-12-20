@@ -23,6 +23,12 @@ android {
     sourceSets.main.assets.srcDirs = [new File(project(':core').projectDir, "/src/main/assets")]
 
     androidResources {
+        // Keep source takes available to tools/pack_wf516.py. The APK uses
+        // the verified bodycam bank and Rust-generated casing sounds.
+        ignoreAssetsPatterns.add('casing_drop_*')
+        if (rootProject.file('core/src/main/assets/fps_audio/ak102_bodycam_bank.zip').isFile()) {
+            ignoreAssetsPatterns.add('ak47_near_take_*')
+        }
         localeFilters += ['en', 'zh-rCN', 'ko', 'ru', 'es', 'pt', 'fr', 'de', 'zh-rTW', 'ja', 'pl',
                           'it', 'tr', 'vi', 'uk', 'id', 'cs', 'nl', 'sv', 'hu', 'fi', 'el', 'be', 'eo' ]
     }
