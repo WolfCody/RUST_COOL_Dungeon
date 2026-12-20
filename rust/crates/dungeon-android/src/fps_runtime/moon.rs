@@ -251,6 +251,7 @@ impl AndroidFpsSession {
         Some((shot, weight))
     }
 
+    #[cfg(test)]
     fn moon_frame(&self, frame: &mut [f32; FRAME]) -> Option<[i32; SAVE]> {
         self.moon_frame_with_weapons(frame, &mut [0.; moon_avatar::WEAPON_PALETTE_FLOATS])
     }
@@ -550,8 +551,17 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         let Ok(session) = get_session_mut(&mut guard, handle) else {
             return 0;
         };
-        if session.moon_frame(&mut frame).is_none() || frame[HUD + 5] != 0. {
+        let mut weapons = [0.; moon_avatar::WEAPON_PALETTE_FLOATS];
+        if session
+            .moon_frame_with_weapons(&mut frame, &mut weapons)
+            .is_none()
+            || frame[HUD + 5] != 0.
+        {
             return 0;
+        }
+        // The FX scratch palette is independent of the skinned body upload.
+        if dungeon_core::red_moon_floor::leads_with_katana(frame[161] as i32, frame[163] as i32) {
+            frame[144..160].copy_from_slice(&weapons[..16]);
         }
         let player = session.runtime.player_controller();
         let pos = player.position();

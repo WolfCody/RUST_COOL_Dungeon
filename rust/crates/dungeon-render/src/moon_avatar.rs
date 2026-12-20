@@ -6,13 +6,19 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::OnceLock;
 
 pub const PALETTE_FLOATS: usize = 10 * 16;
-const SCALE: f32 = 0.85;
+use dungeon_core::red_moon_floor::{DUEL_SCALE as SCALE, DUEL_TIP};
 const STRIDE: usize = 12;
 const KATANA: &[u8; 1728 * 3 * 20] =
     include_bytes!("../assets/models/moon_katana/katana_vertices.bin");
 static KATANA_MESH: OnceLock<Vec<f32>> = OnceLock::new();
 static SCABBARD_MESH: OnceLock<Vec<f32>> = OnceLock::new();
-const DRAW_LENGTH: f32 = 0.93;
+const DRAW_LENGTH: f32 = DUEL_TIP + 0.03;
+
+// Stretch only the steel above the guard. Preserve the UVs, tang and cloth.
+fn steel_y(y: f32) -> f32 {
+    const GUARD: f32 = 0.167;
+    y + (y - GUARD).max(0.) * (DUEL_TIP - 0.891) / (0.891 - GUARD)
+}
 pub const WEAPON_PALETTE_FLOATS: usize = 32;
 use crate::moon_weapon_stage::{self, Beat};
 const BLADE: &[u8; 7208 * 3 * 14] = include_bytes!("../assets/models/berserk/vertices.bin");
@@ -392,13 +398,27 @@ pub fn weapon_vertices(part: i32) -> Option<&'static [f32]> {
             let mut out = Vec::with_capacity(1728 * 3 * STRIDE);
             for v in KATANA.chunks_exact(20) {
                 let f = |i: usize| f32::from_le_bytes(v[4 * i..4 * i + 4].try_into().unwrap());
-                out.extend_from_slice(&[f(0), f(1), f(2), 9., 9., 0., f(3), f(4), 1., 1., 1., 1.]);
+                out.extend_from_slice(&[
+                    f(0),
+                    steel_y(f(1)),
+                    f(2),
+                    9.,
+                    9.,
+                    0.,
+                    f(3),
+                    f(4),
+                    if f(1) > 0.18 { 1.28 } else { 1. },
+                    1.,
+                    1.,
+                    1.,
+                ]);
             }
             out
         })),
         1 => Some(SCABBARD_MESH.get_or_init(|| {
             let mut out = Vec::with_capacity(72 * STRIDE);
             let ring = |y: f32, x: f32, w: f32, d: f32| {
+                let y = steel_y(y);
                 [[x - w, y, -d], [x + w, y, -d], [x + w, y, d], [x - w, y, d]]
             };
             let rings = [
@@ -1722,6 +1742,14 @@ mod tests {
     fn boss_uses_original_textured_katana_and_separate_scabbard_mesh() {
         let blade = weapon_vertices(0).unwrap();
         let sheath = weapon_vertices(1).unwrap();
+        let tip = |v: &[f32]| {
+            v.chunks_exact(STRIDE)
+                .filter(|v| v[3] == 9.)
+                .map(|v| v[1])
+                .fold(0f32, f32::max)
+        };
+        assert!((tip(blade) - tip(vertices())).abs() < 0.001);
+        assert!(tip(sheath) > tip(blade));
         assert_eq!(blade.len(), 1728 * 3 * STRIDE);
         assert!(blade
             .chunks_exact(STRIDE)
