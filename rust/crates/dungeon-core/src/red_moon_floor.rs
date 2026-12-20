@@ -63,6 +63,16 @@ pub fn terrain() -> [i32; CELLS] {
     })
 }
 
+/// Both weapons use the same palm space. Add the extended arm and the
+/// player's collision radius only for the horizontal gameplay envelope.
+pub const DUEL_SCALE: f32 = 0.85;
+pub const DUEL_TIP: f32 = 1.60449;
+pub const DUEL_REACH: f32 = DUEL_TIP * DUEL_SCALE + 0.76 + 0.30;
+
+pub fn leads_with_katana(phase: i32, action: i32) -> bool {
+    phase == 2 || (phase >= 3 && !matches!(action, 10 | 11 | 18 | 19 | 45 | 46 | 55 | 56))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -85,14 +95,4 @@ mod tests {
         }
         assert!((ENTRY_CELL..=EXIT_CELL).step_by(WIDTH).all(|i| !solid(i)));
     }
-}
-
-/// Both weapons use the same palm space. Add the extended arm and the
-/// player's collision radius only for the horizontal gameplay envelope.
-pub const DUEL_SCALE: f32 = 0.85;
-pub const DUEL_TIP: f32 = 1.60449;
-pub const DUEL_REACH: f32 = DUEL_TIP * DUEL_SCALE + 0.76 + 0.30;
-
-pub fn leads_with_katana(phase: i32, action: i32) -> bool {
-    phase == 2 || (phase >= 3 && !matches!(action, 10 | 11 | 18 | 19 | 45 | 46 | 55 | 56))
 }
