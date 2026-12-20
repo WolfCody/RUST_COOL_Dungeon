@@ -52,6 +52,10 @@ android {
             } else if (berserkHudPlaytest) {
                 applicationIdSuffix ".indev.berserkhud"
                 manifestPlaceholders = [appName: "Berserk HUD"]
+            } else if (providers.gradleProperty('wolfPreview').getOrElse('false').toBoolean()) {
+                // Keep signed playtests separate from normal debug installs and earlier previews.
+                applicationIdSuffix ".indev.preview${appVersionCode}"
+                manifestPlaceholders = [appName: "Dzek ${appVersionName.split('-')[0]}".toString()]
             } else {
                 applicationIdSuffix ".indev"
             }

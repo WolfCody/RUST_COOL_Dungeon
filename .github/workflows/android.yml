@@ -53,6 +53,8 @@ jobs:
   android-debug:
     name: Build Android debug APK
     runs-on: ubuntu-latest
+    env:
+      ORG_GRADLE_PROJECT_wolfPreview: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release(android)')) }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -139,5 +141,46 @@ jobs:
         with:
           name: rust-cool-dungeon-debug-apk
           path: android/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Test Rust and package universal and ARM64 previews
+        if: env.ORG_GRADLE_PROJECT_wolfPreview == 'true'
+        run: |
+          set -euo pipefail
+          cargo check --locked --manifest-path rust/Cargo.toml
+          cargo test --locked --manifest-path rust/Cargo.toml
+          mkdir preview
+          cp android/build/outputs/apk/debug/*.apk preview/Dzek-universal.apk
+          ./gradlew --no-daemon -PwolfArm64Only=true :android:assembleDebug
+          cp android/build/outputs/apk/debug/*.apk preview/Dzek-arm64.apk
+          for apk in preview/*.apk; do
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+            "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | sed -n '1p;/^native-code:/p'
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          for apk in Path('preview').glob('*.apk'):
+              print(apk, apk.stat().st_size)
+              with ZipFile(apk) as z:
+                  names = z.namelist()
+                  abis = {n.split('/')[1] for n in names if n.startswith('lib/')}
+                  assert abis == ({'arm64-v8a'} if 'arm64' in apk.name else {'arm64-v8a','armeabi-v7a','x86','x86_64'})
+                  for abi in abis:
+                      for lib in ('dungeon_android', 'dungeon_audio_android', 'gdx', 'gdx-freetype'):
+                          assert f'lib/{abi}/lib{lib}.so' in names, lib
+                  for path in ('sounds/atk_wf516.wav', 'sprites/wf516_item.png', 'sprites/wf516_pack.png'):
+                      assert z.read('assets/'+path) == Path('core/src/main/assets', path).read_bytes()
+          PY
+          cd preview
+          sha256sum *.apk > SHA256SUMS
+
+      - name: Upload both signed APKs and their checksums
+        if: env.ORG_GRADLE_PROJECT_wolfPreview == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-preview
+          path: preview/
           if-no-files-found: error
           retention-days: 14
