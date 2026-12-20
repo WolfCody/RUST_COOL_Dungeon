@@ -317,7 +317,8 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
             let tangent = match action {
                 13 | 30 => mul(front, -0.85),
                 11 | 46 => UP,
-                35 => sub(UP, side),
+                35 => sub(side, UP),
+                9 => add(side, UP),
                 _ => side,
             };
             let mut prev = tip;
