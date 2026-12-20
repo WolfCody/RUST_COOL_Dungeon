@@ -865,6 +865,16 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private Mesh weaponMesh;
     private Mesh dzekBodyMesh;
     private Mesh moonBossMesh;
+    private final Mesh[] moonWeapons = new Mesh[2];
+    private Texture moonKatanaAtlas;
+    // The trailing 166 triangles of the original 7318-triangle body are
+    // the baked plaid cape. Skip that range only while the new cape draws.
+    private static final int MOON_LEGACY_CAPE_FIRST = 7152 * 3;
+    private static final int MOON_LEGACY_CAPE_END = 7318 * 3;
+    private Mesh moonCapeMesh;
+    private Texture moonCapeAtlas;
+    private boolean moonCapeTried;
+    private final float[] moonCapePose = new float[10 * 16];
     private final float[] moonFxVertices;
     private final Matrix4 dzekBodyMatrix = new Matrix4();
     private FrameBuffer sceneBuffer;
@@ -1912,7 +1922,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private void drawMoonBoss(RustFpsBridge bridge, GL30 gl) {
         float[] pose = bridge.moonBossPalette();
         if (pose == null) return;
-        drawDzekRig(gl, pose, pose[RustFpsBridge.MOON_GLOW], false,
+        boolean animatedCape = prepareMoonCape(pose);
+        drawDzekRig(gl, pose, pose[RustFpsBridge.MOON_GLOW], false, animatedCape,
                 (pose[RustFpsBridge.MOON_ACTION] == 38 || pose[RustFpsBridge.MOON_ACTION] == 49) ? pose[RustFpsBridge.MOON_PROGRESS]
                         : pose[RustFpsBridge.MOON_ACTION] == 39 ? -pose[RustFpsBridge.MOON_PROGRESS] : 0f);
     }
@@ -1923,10 +1934,30 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float z = levelSnapshot.floorHeights[cell];
         if (!worldCamera.frustum.sphereInFrustum(x, y, z + 1f, 1.8f)) return;
         if (RustFpsBridge.nativeFreeDzekPose(x, y, z, postTime, freeDzekPose))
-            drawDzekRig(gl, freeDzekPose, 0f, true, 0f);
+            drawDzekRig(gl, freeDzekPose, 0f, true, false, 0f);
     }
 
-    private void drawDzekRig(GL30 gl, float[] pose, float glow, boolean freed, float departure) {
+    private boolean prepareMoonCape(float[] boss) {
+        if (!moonCapeTried) {
+            moonCapeTried = true;
+            com.badlogic.gdx.files.FileHandle atlas = Gdx.files.internal("fps_models/red_moon_cape.png");
+            if (atlas.exists()) {
+                float[] vertices = RustFpsBridge.nativeMoonCapeVertices();
+                if (vertices != null && vertices.length == 208 * 3 * STRIDE) {
+                    moonCapeAtlas = new Texture(atlas);
+                    moonCapeAtlas.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+                    moonCapeMesh = createWorldMesh(vertices.length / STRIDE);
+                    uploadVertices(moonCapeMesh, vertices, vertices.length);
+                }
+            }
+        }
+        return moonCapeMesh != null && RustFpsBridge.nativeMoonCapePose(boss,
+                (int)boss[RustFpsBridge.MOON_ACTION], boss[RustFpsBridge.MOON_PROGRESS],
+                boss[RustFpsBridge.MOON_TIME], moonCapePose);
+    }
+
+    private void drawDzekRig(GL30 gl, float[] pose, float glow, boolean freed,
+                             boolean animatedCape, float departure) {
         if (moonBossMesh == null) {
             float[] vertices = RustFpsBridge.freeDzekVertices();
             if (vertices == null || vertices.length == 0 || vertices.length % (STRIDE * 3) != 0
@@ -1947,10 +1978,41 @@ public final class FpsGpuRenderer implements AutoCloseable {
             jackShader.setUniformf("u_departure", departure);
             jackShader.setUniformf("u_blindness", blindnessFog);
             bindRig(bladeAtlas, worldCamera, identityMatrix, pose, 0);
-            moonBossMesh.render(jackShader, GL20.GL_TRIANGLES);
+            if (animatedCape && moonBossMesh.getNumVertices() > MOON_LEGACY_CAPE_END) {
+                moonBossMesh.render(jackShader, GL20.GL_TRIANGLES, 0, MOON_LEGACY_CAPE_FIRST);
+                moonBossMesh.render(jackShader, GL20.GL_TRIANGLES, MOON_LEGACY_CAPE_END,
+                        moonBossMesh.getNumVertices() - MOON_LEGACY_CAPE_END);
+                bindRig(bladeAtlas, worldCamera, identityMatrix, moonCapePose, 0);
+                moonCapeAtlas.bind(5);
+                jackShader.setUniformi("u_dzekAtlasReady", 1);
+                moonCapeMesh.render(jackShader, GL20.GL_TRIANGLES);
+            } else {
+                moonBossMesh.render(jackShader, GL20.GL_TRIANGLES);
+            }
+            if (!freed && pose.length >= RustFpsBridge.MOON_SCABBARD_MATRIX + 16) {
+                if (moonKatanaAtlas == null) {
+                    moonKatanaAtlas = new Texture(Gdx.files.internal("fps_models/moon_katana_texture.png"));
+                    moonKatanaAtlas.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+                }
+                drawMoonWeapon(1, pose, RustFpsBridge.MOON_SCABBARD_MATRIX);
+                moonKatanaAtlas.bind(0);
+                drawMoonWeapon(0, pose, RustFpsBridge.MOON_KATANA_MATRIX);
+            }
         } finally {
             gl.glEnable(GL30.GL_CULL_FACE);
         }
+    }
+
+    private void drawMoonWeapon(int part, float[] pose, int transformOffset) {
+        if (moonWeapons[part] == null) {
+            float[] vertices = RustFpsBridge.nativeMoonWeaponVertices(part);
+            if (vertices == null || vertices.length == 0
+                    || vertices.length % (STRIDE * 3) != 0 || vertices.length > 8192 * STRIDE) return;
+            moonWeapons[part] = createWorldMesh(vertices.length / STRIDE);
+            uploadVertices(moonWeapons[part], vertices, vertices.length);
+        }
+        jackShader.setUniformMatrix4fv("u_joints[9]", pose, transformOffset, 16);
+        moonWeapons[part].render(jackShader, GL20.GL_TRIANGLES);
     }
 
     private void drawSkinned(GL30 gl, int vertexCount, float[] vertices, int paletteOffset, Texture atlas) {
@@ -4039,6 +4101,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         if (dzekBodyMesh != null) dzekBodyMesh.dispose();
         if (moonBossMesh != null) moonBossMesh.dispose();
+        for (Mesh mesh : moonWeapons) if (mesh != null) mesh.dispose();
+        if (moonKatanaAtlas != null) moonKatanaAtlas.dispose();
+        if (moonCapeMesh != null) moonCapeMesh.dispose();
+        if (moonCapeAtlas != null) moonCapeAtlas.dispose();
         if (weaponMesh != null) {
             weaponMesh.dispose();
         }

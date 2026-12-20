@@ -60,6 +60,10 @@ const WIND_CROSS: i32 = 53;
 const CROSS_HIT: i32 = 54;
 const WIND_REAP: i32 = 55;
 const ECLIPSE: i32 = 57;
+const ALTAR_RUN_SPEED: f32 = 5.5;
+const ALTAR_ARRIVAL: f32 = 0.57;
+use dungeon_core::red_moon_floor::BELL_APPROACH_END as ALTAR_APPROACH_BEAT;
+const MAX_BELL_SECONDS: f32 = 7.;
 const WIND_CROWN: i32 = 32;
 pub const CROWN_CONTACT_ACTION: i32 = 33;
 const WIND_CRESCENT: i32 = 34;
@@ -439,6 +443,55 @@ impl RedMoonBoss {
     }
     pub fn progress(&self) -> f32 {
         (self.elapsed / self.duration).min(1.)
+    }
+    /// Normalize the longer walk from a far corner back to the authored
+    /// staging timeline. Only the approach expands; handoff beats keep
+    /// their intended screen time. Duration and elapsed are already saved.
+    pub fn weapon_stage_progress(&self) -> f32 {
+        if !self.changing_phase() {
+            return self.progress();
+        }
+        let approach = self.altar_approach_seconds();
+        if self.elapsed <= approach {
+            ALTAR_APPROACH_BEAT * (self.elapsed / approach).clamp(0., 1.)
+        } else {
+            ALTAR_APPROACH_BEAT
+                + (1. - ALTAR_APPROACH_BEAT)
+                    * ((self.elapsed - approach) / (self.duration - approach)).clamp(0., 1.)
+        }
+    }
+
+    fn bell_seconds(action: i32) -> f32 {
+        if action == FLARE {
+            2.3
+        } else {
+            2.85
+        }
+    }
+
+    fn altar_approach_seconds(&self) -> f32 {
+        self.duration
+            - self.duration.min(Self::bell_seconds(self.action)) * (1. - ALTAR_APPROACH_BEAT)
+    }
+
+    fn altar_step(&mut self, dt: f32) {
+        let [x, y] = dungeon_core::red_moon_floor::DUEL_WEAPON_ALTAR;
+        let to = direction(self.pos, Vec2::new(x, y));
+        let distance = to.length();
+        if distance < 0.001 {
+            return;
+        }
+        self.yaw = to.y.atan2(to.x);
+        let left = (self.altar_approach_seconds() - self.elapsed).clamp(0., dt);
+        if distance > ALTAR_ARRIVAL && left > 0. {
+            // Use the same player capsule separation and court bounds as
+            // a normal boss step; the cutscene doesn't shove or hit the player.
+            self.step(
+                ALTAR_RUN_SPEED.min((distance - ALTAR_ARRIVAL) / left),
+                0.,
+                left,
+            );
+        }
     }
     pub fn defeated(&self) -> bool {
         self.hp == 0
@@ -1291,6 +1344,7 @@ impl RedMoonBoss {
         if self.changing_phase() {
             // The animation advances on the saved encounter clock. The
             // knight cannot heal, hit or consume a second threshold here.
+            self.altar_step(dt);
             self.elapsed += dt;
             self.delay = (self.delay - dt).max(0.);
             if self.elapsed >= self.duration {
@@ -1322,10 +1376,13 @@ impl RedMoonBoss {
             self.phase += 1;
             self.line = self.phase + 3;
             self.combo = 0;
-            self.start(
-                if self.phase == 2 { FLARE } else { ECLIPSE },
-                if self.phase == 2 { 2.3 } else { 2.85 },
-            );
+            let action = if self.phase == 2 { FLARE } else { ECLIPSE };
+            let base = Self::bell_seconds(action);
+            let [x, y] = dungeon_core::red_moon_floor::DUEL_WEAPON_ALTAR;
+            let distance = direction(self.pos, Vec2::new(x, y)).length();
+            let walking = ((distance - ALTAR_ARRIVAL) / ALTAR_RUN_SPEED).max(0.);
+            let extra = (walking - base * ALTAR_APPROACH_BEAT).max(0.);
+            self.start(action, (base + extra).min(MAX_BELL_SECONDS));
             self.speech = self.duration;
             return 0;
         }
@@ -1576,7 +1633,12 @@ impl RedMoonBoss {
             && (!(TRIBUTE..=REWARD).contains(&b.action)
                 || b.line == b.action - 16
                 || (b.action == REWARD && b.line == 0 && b.defeated()))
-            && (0.1..=3.).contains(&b.duration)
+            && (0.1..=if b.changing_phase() {
+                MAX_BELL_SECONDS
+            } else {
+                3.
+            })
+                .contains(&b.duration)
             && (0.0..=b.duration).contains(&b.elapsed)
             && b.time.is_finite()
             && b.time >= 0.
@@ -2039,6 +2101,40 @@ mod tests {
             b.tick(DT, SPAWN);
         }
         assert_eq!(b.hp, hp);
+    }
+
+    #[test]
+    fn both_weapon_transitions_walk_to_the_same_center_and_restore_mid_approach() {
+        for phase in [2, 3] {
+            let mut b = RedMoonBoss::new();
+            b.phase = phase - 1;
+            b.hp = if phase == 2 { 66_000 } else { 30_000 };
+            b.line = 0;
+            b.pos = Vec2::new(27., 25.);
+            b.start(RUN, 0.32);
+            let player = Vec2::new(7., 7.);
+            assert_eq!(b.tick(DT, player), 0);
+            assert_eq!(b.phase(), phase);
+            assert!(b.duration > RedMoonBoss::bell_seconds(b.action));
+            let mut restored = None;
+            let mut ticks = 0;
+            while b.changing_phase() {
+                assert_eq!(b.tick(DT, player), 0);
+                assert!((0.0..=1.0).contains(&b.weapon_stage_progress()));
+                if let Some(copy) = &mut restored {
+                    let copy: &mut RedMoonBoss = copy;
+                    assert_eq!(copy.tick(DT, player), 0);
+                    assert_eq!(*copy, b);
+                } else if ticks == 20 {
+                    restored = RedMoonBoss::restore(&b.save());
+                    assert!(restored.is_some());
+                }
+                ticks += 1;
+                assert!(ticks < 500);
+            }
+            let [x, y] = dungeon_core::red_moon_floor::DUEL_WEAPON_ALTAR;
+            assert!(direction(b.pos, Vec2::new(x, y)).length() < 0.61);
+        }
     }
 
     #[test]

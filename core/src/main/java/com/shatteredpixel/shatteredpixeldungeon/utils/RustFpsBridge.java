@@ -383,7 +383,7 @@ public final class RustFpsBridge implements AutoCloseable {
             if (!moonLevel.defeated()) moonSave = new int[32];
         }
         if (moonLevel != null || (level == null && redMoon)) {
-            moonFrame = new float[MOON_BORROWED + 1];
+            moonFrame = new float[MOON_SCABBARD_MATRIX + 16];
             try {
                 readMoon(0);
             } catch (RuntimeException error) {
@@ -424,6 +424,7 @@ public final class RustFpsBridge implements AutoCloseable {
             MOON_CINEMATIC = 167, MOON_DUST = 168, MOON_X = 169,
             MOON_Y = 170, MOON_Z = 171, MOON_YAW = 172, MOON_TIME = 173,
             MOON_SEALED = 174, MOON_LETTERBOX = 175, MOON_GOLD = 176, MOON_STEP = 177, MOON_CUT = 178, MOON_BORROWED = 179;
+    public static final int MOON_KATANA_MATRIX = 180, MOON_SCABBARD_MATRIX = 196;
     public static final int MOON_FX_FLOATS = 3072 * 7;
     private RedMoonLevel moonLevel;
     private int[] moonSave;
@@ -449,6 +450,10 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native boolean nativeEnterMoon(long handle, boolean cleared, int[] saved);
     private static native boolean nativeMoonFrame(long handle, int choice, float[] frame, int[] saved);
     private static native float[] nativeMoonVertices();
+    public static native float[] nativeMoonWeaponVertices(int part);
+    public static native float[] nativeMoonCapeVertices();
+    public static native boolean nativeMoonCapePose(float[] boss, int action, float progress, float time, float[] out);
+
     public static native boolean nativeFreeDzekPose(float x, float y, float z, float time, float[] out);
     public static float[] freeDzekVertices() { return nativeMoonVertices(); }
     private static native int nativeMoonFx(long handle, float x, float y, float z, float[] vp, float aspect, float[] cuts, float[] output);

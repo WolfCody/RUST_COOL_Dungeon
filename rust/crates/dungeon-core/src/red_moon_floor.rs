@@ -6,6 +6,11 @@ pub const HEIGHT: usize = 30;
 pub const SPAWN: (usize, usize) = (15, 10);
 pub const EXIT: (usize, usize) = (15, 27);
 pub const CELLS: usize = WIDTH * HEIGHT;
+pub const BELL_APPROACH_END: f32 = 0.44;
+pub const BELL_PLANT_CONTACT: f32 = 0.64;
+pub const BELL_DRAW_SOUND: f32 = 0.72;
+pub const BELL_RECLAIM_CONTACT: f32 = 0.69;
+pub const DUEL_WEAPON_ALTAR: [f32; 2] = [WIDTH as f32 * 0.5, HEIGHT as f32 * 0.5];
 pub const ENTRY_CELL: usize = SPAWN.0 + WIDTH * SPAWN.1;
 pub const EXIT_CELL: usize = EXIT.0 + WIDTH * EXIT.1;
 

@@ -6,6 +6,7 @@ use dungeon_render::{moon_avatar, world_mesh::red_moon as court};
 const SAVE: usize = 32;
 const HUD: usize = moon_avatar::PALETTE_FLOATS;
 const FRAME: usize = HUD + 20;
+const ARMED_FRAME: usize = FRAME + moon_avatar::WEAPON_PALETTE_FLOATS;
 
 // Cinematic presentation follows only the saved boss clock, not wall time.
 // Ease in/out on the first/last beats of the ritual so resuming a save
@@ -49,6 +50,18 @@ pub(super) fn blade_cue(action: i32) -> u32 {
         _ => return 0,
     };
     sound as u32
+}
+
+/// Short gameplay cues fire once from an authoritative step boundary.
+pub(super) fn handoff_cue(action: i32, old: f32, now: f32) -> u32 {
+    use dungeon_core::red_moon_floor::{BELL_DRAW_SOUND, BELL_PLANT_CONTACT, BELL_RECLAIM_CONTACT};
+    let crossed = |marker: f32| old < marker && now >= marker;
+    match action {
+        31 if crossed(BELL_PLANT_CONTACT) => BladeSound::Slam as u32,
+        31 if crossed(BELL_DRAW_SOUND) => BladeSound::Draw as u32,
+        57 if crossed(BELL_RECLAIM_CONTACT) => BladeSound::Clang as u32,
+        _ => 0,
+    }
 }
 
 // Cue indices match the Android streaming table. Town keeps its own spatial jukebox.
@@ -239,6 +252,14 @@ impl AndroidFpsSession {
     }
 
     fn moon_frame(&self, frame: &mut [f32; FRAME]) -> Option<[i32; SAVE]> {
+        self.moon_frame_with_weapons(frame, &mut [0.; moon_avatar::WEAPON_PALETTE_FLOATS])
+    }
+
+    fn moon_frame_with_weapons(
+        &self,
+        frame: &mut [f32; FRAME],
+        weapons: &mut [f32; moon_avatar::WEAPON_PALETTE_FLOATS],
+    ) -> Option<[i32; SAVE]> {
         if !self.moon_court {
             return None;
         }
@@ -247,13 +268,18 @@ impl AndroidFpsSession {
             return Some([0; SAVE]);
         };
         if boss.visible()
-            && !moon_avatar::write_palette(
-                [boss.pos.x, boss.pos.y, 0.],
-                boss.yaw,
-                boss.action,
-                boss.progress(),
-                boss.time(),
+            && !moon_avatar::write_combat_palette(
+                moon_avatar::CombatPose {
+                    position: [boss.pos.x, boss.pos.y, 0.],
+                    yaw: boss.yaw,
+                    action: boss.action,
+                    progress: boss.progress(),
+                    time: boss.time(),
+                    phase: boss.phase(),
+                    stage_progress: boss.weapon_stage_progress(),
+                },
                 &mut frame[..HUD],
+                weapons,
             )
         {
             return None;
@@ -351,12 +377,13 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
     let size = env.get_array_length(&output).unwrap_or(0) as usize;
-    if !(FRAME - 2..=FRAME).contains(&size)
+    if (!(FRAME - 2..=FRAME).contains(&size) && size != ARMED_FRAME)
         || (!saved.is_null() && env.get_array_length(&saved).ok() != Some(SAVE as i32))
     {
         return 0;
     }
     let mut frame = [0.; FRAME];
+    let mut weapons = [0.; moon_avatar::WEAPON_PALETTE_FLOATS];
     let words = {
         let mut guard = sessions();
         let Ok(session) = get_session_mut(&mut guard, handle) else {
@@ -372,7 +399,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         {
             session.refresh_training();
         }
-        let Some(words) = session.moon_frame(&mut frame) else {
+        let Some(words) = session.moon_frame_with_weapons(&mut frame, &mut weapons) else {
             return 0;
         };
         words
@@ -380,8 +407,34 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if !saved.is_null() && env.set_int_array_region(&saved, 0, &words).is_err() {
         return 0;
     }
-    env.set_float_array_region(&output, 0, &frame[..size])
+    if size == ARMED_FRAME
+        && env
+            .set_float_array_region(&output, FRAME as i32, &weapons)
+            .is_err()
+    {
+        return 0;
+    }
+    env.set_float_array_region(&output, 0, &frame[..size.min(FRAME)])
         .is_ok() as jboolean
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeMoonWeaponVertices(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    part: jint,
+) -> jfloatArray {
+    let Some(data) = moon_avatar::weapon_vertices(part) else {
+        return std::ptr::null_mut();
+    };
+    let Ok(output) = env.new_float_array(data.len() as i32) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_float_array_region(&output, 0, data).is_err() {
+        return std::ptr::null_mut();
+    }
+    output.into_raw()
 }
 
 #[allow(unsafe_code)]
@@ -398,6 +451,54 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return std::ptr::null_mut();
     }
     output.into_raw()
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeMoonCapeVertices(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jfloatArray {
+    let data = dungeon_render::moon_cape::vertices();
+    let Ok(output) = env.new_float_array(data.len() as i32) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_float_array_region(&output, 0, data).is_err() {
+        return std::ptr::null_mut();
+    }
+    output.into_raw()
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeMoonCapePose(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    boss: JFloatArray<'_>,
+    action: jint,
+    progress: jfloat,
+    time: jfloat,
+    output: JFloatArray<'_>,
+) -> jboolean {
+    use dungeon_render::moon_cape;
+    if env
+        .get_array_length(&boss)
+        .ok()
+        .map_or(true, |n| n < 9 * 16)
+        || env.get_array_length(&output).ok() != Some(moon_cape::PALETTE_FLOATS as i32)
+    {
+        return 0;
+    }
+    let mut torso = [0.; 16];
+    let mut palette = [0.; moon_cape::PALETTE_FLOATS];
+    if env
+        .get_float_array_region(&boss, 8 * 16, &mut torso)
+        .is_err()
+        || !moon_cape::write_palette(&torso, action, progress, time, &mut palette)
+    {
+        return 0;
+    }
+    env.set_float_array_region(&output, 0, &palette).is_ok() as jboolean
 }
 
 #[allow(unsafe_code)]
@@ -504,6 +605,22 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn handoff_sounds_are_edges_not_per_frame_state() {
+        use dungeon_core::red_moon_floor::{
+            BELL_DRAW_SOUND, BELL_PLANT_CONTACT, BELL_RECLAIM_CONTACT,
+        };
+        for (action, marker, cue) in [
+            (31, BELL_PLANT_CONTACT, BladeSound::Slam),
+            (31, BELL_DRAW_SOUND, BladeSound::Draw),
+            (57, BELL_RECLAIM_CONTACT, BladeSound::Clang),
+        ] {
+            assert_eq!(handoff_cue(action, marker - 0.001, marker), cue as u32);
+            assert_eq!(handoff_cue(action, marker, marker + 0.001), 0);
+        }
+    }
+
     #[test]
     fn bell_shots_ease_back_to_the_player_and_reproduce_after_restore() {
         let mut lab = red_moon_session().unwrap();
