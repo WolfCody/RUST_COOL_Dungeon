@@ -2911,9 +2911,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             if (offset + 3 >= state.length || state[offset + 3] < 0.5f) continue;
             FpsEnemySpriteCatalog.Sheet sheet = FpsEnemySpriteCatalog.mirrorImageSheet();
             if (sheet == null) break;
-            EnemySpriteBatch batch = prism ? enemySpriteBatches.computeIfAbsent(
-                    "prism:" + sheet.texturePath, key -> new EnemySpriteBatch(sheet.texturePath, true))
-                    : enemySpriteBatch(sheet);
+            EnemySpriteBatch batch = enemySpriteBatch(sheet, prism);
             int columns = Math.max(1, batch.texture.getWidth() / sheet.frameWidth);
             int rows = Math.max(1, batch.texture.getHeight() / sheet.frameHeight);
             int tier = Math.max(0, Math.min(rows - 1,
@@ -2954,10 +2952,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     private EnemySpriteBatch enemySpriteBatch(FpsEnemySpriteCatalog.Sheet sheet) {
-        EnemySpriteBatch batch = enemySpriteBatches.get(sheet.texturePath);
+        return enemySpriteBatch(sheet, false);
+    }
+
+    private EnemySpriteBatch enemySpriteBatch(FpsEnemySpriteCatalog.Sheet sheet, boolean prism) {
+        String key = prism ? "prism:" + sheet.texturePath : sheet.texturePath;
+        EnemySpriteBatch batch = enemySpriteBatches.get(key);
         if (batch == null) {
-            batch = new EnemySpriteBatch(sheet.texturePath);
-            enemySpriteBatches.put(sheet.texturePath, batch);
+            batch = new EnemySpriteBatch(sheet.texturePath, prism);
+            enemySpriteBatches.put(key, batch);
         }
         return batch;
     }
@@ -4144,10 +4147,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
         int vertexCount;
 
         final boolean prism;
-
-        EnemySpriteBatch(String texturePath) {
-            this(texturePath, false);
-        }
 
         EnemySpriteBatch(String texturePath, boolean prism) {
             this.prism = prism;
