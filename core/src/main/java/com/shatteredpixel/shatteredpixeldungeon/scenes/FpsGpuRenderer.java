@@ -2853,6 +2853,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 if (sheet == null || cell < 0 || cell >= levelSnapshot.floorHeights.length) continue;
                 float x = cell % levelSnapshot.width + 0.5f;
                 float y = cell / levelSnapshot.width + 0.5f;
+                // Includes the widest NPC atlas, raised weapon and rifle offset.
+                // Cull before looking up textures or building a sprite batch.
+                if (!worldCamera.frustum.sphereInFrustum(x, y, levelSnapshot.floorHeights[cell] + 0.7f, 1.2f)) continue;
                 float yaw = (float)Math.atan2(playerX - x, playerY - y);
                 int frame = sheet.idleFrames[(int)(Math.max(0f, postTime) * sheet.idleFps) % sheet.idleFrames.length];
                 appendEnemySpriteBillboard(enemySpriteBatch(sheet), sheet, frame, false,
@@ -2868,6 +2871,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 }
                 float x = cell % levelSnapshot.width + 0.5f;
                 float y = cell / levelSnapshot.width + 0.5f;
+                // Includes the widest NPC atlas, raised weapon and rifle offset.
+                // Cull before looking up textures or building a sprite batch.
+                if (!worldCamera.frustum.sphereInFrustum(x, y, levelSnapshot.floorHeights[cell] + 0.7f, 1.2f)) continue;
                 float yaw = (float)Math.atan2(playerX - x, playerY - y);
                 FpsEnemySpriteCatalog.Sheet sheet = FpsEnemySpriteCatalog.townResidentSheet(resident.role);
                 int frame = sheet.idleFrames[(int)(Math.max(0f, postTime) * sheet.idleFps) % sheet.idleFrames.length];
@@ -4133,7 +4139,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private static final class EnemySpriteBatch {
         final Texture texture;
         Mesh mesh;
-        float[] vertices = new float[RustFpsBridge.MAX_ENEMIES * 6 * 5];
+        // Most atlases here have one resident. Grow on demand for crowds.
+        float[] vertices = new float[4 * 6 * 5];
         int vertexCount;
 
         final boolean prism;
@@ -4147,7 +4154,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             texture = new Texture(Gdx.files.internal(texturePath));
             texture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
             texture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
-            mesh = createMesh(RustFpsBridge.MAX_ENEMIES * 6);
+            mesh = createMesh(vertices.length / 5);
         }
 
         private static Mesh createMesh(int capacity) {

@@ -210,10 +210,13 @@ public final class FpsEnemySpriteCatalog {
     public static final Sheet TOWN_RIFLE = new Sheet(-4, "sprites/wf516_item.png",
             16, 16, 0.62f, 1, 1, 1, 1, new int[]{0}, null, null, null);
 
+    // One descriptor per hero atlas, shared by residents and guards.
+    private static final java.util.Map<String, Sheet> TOWN_SHEETS = new java.util.HashMap<>();
+
     public static Sheet townResidentSheet(com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident.Role role) {
         if (role.heroClass == null) return SURFACE_MERCHANT;
-        return new Sheet(-2, role.texturePath(), 12, 15, 1.10f, 2, 2, 2, 2,
-                new int[]{0, 0, 1, 0}, null, null, null);
+        return TOWN_SHEETS.computeIfAbsent(role.texturePath(), path ->
+                neutralSheet(-2, path, 12, 15, 1.10f, 2, 0, 0, 1, 0));
     }
 
     private static final Sheet[] SHEETS = new Sheet[] {
