@@ -4261,7 +4261,6 @@ public final class RustFpsScene extends PixelScene {
         if (Game.switchingScene()) {
             window.destroy();
         } else {
-            window.styleForFpsDialogue();
             fps.addToFront(window);
             fps.campaignDialogueQuietFrame = false;
         }

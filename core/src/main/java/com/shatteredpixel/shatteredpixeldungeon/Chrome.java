@@ -21,6 +21,9 @@
 
 package com.shatteredpixel.shatteredpixeldungeon;
 
+import com.badlogic.gdx.graphics.Pixmap;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustTitleBridge;
+import com.watabou.gltextures.TextureCache;
 import com.watabou.noosa.NinePatch;
 
 public class Chrome {
@@ -33,6 +36,7 @@ public class Chrome {
 		WINDOW,
 		WINDOW_SILVER,
 		RED_BUTTON,
+		DANGER_BUTTON,
 		GREY_BUTTON,
 		GREY_BUTTON_TR,
 		TAG,
@@ -44,7 +48,54 @@ public class Chrome {
 		BLANK
 	}
 	
-	public static NinePatch get( Type type ) {
+	// TextureCache owns the Pixmap and disposes it on clear. Rebuild only after eviction.
+	private static Pixmap skin;
+	private static boolean unavailable;
+
+	private static synchronized Pixmap windowSkin() {
+		if (unavailable) return null;
+		if (skin != null && TextureCache.contains(skin)) return skin;
+		byte[] rgba;
+		try {
+			rgba = RustTitleBridge.windowSkin();
+		} catch (LinkageError missing) {
+			unavailable = true;
+			return null;
+		}
+		if (rgba == null || rgba.length != 64 * 40 * 4) return null;
+		skin = new Pixmap(64, 40, Pixmap.Format.RGBA8888);
+		skin.getPixels().put(rgba).rewind();
+		TextureCache.get(skin);
+		return skin;
+	}
+
+	public static NinePatch get(Type type) {
+		switch (type) {
+		case TAG: case GEM: case SCROLL: case BLANK: case TOAST_WHITE:
+			return classic(type);
+		default:
+			break;
+		}
+		Pixmap atlas = windowSkin();
+		if (atlas == null) return classic(type);
+		switch (type) {
+		case WINDOW: return new NinePatch(atlas, 0, 0, 20, 20, 6);
+		case WINDOW_SILVER: return new NinePatch(atlas, 20, 0, 22, 22, 7);
+		case TAB_SET: return new NinePatch(atlas, 42, 0, 20, 20, 6);
+		case RED_BUTTON: return new NinePatch(atlas, 0, 22, 6, 6, 2);
+		case GREY_BUTTON: return new NinePatch(atlas, 6, 22, 6, 6, 2);
+		case DANGER_BUTTON: return new NinePatch(atlas, 12, 22, 6, 6, 2);
+		case TAB_SELECTED: return new NinePatch(atlas, 18, 22, 8, 13, 3, 7, 3, 5);
+		case TAB_UNSELECTED: return new NinePatch(atlas, 26, 22, 8, 13, 3, 7, 3, 5);
+		case TOAST: return new NinePatch(atlas, 34, 22, 9, 9, 4);
+		case GREY_BUTTON_TR:
+		case TOAST_TR: return new NinePatch(atlas, 43, 22, 9, 9, 4);
+		case TOAST_TR_HEAVY: return new NinePatch(atlas, 52, 22, 9, 9, 4);
+		default: return classic(type);
+		}
+	}
+
+	private static NinePatch classic(Type type) {
 		String Asset = Assets.Interfaces.CHROME;
 		switch (type) {
 		case WINDOW:
@@ -60,6 +111,7 @@ public class Chrome {
 			return new NinePatch( Asset, 29, 9, 9, 9, 4 );
 		case TOAST_WHITE:
 			return new NinePatch( Asset, 29, 0, 9, 9, 4 );
+		case DANGER_BUTTON:
 		case RED_BUTTON:
 			return new NinePatch( Asset, 38, 0, 6, 6, 2 );
 		case GREY_BUTTON:

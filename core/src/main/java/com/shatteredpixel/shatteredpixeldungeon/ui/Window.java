@@ -51,7 +51,7 @@ public class Window extends Group implements Signal.Listener<KeyEvent> {
 	protected NinePatch chrome;
 
 	public static final int WHITE = 0xFFFFFF;
-	public static final int TITLE_COLOR = 0xFFFF44;
+	public static final int TITLE_COLOR = 0x95F5D6;
 	public static final int SHPX_COLOR = 0x33BB33;
 	
 	public Window() {
@@ -119,11 +119,6 @@ public class Window extends Group implements Signal.Listener<KeyEvent> {
 		KeyEvent.addKeyListener( this );
 	}
 	
-	/** Use the muted charcoal and warm trim of the FPS HUD for campaign overlays. */
-	public void styleForFpsDialogue() {
-		chrome.hardlight(0xA69A84);
-	}
-
 	public void resize( int w, int h ) {
 		this.width = w;
 		this.height = h;

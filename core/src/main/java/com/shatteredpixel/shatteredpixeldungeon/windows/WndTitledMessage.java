@@ -84,13 +84,13 @@ public class WndTitledMessage extends Window {
 		int margin = 7;
 		int innerWidth = width - 2 * margin;
 		titlebar.setRect(margin, margin, innerWidth, 0);
-		if (titlebar instanceof IconTitle) ((IconTitle)titlebar).color(0xE6CDA8);
+		if (titlebar instanceof IconTitle) ((IconTitle)titlebar).color(TITLE_COLOR);
 		add(titlebar);
 
 		RenderedTextBlock body = PixelScene.renderTextBlock(7);
 		if (!useHighlighting()) body.setHightlighting(false);
 		body.text(message, innerWidth - 3);
-		body.hardlight(0xE6D9C2);
+		body.hardlight(0xE1EAE4);
 		Component content = new Component();
 		content.add(body);
 		content.setSize(innerWidth, body.height() + 1);
@@ -103,7 +103,7 @@ public class WndTitledMessage extends Window {
 				Messages.get(RustFpsScene.class, "dungeon_close"), 7) {
 			@Override protected void onClick() { WndTitledMessage.this.hide(); }
 		};
-		close.textColor(0xE6CDA8);
+		close.textColor(TITLE_COLOR);
 		close.setRect(margin, top + height + 5, innerWidth, 19);
 		add(close);
 		resize(width, (int)Math.ceil(close.bottom() + margin));

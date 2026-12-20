@@ -202,7 +202,6 @@ public class WndSettings extends WndTabbed {
 				if (value) last_index = 6;
 			}
 		});
-		chrome.hardlight(0x547F79);
 		resize(width, (int)Math.ceil(height));
 
 		layoutTabs();
@@ -256,7 +255,7 @@ public class WndSettings extends WndTabbed {
 			title.hardlight(TITLE_COLOR);
 			add(title);
 
-			sep1 = new ColorBlock(1, 1, 0xFF000000);
+			sep1 = new ColorBlock(1, 1, 0xFF345459);
 			add(sep1);
 
 			String fullscreenText = Messages.get(this, "fullscreen");
@@ -287,7 +286,7 @@ public class WndSettings extends WndTabbed {
 				add(chkLandscape);
 			}
 
-			sep2 = new ColorBlock(1, 1, 0xFF000000);
+			sep2 = new ColorBlock(1, 1, 0xFF345459);
 			add(sep2);
 
 			optBrightness = new OptionSlider(Messages.get(this, "brightness"),
@@ -396,7 +395,7 @@ public class WndSettings extends WndTabbed {
 			title.hardlight(TITLE_COLOR);
 			add(title);
 
-			sep1 = new ColorBlock(1, 1, 0xFF000000);
+			sep1 = new ColorBlock(1, 1, 0xFF345459);
 			add(sep1);
 
 			//add slider for UI size only if device has enough space to support it
@@ -584,7 +583,7 @@ public class WndSettings extends WndTabbed {
 
 			}
 
-			sep2 = new ColorBlock(1, 1, 0xFF000000);
+			sep2 = new ColorBlock(1, 1, 0xFF345459);
 			add(sep2);
 
 			chkFont = new CheckBox(Messages.get(this, "system_font")){
@@ -693,7 +692,7 @@ public class WndSettings extends WndTabbed {
 			title.hardlight(TITLE_COLOR);
 			add(title);
 
-			sep1 = new ColorBlock(1, 1, 0xFF000000);
+			sep1 = new ColorBlock(1, 1, 0xFF345459);
 			add(sep1);
 
 			if (DeviceCompat.hasHardKeyboard()){
@@ -721,7 +720,7 @@ public class WndSettings extends WndTabbed {
 				add(btnControllerBindings);
 			}
 
-			sep2 = new ColorBlock(1, 1, 0xFF000000);
+			sep2 = new ColorBlock(1, 1, 0xFF345459);
 			add(sep2);
 
 
@@ -831,7 +830,7 @@ public class WndSettings extends WndTabbed {
 			title.hardlight(TITLE_COLOR);
 			add(title);
 
-			sep1 = new ColorBlock(1, 1, 0xFF000000);
+			sep1 = new ColorBlock(1, 1, 0xFF345459);
 			add(sep1);
 
 			chkNews = new CheckBox(Messages.get(this, "news")){
@@ -886,7 +885,7 @@ public class WndSettings extends WndTabbed {
 			//only shown on Android (iOS has sync, Desktop can access files)
 			if (DeviceCompat.isAndroid()) {
 
-				sep2 = new ColorBlock(1, 1, 0xFF000000);
+				sep2 = new ColorBlock(1, 1, 0xFF345459);
 				add(sep2);
 
 				btnBackupRestore = new RedButton( Messages.get(this, "backup") ){
@@ -968,7 +967,7 @@ public class WndSettings extends WndTabbed {
 			title.hardlight(TITLE_COLOR);
 			add(title);
 
-			sep1 = new ColorBlock(1, 1, 0xFF000000);
+			sep1 = new ColorBlock(1, 1, 0xFF345459);
 			add(sep1);
 
 			optMusic = new OptionSlider(Messages.get(this, "music_vol"), "0", "10", 0, 10) {
@@ -990,7 +989,7 @@ public class WndSettings extends WndTabbed {
 			chkMusicMute.checked(!SPDSettings.music());
 			add(chkMusicMute);
 
-			sep2 = new ColorBlock(1, 1, 0xFF000000);
+			sep2 = new ColorBlock(1, 1, 0xFF345459);
 			add(sep2);
 
 			optSFX = new OptionSlider(Messages.get(this, "sfx_vol"), "0", "10", 0, 10) {
@@ -1025,7 +1024,7 @@ public class WndSettings extends WndTabbed {
 
 			if (DeviceCompat.isiOS()){
 
-				sep3 = new ColorBlock(1, 1, 0xFF000000);
+				sep3 = new ColorBlock(1, 1, 0xFF345459);
 				add(sep3);
 
 				chkIgnoreSilent = new CheckBox( Messages.get(this, "ignore_silent") ){
@@ -1040,7 +1039,7 @@ public class WndSettings extends WndTabbed {
 
 			} else if (DeviceCompat.isDesktop()){
 
-				sep3 = new ColorBlock(1, 1, 0xFF000000);
+				sep3 = new ColorBlock(1, 1, 0xFF345459);
 				add(sep3);
 
 				chkMusicBG = new CheckBox( Messages.get(this, "music_bg") ){
@@ -1123,7 +1122,7 @@ public class WndSettings extends WndTabbed {
 			title.hardlight(TITLE_COLOR);
 			add(title);
 
-			sep1 = new ColorBlock(1, 1, 0xFF000000);
+			sep1 = new ColorBlock(1, 1, 0xFF345459);
 			add(sep1);
 
 			final ArrayList<Languages> langs = new ArrayList<>(Arrays.asList(Languages.values()));
@@ -1147,7 +1146,7 @@ public class WndSettings extends WndTabbed {
 			else if (currLang.status() == Languages.Status.X_UNFINISH) txtLangInfo.setHightlighting(true, CharSprite.NEGATIVE);
 			add(txtLangInfo);
 
-			sep2 = new ColorBlock(1, 1, 0xFF000000);
+			sep2 = new ColorBlock(1, 1, 0xFF345459);
 			add(sep2);
 
 			lanBtns = new RedButton[langs.size()];
@@ -1195,7 +1194,7 @@ public class WndSettings extends WndTabbed {
 				add(btn);
 			}
 
-			sep3 = new ColorBlock(1, 1, 0xFF000000);
+			sep3 = new ColorBlock(1, 1, 0xFF345459);
 			add(sep3);
 
 			txtTranifex = PixelScene.renderTextBlock(5);

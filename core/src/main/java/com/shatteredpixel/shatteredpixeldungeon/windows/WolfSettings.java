@@ -121,7 +121,6 @@ final class WolfSettings extends Component {
     private static final class About extends Window {
         About() {
             super(200, 100);
-            chrome.hardlight(0x547F79);
             RenderedTextBlock name = label("RUST COOL DUNGEON   /   " + Game.version, MINT);
             name.setPos(4, 4);
             RenderedTextBlock body = label(msg("intro") + "\n\n" + msg("music"), 0xECE7DA);

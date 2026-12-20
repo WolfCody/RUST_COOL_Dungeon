@@ -19,6 +19,13 @@ public final class RustTitleBridge {
         return nativeLayout(view, result) ? result : null;
     }
 
+    public static byte[] windowSkin() {
+        RustLibrary.ensureLoaded();
+        return nativeWindowSkin();
+    }
+
+    static native byte[] nativeWindowSkin();
+
     /** Render-thread only. A negative result requests the legacy array ABI. */
     public static native long nativeFrameDirect(float[] layout, int width, int height,
             long state, float elapsed, boolean hidden, java.nio.ByteBuffer pixels);
