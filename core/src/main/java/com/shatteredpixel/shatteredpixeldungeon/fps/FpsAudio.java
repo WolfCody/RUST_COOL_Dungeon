@@ -232,6 +232,15 @@ public final class FpsAudio implements AutoCloseable {
         // The legacy flags are a float snapshot; only combine the extra bits
         // here, after conversion to an integer for the existing audio JNI call.
         long playableFlags = (flags & PLAYABLE_EVENT_FLAGS) | ((long)extraAudioFlags << 24);
+        // Quantize the existing arena pose into the two unused high bytes.
+        // The Rust mixer reconstructs the emitter, without another JNI call.
+        if ((extraAudioFlags & (15 << 19)) != 0) {
+            float[] moon = bridge.moonBossFrame();
+            if (moon != null) {
+                playableFlags |= (long)(Math.round(moon[RustFpsBridge.MOON_X] * 8f) & 255) << 48;
+                playableFlags |= (long)(Math.round(moon[RustFpsBridge.MOON_Y] * 8f) & 255) << 56;
+            }
+        }
         if (playableFlags == 0) {
             // Existing spatial tails follow the listener even without new sounds.
             bridge.updateNativeAudioListenerPose(playerX, playerY, playerYaw);

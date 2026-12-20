@@ -33,7 +33,22 @@ fn cinematic_weight(action: i32, progress: f32) -> f32 {
 
 // Edge-trigger the existing Berserk recordings on fixed ticks, including
 // ticks that would otherwise be skipped by a slow display frame.
-pub(super) fn blade_cue(action: i32) -> u32 {
+pub(super) fn action_audio(flags: u32, phase: i32, action: i32) -> u32 {
+    use dungeon_audio::live::*;
+    let katana = dungeon_core::red_moon_floor::leads_with_katana(phase, action);
+    let code = match action {
+        2..=4 | 6 | 7 | 29 => STONE_STEP,
+        8 | 10 | 12 | 18 | 20 | 36 => WOLF_GROWL,
+        16 | 37 => WOLF_BREATH,
+        23 | 25 | 32 | 43 | 45 | 50 | 53 | 55 => RUNE_DRONE,
+        27 => return boss_event(flags, BladeSound::Clang as u32),
+        9 | 11 | 13 | 19 | 28 | 30 | 35 | 51 if katana => KATANA_CUT,
+        _ => return boss_event(flags, blade_cue(action)),
+    };
+    court_event(flags, code)
+}
+
+fn blade_cue(action: i32) -> u32 {
     let sound = match action {
         5..=7 => BladeSound::Raise,
         9 | 19 => BladeSound::Sweep,

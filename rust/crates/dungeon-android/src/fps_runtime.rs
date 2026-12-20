@@ -3425,7 +3425,24 @@ impl AndroidFpsSession {
                     );
                     self.previous_render_camera = None;
                 }
-                if let Some((action, _, old)) = previous_moon_action {
+                if let Some((action, prior, old)) = previous_moon_action {
+                    if action == boss.action
+                        && matches!(action, 2..=4 | 30 | 31 | 57)
+                        && self.extra_audio_flags & dungeon_audio::live::BOSS_MASK == 0
+                    {
+                        let steps = if matches!(action, 31 | 57) { 6. } else { 2. };
+                        let (a, b) = if matches!(action, 31 | 57) {
+                            (old, boss.weapon_stage_progress())
+                        } else {
+                            (prior, boss.progress())
+                        };
+                        if (steps * a).floor() < (steps * b).floor() && (steps == 2. || b < 0.44) {
+                            self.extra_audio_flags = dungeon_audio::live::court_event(
+                                self.extra_audio_flags,
+                                dungeon_audio::live::STONE_STEP,
+                            );
+                        }
+                    }
                     if action == boss.action && matches!(action, 31 | 57) {
                         let cue = moon::handoff_cue(action, old, boss.weapon_stage_progress());
                         if cue != 0 {
@@ -3438,10 +3455,7 @@ impl AndroidFpsSession {
                     self.extra_audio_flags = if matches!(boss.action, 31 | 57) {
                         dungeon_audio::live::bell_event(self.extra_audio_flags, boss.action == 57)
                     } else {
-                        dungeon_audio::live::boss_event(
-                            self.extra_audio_flags,
-                            moon::blade_cue(boss.action),
-                        )
+                        moon::action_audio(self.extra_audio_flags, boss.phase(), boss.action)
                     };
                 }
             }

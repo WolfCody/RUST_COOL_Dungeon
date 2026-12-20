@@ -11,7 +11,7 @@ struct Takes {
     alternate: bool,
 }
 
-pub(super) struct BladeBank(Vec<Takes>, [StaticSoundData; 2]);
+pub(super) struct BladeBank(Vec<Takes>, [StaticSoundData; 2], [StaticSoundData; 4]);
 
 impl BladeBank {
     pub(super) fn decode() -> Result<Self, String> {
@@ -56,6 +56,28 @@ impl BladeBank {
         Ok(Self(
             groups,
             std::array::from_fn(|i| crate::signature::bells(i == 1)),
+            std::array::from_fn(crate::signature::court),
+        ))
+    }
+
+    /// Pull out only the world voice. The local player can strike on
+    /// the same tick, even with an identical sample.
+    pub(super) fn spatial(&mut self, events: &mut u64) -> Option<([f32; 3], StaticSoundData)> {
+        use dungeon_audio::live::*;
+        let code = ((*events >> 24) as u32 & BOSS_MASK) >> BOSS_CUE_SHIFT;
+        if code == 0 || *events >> 48 == 0 {
+            return None;
+        }
+        let x = ((*events >> 48) as u8) as f32 / 8.;
+        let y = ((*events >> 56) as u8) as f32 / 8.;
+        *events &= !(u64::from(BOSS_MASK) << 24);
+        let mut sample = None;
+        self.emit(u64::from(code) << (24 + BOSS_CUE_SHIFT), |v| {
+            sample = Some(v)
+        });
+        Some((
+            [x, if code == STONE_STEP { 0.08 } else { 1.16 }, -y],
+            sample?,
         ))
     }
 
@@ -73,6 +95,13 @@ impl BladeBank {
         let boss = (extra >> dungeon_audio::live::BOSS_CUE_SHIFT) & 15;
         if matches!(boss, 9 | 10) {
             play(self.1[(boss - 9) as usize].clone());
+        }
+        if boss == dungeon_audio::live::KATANA_CUT {
+            if let Some(fast) = self.0.iter().find(|g| g.cue == BladeSound::Fast) {
+                play(fast.field[6].playback_rate(1.19));
+            }
+        } else if boss >= dungeon_audio::live::STONE_STEP {
+            play(self.2[(boss - dungeon_audio::live::STONE_STEP) as usize].clone());
         }
         for group in &mut self.0 {
             let local = extra & group.cue as u32 != 0;
@@ -93,6 +122,29 @@ impl BladeBank {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arena_voice_keeps_player_lane_and_coordinates() {
+        use dungeon_audio::live::*;
+        let mut bank = BladeBank::decode().unwrap();
+        for code in 1..=15 {
+            let flags = court_event(BladeSound::Sweep as u32, code);
+            assert_eq!(flags as f32 as u32, flags);
+            let mut packet = (u64::from(flags) << 24) | (121u64 << 48) | (192u64 << 56);
+            let (pos, voice) = bank.spatial(&mut packet).unwrap();
+            assert_eq!(pos[0], 15.125);
+            assert_eq!(pos[2], -24.);
+            assert!(voice
+                .frames
+                .iter()
+                .all(|f| f.left.is_finite() && f.right.is_finite()));
+            assert!(voice.frames.iter().any(|f| f.left.abs() > 0.025));
+            assert!(bank.spatial(&mut packet).is_none());
+            let mut count = 0;
+            bank.emit(packet, |_| count += 1);
+            assert_eq!(count, 1);
+        }
+    }
 
     #[test]
     fn distinct_voices_and_boss_can_share_a_frame() {

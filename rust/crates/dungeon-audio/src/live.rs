@@ -30,6 +30,17 @@ pub const BLADE_COUNTER: u32 = 1 << 15;
 // The full packet stays exactly representable in the existing f32 slot.
 pub const BLADE_PROFILE_SHIFT: u32 = 16;
 pub const BOSS_CUE_SHIFT: u32 = 19;
+pub const BOSS_MASK: u32 = 15 << BOSS_CUE_SHIFT;
+pub const KATANA_CUT: u32 = 11;
+pub const STONE_STEP: u32 = 12;
+pub const WOLF_GROWL: u32 = 13;
+pub const WOLF_BREATH: u32 = 14;
+pub const RUNE_DRONE: u32 = 15;
+
+pub fn court_event(flags: u32, code: u32) -> u32 {
+    (flags & !BOSS_MASK) | ((code & 15) << BOSS_CUE_SHIFT)
+}
+
 pub const PLAYER_CUES: u32 = 0x7f80;
 
 pub fn boss_event(flags: u32, cue: u32) -> u32 {
