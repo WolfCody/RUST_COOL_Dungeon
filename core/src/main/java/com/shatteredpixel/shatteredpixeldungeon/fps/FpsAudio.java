@@ -1,7 +1,6 @@
 package com.shatteredpixel.shatteredpixeldungeon.fps;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.utils.Base64Coder;
 
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
@@ -84,7 +83,7 @@ public final class FpsAudio implements AutoCloseable {
             byte[] mechanical = new byte[0];
             try {
                 mechanical = FpsReportBank.verifyDedicatedReport(
-                        Gdx.files.internal(FpsReportBank.MK14_MECHANICAL_PATH).readBytes(),
+                        readMemoryWave(FpsReportBank.MK14_MECHANICAL_PATH, 1721672),
                         FpsReportBank.MK14_MECHANICAL_SHA256);
             } catch (IOException | RuntimeException error) {
                 if (Gdx.app != null) Gdx.app.error("FpsAudio", "Using default reload cue", error);
@@ -110,15 +109,15 @@ public final class FpsAudio implements AutoCloseable {
     }
 
     private static byte[] readCc0Wave(String name, int expectedLength) throws IOException {
-        FileHandle file = Gdx.files.internal("fps_audio/" + name);
-        if (!file.exists() || file.length() != expectedLength) {
-            throw new IOException("Missing or unexpected CC0 WAV: " + name);
+        return readMemoryWave("fps_audio/" + name, expectedLength);
+    }
+
+    private static byte[] readMemoryWave(String sourcePath, int expectedLength) throws IOException {
+        // The suffix only controls ZIP packing. AssetManager transparently
+        // inflates the original WAV before the Rust mixer sees any bytes.
+        try (java.io.InputStream input = Gdx.files.internal(sourcePath + ".pcmwave").read()) {
+            return FpsReportBank.readMemoryWave(input, expectedLength);
         }
-        byte[] wave = file.readBytes();
-        if (wave.length != expectedLength || !isPcmWave(wave)) {
-            throw new IOException("Invalid CC0 WAV: " + name);
-        }
-        return wave;
     }
 
     private byte[][] readRifleBank() {

@@ -91,12 +91,35 @@ public final class FpsReportBank {
         return reports;
     }
 
+    /** Reads a WAV from an APK asset stream without relying on openFd,
+     * which is unavailable for compressed Android assets. */
+    public static byte[] readMemoryWave(InputStream input, int expectedLength) throws IOException {
+        if (expectedLength <= 44 || expectedLength > 2_000_000) {
+            throw new IOException("Invalid expected memory WAV length");
+        }
+        byte[] bytes = new byte[expectedLength];
+        int offset = 0;
+        while (offset < bytes.length) {
+            int read = input.read(bytes, offset, bytes.length - offset);
+            if (read <= 0) throw new IOException("Truncated memory WAV");
+            offset += read;
+        }
+        if (input.read() != -1 || !hasWaveHeader(bytes)) {
+            throw new IOException("Invalid memory WAV length or header");
+        }
+        return bytes;
+    }
+
+    private static boolean hasWaveHeader(byte[] bytes) {
+        return bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                && bytes[8] == 'W' && bytes[9] == 'A' && bytes[10] == 'V' && bytes[11] == 'E';
+    }
+
     /** Verify the exact packaged sample before Rust decodes it. The checksum
      * is an integrity check, not proof of recording origin or license. */
     public static byte[] verifyDedicatedReport(byte[] bytes, String expected) throws IOException {
         if (bytes == null || bytes.length <= 44 || bytes.length > 2_000_000
-                || bytes[0] != 'R' || bytes[1] != 'I' || bytes[2] != 'F' || bytes[3] != 'F'
-                || bytes[8] != 'W' || bytes[9] != 'A' || bytes[10] != 'V' || bytes[11] != 'E') {
+                || !hasWaveHeader(bytes)) {
             throw new IOException("Invalid dedicated WAV recording");
         }
         if (expected == null || !expected.matches("[0-9a-f]{64}")

@@ -62,6 +62,33 @@ public final class FpsReportBankTest {
         rejectDedicated(new byte[2_000_001], checksum);
     }
 
+    private static void rejectMemoryWave(byte[] stored, int expectedLength) throws IOException {
+        try {
+            FpsReportBank.readMemoryWave(new ByteArrayInputStream(stored), expectedLength);
+            throw new AssertionError("Invalid packaged WAV accepted");
+        } catch (IOException expected) {
+            // Corrupt, truncated and oversized entries do not reach JNI.
+        }
+    }
+
+    private static void testPackagedMemoryWave(byte[] original) throws IOException {
+        // AssetManager exposes a decompressed stream, like ZipInputStream here.
+        try (java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(
+                new ByteArrayInputStream(archive("take.pcmwave", original)))) {
+            zip.getNextEntry();
+            byte[] wave = FpsReportBank.readMemoryWave(zip, original.length);
+            if (!java.util.Arrays.equals(original, wave)) {
+                throw new AssertionError("Audio changed by lossless packaging");
+            }
+        }
+        rejectMemoryWave(original, original.length + 1);
+        rejectMemoryWave(original, original.length - 1);
+        rejectMemoryWave(original, 2_000_001);
+        byte[] invalidHeader = original.clone();
+        invalidHeader[0] = 'X';
+        rejectMemoryWave(invalidHeader, original.length);
+    }
+
     public static void main(String[] args) throws IOException {
         testDedicatedIntegrity();
         reject(new byte[0]);
@@ -81,6 +108,7 @@ public final class FpsReportBankTest {
         if (args.length >= 2) {
             byte[] original = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(args[1]));
             FpsReportBank.verifyDedicatedReport(original, FpsReportBank.MK14_MECHANICAL_SHA256);
+            testPackagedMemoryWave(original);
             original[original.length - 1] ^= 1;
             rejectDedicated(original, FpsReportBank.MK14_MECHANICAL_SHA256);
             System.out.println("Approved Mk14 mechanical recording: original bytes verified");
