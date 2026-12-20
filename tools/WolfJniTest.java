@@ -614,6 +614,18 @@ public final class WolfJniTest {
 
     private static void titleTerminal() {
         float[] p = new float[65];
+        // Verify pixel-square portraits and the seventh save row across the raw JNI boundary.
+        for (int mode : new int[]{8,9,17}) {
+            int width = mode == 9 ? 180 : 400, height = mode == 9 ? 400 : 180;
+            check(RustTitleBridge.nativeLayout(new float[]{width,height,16,5,10,3,mode}, p));
+            for (int off = 0; off < 28; off += 4) {
+                check(p[off]*width >= 15.99f && p[off+1]*height >= 4.99f);
+                check((p[off]+p[off+2])*width <= width-9.99f);
+                check((p[off+1]+p[off+3])*height <= height-2.99f);
+                check(p[off+2] > 0 && p[off+3] > 0);
+                if (mode != 17) check(Math.abs(p[off+2]*width-p[off+3]*height) < .01f);
+            }
+        }
         check(RustTitleBridge.nativeLayout(new float[]{400,180,16,5,10,3}, p));
         check(!RustTitleBridge.nativeLayout(new float[]{0,0,0,0,0,0}, p));
         check(!RustTitleBridge.nativeLayout(new float[]{400,180,16,5,10,3}, new float[64]));
