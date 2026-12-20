@@ -1746,7 +1746,7 @@ public final class RustFpsScene extends PixelScene {
         if (exoticCode == FpsExoticPotionCatalog.MASTERY) {
             tacticalScrollSource = item;
             if (!inventoryOpen) setInventoryOpen(true);
-            backpackStatus = "SELECT WEAPON OR ARMOR • USE TO CONFIRM";
+            backpackStatus = packText("gear_target");
             showFpsHudFeedback(backpackStatus);
             return true;
         }
@@ -1816,7 +1816,7 @@ public final class RustFpsScene extends PixelScene {
             if (token == -1) {
                 tacticalScrollSource = source;
                 if (!inventoryOpen) setInventoryOpen(true);
-                backpackStatus = "SELECT TARGET • USE TO CONFIRM";
+                backpackStatus = packText("target");
                 showFpsHudFeedback(backpackStatus);
             } else if (token > 0) {
                 tacticalScrollSource = source;
@@ -4281,7 +4281,7 @@ public final class RustFpsScene extends PixelScene {
     private void openSelectedQuickSlotBag(Bag bag) {
         if (bag == null || Dungeon.hero == null || Dungeon.hero.belongings == null
                 || !isCampaignItemOwned(bag) || backpackView == null) {
-            backpackStatus = "CONTAINER IS NO LONGER AVAILABLE";
+            backpackStatus = packText("missing_bag");
             return;
         }
         backpackBagStack.add(backpackView);
@@ -4290,7 +4290,7 @@ public final class RustFpsScene extends PixelScene {
         backpackScrollOffset = 0;
         assigningQuickSlotItem = null;
         clearInputState();
-        backpackStatus = "OPENED " + bag.name().toUpperCase(java.util.Locale.ROOT);
+        backpackStatus = packText("opened", bag.name());
     }
 
     private boolean isRootBackpackView() {
@@ -4390,7 +4390,7 @@ public final class RustFpsScene extends PixelScene {
         if (slot < 0 || slot >= QuickSlot.SIZE || item == null
                 || Dungeon.hero == null || Dungeon.hero.belongings == null
                 || !isCampaignItemOwned(item)) {
-            backpackStatus = "ITEM IS NO LONGER IN YOUR INVENTORY";
+            backpackStatus = packText("missing_item");
             assigningQuickSlotItem = null;
             return false;
         }
@@ -4422,7 +4422,7 @@ public final class RustFpsScene extends PixelScene {
         if (item == null || hero == null || hero.belongings == null
                 || Dungeon.level == null || !hero.isAlive()
                 || !isCampaignItemOwned(item)) {
-            backpackStatus = "NO ACTIVE CAMPAIGN OPERATOR";
+            backpackStatus = packText("operator");
             return false;
         }
 
@@ -4459,7 +4459,7 @@ public final class RustFpsScene extends PixelScene {
                     success = runCampaignGearMutationWithoutTurn(hero,
                             () -> weapon.equipSecondary(hero));
                 } else {
-                    backpackStatus = "BOTH WEAPON SLOTS FULL / UNEQUIP ONE FIRST";
+                    backpackStatus = packText("weapons_full");
                     return false;
                 }
             } else {
@@ -4501,18 +4501,18 @@ public final class RustFpsScene extends PixelScene {
                         && hero.belongings.artifact == null);
             }
             if (wouldOpenSwapWindow) {
-                backpackStatus = "MISC SLOTS FULL / UNEQUIP ONE FIRST";
+                backpackStatus = packText("misc_full");
                 return false;
             }
             success = runCampaignGearMutationWithoutTurn(hero,
                     () -> misc.doEquip(hero));
         } else {
-            backpackStatus = "THIS EQUIPMENT TYPE HAS NO FPS ADAPTER";
+            backpackStatus = packText("unsupported_gear");
             return false;
         }
 
         if (!success) {
-            backpackStatus = "EQUIP FAILED / CHECK CURSE OR SLOT";
+            backpackStatus = packText("equip_failed");
             return false;
         }
         if (ownQuickSlot >= 0 && isCampaignItemOwned(item)) {
@@ -4568,10 +4568,10 @@ public final class RustFpsScene extends PixelScene {
                 selectedBackpackReference = null;
                 backpackScrollOffset = 0;
                 assigningQuickSlotItem = null;
-                backpackStatus = "RETURNED TO " + backpackView.name().toUpperCase(java.util.Locale.ROOT);
+                backpackStatus = packText("returned", backpackView.name());
             } else {
                 setInventoryOpen(false);
-                backpackStatus = "FIELD PACK CLOSED";
+                backpackStatus = packText("closed");
             }
             return true;
         }
@@ -4608,7 +4608,7 @@ public final class RustFpsScene extends PixelScene {
             throwPressed = true;
         } else if (item instanceof OperatorRadio) {
             openRadioShop();
-            backpackStatus = "FIELD RADIO OPENED";
+            backpackStatus = packText("radio");
         } else if (item instanceof RadioMedkit) {
             useRadioMedkitInternal((RadioMedkit)item);
             selectedBackpackReference = null;
@@ -4617,17 +4617,17 @@ public final class RustFpsScene extends PixelScene {
             if (((Food)item).useForFps(Dungeon.hero)) {
                 selectedBackpackReference = null;
                 Item.updateQuickslot();
-                backpackStatus = "FOOD CONSUMED";
+                backpackStatus = packText("eaten");
                 showFpsHudFeedback(backpackStatus);
                 syncCampaignWorldAfterInventoryMutation();
             } else {
-                backpackStatus = "THIS FOOD REQUIRES A SPECIAL FPS ADAPTER";
+                backpackStatus = packText("food_unsupported");
             }
         } else {
             // Legacy potions, wands and thrown items can open targeting windows,
             // play 2D-only effects, or spend an actor turn. They stay gated until an
             // item-specific real-time adapter is implemented.
-            backpackStatus = "NO SAFE FPS USE ACTION FOR THIS ITEM";
+            backpackStatus = packText("unsupported");
         }
     }
 
@@ -4657,16 +4657,16 @@ public final class RustFpsScene extends PixelScene {
         if (backpackView.items.contains(item)) {
             Item dropped = item.detachAll(backpackView);
             if (dropped == null) {
-                backpackStatus = "ITEM COULD NOT BE DETACHED";
+                backpackStatus = packText("detach");
                 return;
             }
             Heap heap = Dungeon.level.drop(dropped, hero.pos);
             if (heap != null && heap.sprite != null) {
                 heap.sprite.drop(hero.pos);
             }
-            backpackStatus = "ITEM DROPPED";
+            backpackStatus = packText("dropped");
         } else {
-            backpackStatus = "ITEM DROPPED / PACK WAS FULL";
+            backpackStatus = packText("full_drop");
         }
         selectedBackpackReference = null;
         assigningQuickSlotItem = null;
@@ -4677,7 +4677,7 @@ public final class RustFpsScene extends PixelScene {
     private void openSelectedBackpackBag() {
         Item item = selectedBackpackItem();
         if (!(item instanceof Bag) || backpackView == null || !backpackView.items.contains(item)) {
-            backpackStatus = "SELECT A CONTAINER";
+            backpackStatus = packText("select_bag");
             return;
         }
         Bag bag = (Bag)item;
@@ -4686,7 +4686,7 @@ public final class RustFpsScene extends PixelScene {
         selectedBackpackReference = null;
         backpackScrollOffset = 0;
         assigningQuickSlotItem = null;
-        backpackStatus = "OPENED " + bag.name().toUpperCase(java.util.Locale.ROOT);
+        backpackStatus = packText("opened", bag.name());
     }
 
     private static String vehicleText(String key, Object... args) {
@@ -4919,7 +4919,7 @@ public final class RustFpsScene extends PixelScene {
             } catch (java.io.IOException error) {
                 campaignStateSynced = false;
                 ShatteredPixelDungeon.reportException(error);
-                backpackStatus = "SAVE FAILED - TRY AGAIN";
+                backpackStatus = packText("save_fail");
                 setInventoryOpen(true);
                 return;
             }
@@ -6049,7 +6049,7 @@ public final class RustFpsScene extends PixelScene {
                 } else if (assigningQuickSlotItem != null) {
                     assignSelectedItemToQuickSlot(slot);
                 } else {
-                    backpackStatus = "CLOSE FIELD PACK TO USE QUICK SLOTS";
+                    backpackStatus = packText("close_first");
                 }
                 return true;
             }
