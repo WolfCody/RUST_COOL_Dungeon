@@ -59,6 +59,29 @@ public final class FpsRedMoonTest {
             float[] model = b.moonBossVertices();
             check(model != null && model.length>360 && model.length%36==0, "boss triangles");
             for (float v : model) check(Float.isFinite(v),"nonfinite vertex");
+            check(pose.length == MOON_SCABBARD_MATRIX + 16, "extended boss weapons frame");
+            float[] blade = nativeMoonWeaponVertices(0), sheath = nativeMoonWeaponVertices(1);
+            check(blade != null && blade.length == 1728 * 3 * 12, "authored katana triangles");
+            check(sheath != null && sheath.length > 0 && sheath.length % 36 == 0, "scabbard triangles");
+            check(nativeMoonWeaponVertices(2) == null, "invalid weapon index");
+            check(Arrays.equals(Arrays.copyOfRange(pose, MOON_KATANA_MATRIX, MOON_KATANA_MATRIX + 16),
+                    Arrays.copyOfRange(pose, MOON_SCABBARD_MATRIX, MOON_SCABBARD_MATRIX + 16)),
+                    "katana must start in the scabbard");
+
+            float[] cape = nativeMoonCapeVertices();
+            check(cape != null && cape.length == 208 * 3 * 12, "authored cape triangles");
+            float[] capePose = new float[160], repeatedCape = new float[160];
+            check(nativeMoonCapePose(pose, (int)pose[MOON_ACTION], pose[MOON_PROGRESS],
+                    pose[MOON_TIME], capePose), "campaign cape bind frame");
+            check(Arrays.equals(Arrays.copyOf(capePose, 16), Arrays.copyOfRange(pose, 128, 144)),
+                    "cape mantle detached from the boss torso");
+            check(nativeMoonCapePose(pose, (int)pose[MOON_ACTION], pose[MOON_PROGRESS],
+                    pose[MOON_TIME], repeatedCape) && Arrays.equals(capePose, repeatedCape),
+                    "cape replay must be deterministic");
+            check(nativeMoonCapePose(pose, (int)pose[MOON_ACTION], pose[MOON_PROGRESS],
+                    pose[MOON_TIME] + .5f, repeatedCape) && !Arrays.equals(capePose, repeatedCape),
+                    "cloth froze");
+            check(!nativeMoonCapePose(pose, 0, 0, 0, new float[159]), "invalid cape buffer accepted");
             b.chooseMoonReply(1);
             tick(b);
             check(pose==b.moonBossFrame() && pose[MOON_LINE]==2,"first response and palette reuse");

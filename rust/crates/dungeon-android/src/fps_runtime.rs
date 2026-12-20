@@ -3249,7 +3249,7 @@ impl AndroidFpsSession {
             let previous_moon_action = self
                 .runtime
                 .red_moon_boss()
-                .map(|b| (b.action, b.progress()));
+                .map(|b| (b.action, b.progress(), b.weapon_stage_progress()));
             let frame = self
                 .runtime
                 .step_with_pellet_query(
@@ -3413,7 +3413,7 @@ impl AndroidFpsSession {
             };
             if let Some(boss) = self.runtime.red_moon_boss() {
                 if let Some((key, count)) =
-                    previous_moon_action.and_then(|prev| boss.judgment(prev))
+                    previous_moon_action.and_then(|(action, progress, _)| boss.judgment((action, progress)))
                 {
                     self.judgment.strike(
                         [boss.pos.x, boss.pos.y, 0.],
@@ -3424,6 +3424,15 @@ impl AndroidFpsSession {
                         count,
                     );
                     self.previous_render_camera = None;
+                }
+                if let Some((action, _, old)) = previous_moon_action {
+                    if action == boss.action && matches!(action, 31 | 57) {
+                        let cue = moon::handoff_cue(action, old, boss.weapon_stage_progress());
+                        if cue != 0 {
+                            self.extra_audio_flags =
+                                dungeon_audio::live::boss_event(self.extra_audio_flags, cue);
+                        }
+                    }
                 }
                 if Some(boss.action) != previous_moon_action.map(|v| v.0) {
                     self.extra_audio_flags = if matches!(boss.action, 31 | 57) {

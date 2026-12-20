@@ -13,6 +13,8 @@ pub mod dzek_inspector;
 pub mod fog;
 pub mod fracture_debris;
 pub mod moon_avatar;
+mod moon_weapon_stage;
+pub mod moon_cape;
 pub mod moon_fx;
 pub mod moon_slash;
 pub mod operator;

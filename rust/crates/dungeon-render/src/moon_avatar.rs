@@ -8,6 +8,13 @@ use std::sync::OnceLock;
 pub const PALETTE_FLOATS: usize = 10 * 16;
 const SCALE: f32 = 0.85;
 const STRIDE: usize = 12;
+const KATANA: &[u8; 1728 * 3 * 20] =
+    include_bytes!("../assets/models/moon_katana/katana_vertices.bin");
+static KATANA_MESH: OnceLock<Vec<f32>> = OnceLock::new();
+static SCABBARD_MESH: OnceLock<Vec<f32>> = OnceLock::new();
+const DRAW_LENGTH: f32 = 0.93;
+pub const WEAPON_PALETTE_FLOATS: usize = 32;
+use crate::moon_weapon_stage::{self, Beat};
 const BLADE: &[u8; 7208 * 3 * 14] = include_bytes!("../assets/models/berserk/vertices.bin");
 static MESH: OnceLock<Vec<f32>> = OnceLock::new();
 
@@ -374,6 +381,88 @@ pub fn vertices() -> &'static [f32] {
         armor(&mut out);
         out
     })
+}
+
+/// Static world meshes for the extra boss weapon pass. All vertices use joint
+/// 9 and share the existing 12-float GPU layout. The katana uses the original
+/// UV atlas; the separately authored scabbard uses solid colors.
+pub fn weapon_vertices(part: i32) -> Option<&'static [f32]> {
+    match part {
+        0 => Some(KATANA_MESH.get_or_init(|| {
+            let mut out = Vec::with_capacity(1728 * 3 * STRIDE);
+            for v in KATANA.chunks_exact(20) {
+                let f = |i: usize| f32::from_le_bytes(v[4 * i..4 * i + 4].try_into().unwrap());
+                out.extend_from_slice(&[f(0), f(1), f(2), 9., 9., 0., f(3), f(4), 1., 1., 1., 1.]);
+            }
+            out
+        })),
+        1 => Some(SCABBARD_MESH.get_or_init(|| {
+            let mut out = Vec::with_capacity(72 * STRIDE);
+            let ring = |y: f32, x: f32, w: f32, d: f32| {
+                [[x - w, y, -d], [x + w, y, -d], [x + w, y, d], [x - w, y, d]]
+            };
+            let rings = [
+                ring(0.167, -0.008, 0.030, 0.014),
+                ring(0.212, -0.008, 0.030, 0.014),
+                ring(0.849, -0.011, 0.027, 0.012),
+                ring(0.920, -0.016, 0.019, 0.009),
+            ];
+            let mut triangle = |points: [V; 3], tint: V| {
+                for p in points {
+                    out.extend_from_slice(&[
+                        p[0], p[1], p[2], 9., 9., 0., -3., 0., tint[0], tint[1], tint[2], 1.,
+                    ]);
+                }
+            };
+            for segment in 0..3 {
+                let [a, b] = [rings[segment], rings[segment + 1]];
+                for i in 0..4 {
+                    let j = (i + 1) % 4;
+                    let tint = if segment == 0 {
+                        [0.23, 0.045, 0.058]
+                    } else {
+                        [0.085, 0.07, 0.092]
+                    };
+                    triangle([a[i], b[i], a[j]], tint);
+                    triangle([a[j], b[i], b[j]], tint);
+                }
+            }
+            let tip = rings[3];
+            triangle([tip[0], tip[2], tip[1]], [0.18, 0.035, 0.046]);
+            triangle([tip[0], tip[3], tip[2]], [0.18, 0.035, 0.046]);
+            out
+        })),
+        _ => None,
+    }
+}
+
+fn frame_between(from: Frame, to: Frame, t: f32) -> Frame {
+    if t <= 0. {
+        return from;
+    }
+    if t >= 1. {
+        return to;
+    }
+    let f = unit(from.1);
+    let g = unit(to.1);
+    let aimed = if dot(f, g) < -0.985 {
+        let side = unit(from.0);
+        add(mul(f, (PI * t).cos()), mul(side, (PI * t).sin()))
+    } else {
+        unit(blend(f, g, t))
+    };
+    let ref_side = unit(blend(unit(from.0), unit(to.0), t));
+    let across = sub(ref_side, mul(aimed, dot(aimed, ref_side)));
+    let across = if len(across) > 0.01 {
+        unit(across)
+    } else {
+        unit(cross(aimed, if aimed[2].abs() < 0.9 { Z } else { X }))
+    };
+    Frame(across, aimed, cross(across, aimed), blend(from.3, to.3, t)).scaled(mix(
+        len(from.1),
+        len(to.1),
+        t,
+    ))
 }
 
 #[derive(Clone, Copy)]
@@ -1303,6 +1392,42 @@ pub fn write_palette(
     time: f32,
     out: &mut [f32],
 ) -> bool {
+    write_rig(position, yaw, action, phase, time, None, out)
+}
+
+/// Boss-only weapon choreography. Ordinary Dzek and the old JNI palette
+/// retain the original behavior and shape.
+pub fn write_combat_palette(
+    position: V,
+    yaw: f32,
+    action: i32,
+    progress: f32,
+    time: f32,
+    phase: i32,
+    stage_progress: f32,
+    out: &mut [f32],
+    weapons: &mut [f32; WEAPON_PALETTE_FLOATS],
+) -> bool {
+    write_rig(
+        position,
+        yaw,
+        action,
+        progress,
+        time,
+        Some((phase, stage_progress, weapons)),
+        out,
+    )
+}
+
+fn write_rig(
+    position: V,
+    yaw: f32,
+    action: i32,
+    phase: f32,
+    time: f32,
+    combat: Option<(i32, f32, &mut [f32; WEAPON_PALETTE_FLOATS])>,
+    out: &mut [f32],
+) -> bool {
     if out.len() < PALETTE_FLOATS
         || !position
             .into_iter()
@@ -1312,7 +1437,102 @@ pub fn write_palette(
     {
         return false;
     }
-    let p = pose(action, phase.clamp(0., 1.), time.rem_euclid(10000.));
+    let clock = time.rem_euclid(10000.);
+    let mut p = pose(action, phase.clamp(0., 1.), clock);
+    let stage = combat.as_ref().map(|(phase, progress, _)| {
+        let beat = match action {
+            31 => Beat::PlantAndDraw,
+            57 => Beat::Reclaim,
+            _ => Beat::Fight,
+        };
+        moon_weapon_stage::stage(*phase, beat, *progress)
+    });
+    let hip_grip = [-0.29, -0.065, 1.04];
+    let scabbard_local = Frame::translation(hip_grip)
+        .then_local(Frame::z(2.82))
+        .then_local(Frame::x(-0.38));
+    let [altar_x, altar_y] = dungeon_core::red_moon_floor::DUEL_WEAPON_ALTAR;
+    let distance = (position[0] - altar_x).hypot(position[1] - altar_y);
+    let walking_mask =
+        stage.map_or(0., |s| s.approach_stride) * ((distance - 0.57) / 0.3).clamp(0., 1.);
+    if let (Some((boss_phase, t, _)), Some(stage)) = (combat.as_ref(), stage) {
+        if *boss_phase >= 2 {
+            // Opening from the left hip, then keep the off hand free for
+            // spell poses. In the last phase the same arm takes Berserk.
+            if action == 31 {
+                let plant = Pose {
+                    hand: [0.16, 0.46, 1.29],
+                    angles: [0.09, -1.35, 0.12],
+                    free: [-0.28, 0.00, 1.12],
+                    spine: [0.13, 0.14, 0.04],
+                    drop: 0.07,
+                    support: 0.,
+                    ..p
+                };
+                let draw = Pose {
+                    hand: [0.46, 0.28, 1.27],
+                    angles: [0.80, 0.27, -0.27],
+                    free: hip_grip,
+                    spine: [-0.32, 0.07, -0.06],
+                    drop: 0.037,
+                    support: 0.,
+                    ..p
+                };
+                let ready = pose(8, 1., clock);
+                p = p
+                    .mix(plant, stage.greatsword_to_altar)
+                    .mix(draw, stage.katana_draw)
+                    .mix(ready, smooth((*t - 0.91) / 0.09));
+            } else if action == 57 {
+                let reclaim = Pose {
+                    free: [-0.15, 0.44, 1.26],
+                    hand: [0.39, 0.25, 1.22],
+                    angles: [0.84, 0.22, 0.14],
+                    drop: 0.07,
+                    spine: [-0.13, 0.19, -0.04],
+                    support: 0.,
+                    ..p
+                };
+                p = p
+                    .mix(
+                        reclaim,
+                        smooth((*t - moon_weapon_stage::RECLAIM_BEGIN) / 0.17),
+                    )
+                    .mix(pose(8, 1., clock), smooth((*t - 0.84) / 0.16));
+            }
+            p = p.mix(pose(2, phase, clock), walking_mask);
+            p.support = 0.;
+            if action == 31 && *t >= moon_weapon_stage::DRAW_BEGIN && *t < 0.9 {
+                let reach = 1. - smooth((*t - 0.84) / 0.06);
+                p.hand = blend(
+                    p.hand,
+                    sub(
+                        hip_grip,
+                        mul(scabbard_local.1, DRAW_LENGTH * 0.55 * stage.katana_draw),
+                    ),
+                    reach,
+                );
+            }
+            // Locked contact frames still belong to the existing combat
+            // simulation. Adjust the silhouette rather than the hit schedule.
+            if matches!(
+                action,
+                9 | 11 | 13 | 19 | 24 | 28 | 30 | 35 | 44 | 50 | 51 | 54 | 56
+            ) {
+                let arc = (PI * phase.clamp(0., 1.)).sin();
+                p.angles[2] += 0.32 * arc;
+                p.spine[0] -= 0.15 * arc;
+            }
+            if *boss_phase == 3 && !matches!(action, 57 | 36..=39 | 47..=49) {
+                let swing = if matches!(action, 9 | 11 | 13 | 19 | 51 | 54 | 56) {
+                    (PI * phase.clamp(0., 1.)).sin()
+                } else {
+                    0.
+                };
+                p.free = blend([-0.44, 0.07, 1.01], [-0.18, 0.50, 1.20], swing);
+            }
+        }
+    }
     // Ballistic ascent and descent about the wind/strike boundary.
     let lift = match action {
         45 => 1. - ((1. - phase.clamp(0.5, 1.)) * 2.).powi(2),
@@ -1357,8 +1577,14 @@ pub fn write_palette(
         let mut leg = hip_pose
             .then_local(Frame::x(s * p.stride))
             .then_local(Frame::y(-s * (0.1 + p.drop * 0.75) - p.roll));
-        let lift = if (2..=4).contains(&action) {
-            (s * (time * 11.).cos()).max(0.) * 0.11
+        let lift = if (2..=4).contains(&action) || walking_mask > 0. {
+            (s * (time * 11.).cos()).max(0.)
+                * 0.11
+                * if (2..=4).contains(&action) {
+                    1.
+                } else {
+                    walking_mask
+                }
         } else {
             0.
         };
@@ -1381,7 +1607,7 @@ pub fn write_palette(
         let corrected = add(mul(horizontal, (1. - limit * limit).sqrt()), mul(up, limit));
         blade = Frame::align(blade.1, corrected).then_local(blade);
     }
-    arm(
+    let left = arm(
         &mut joints,
         1,
         blend(p.free, sub(palm, mul(blade.1, 0.145)), p.support),
@@ -1389,6 +1615,38 @@ pub fn write_palette(
     joints[9] = joints[8]
         .then_local(Frame::translation(palm))
         .then_local(blade);
+    if let (Some((boss_phase, _, weapons)), Some(stage)) = (combat, stage) {
+        let [x, y] = dungeon_core::red_moon_floor::DUEL_WEAPON_ALTAR;
+        let planted = Frame::translation([x, y, 1.62 * SCALE + 0.025])
+            .then_local(Frame::x(-FRAC_PI_2))
+            .scaled(SCALE);
+        let left_sword = joints[8]
+            .then_local(Frame::translation(left))
+            .then_local(Frame::z(p.angles[0] * 0.64))
+            .then_local(Frame::x((0.25 + 0.50 * p.angles[1]).clamp(-0.25, 0.85)));
+        joints[9] = frame_between(
+            frame_between(joints[9], planted, stage.greatsword_to_altar),
+            left_sword,
+            stage.greatsword_to_left,
+        );
+        let scabbard = joints[8].then_local(scabbard_local);
+        let withdrawn = scabbard.then_local(Frame::translation([
+            0.,
+            -DRAW_LENGTH * stage.katana_draw,
+            0.,
+        ]));
+        let grip = joints[8]
+            .then_local(Frame::translation(palm))
+            .then_local(blade);
+        let turn = smooth((stage.katana_draw - 0.54) / 0.46);
+        let mut katana = frame_between(withdrawn, grip, turn);
+        if boss_phase <= 1 || stage.katana_draw == 0. {
+            // The scabbard covers the blade; the original hilt is still visible.
+            katana = scabbard;
+        }
+        katana.write(&mut weapons[..16]);
+        scabbard.write(&mut weapons[16..]);
+    }
     if action == 40 {
         // The sword has been put away. All sword-only triangles collapse,
         // while the independently skinned paws and armor stay intact.
@@ -1414,6 +1672,57 @@ mod tests {
         std::array::from_fn(|i| {
             m[12 + i] + point[0] * m[i] + point[1] * m[4 + i] + point[2] * m[8 + i]
         })
+    }
+
+    #[test]
+    fn combat_weapon_mounts_follow_the_three_saved_phases() {
+        let mut p = [0.; PALETTE_FLOATS];
+        let mut w = [0.; WEAPON_PALETTE_FLOATS];
+        let mut sample = |phase, action, t, x| {
+            assert!(write_combat_palette(
+                [x, 12., 0.],
+                0.7,
+                action,
+                t,
+                10.,
+                phase,
+                t,
+                &mut p,
+                &mut w
+            ));
+            assert!(p.iter().chain(w.iter()).all(|x| x.is_finite()));
+            (
+                world(&p, 9, [0.; 3]),
+                [w[12], w[13], w[14]],
+                [w[28], w[29], w[30]],
+            )
+        };
+        let (first, katana, scabbard) = sample(1, 8, 0., 10.);
+        assert_eq!(katana, scabbard);
+        assert!((first[0] - 10.).abs() < 1.);
+        let (planted, katana, scabbard) = sample(2, 8, 0., 12.);
+        let [x, y] = dungeon_core::red_moon_floor::DUEL_WEAPON_ALTAR;
+        assert_eq!([planted[0], planted[1]], [x, y]);
+        assert_ne!(katana, scabbard);
+        assert_eq!(sample(2, 8, 0.5, 26.).0, planted);
+        let (second, katana, scabbard) = sample(3, 9, 0.4, 25.);
+        assert!((second[0] - 25.).abs() < 1.);
+        assert_ne!(katana, scabbard);
+        assert!(len(sub(second, katana)) > 0.1);
+        assert_eq!(sample(3, 57, 0.4, 24.).0, planted);
+    }
+
+    #[test]
+    fn boss_uses_original_textured_katana_and_separate_scabbard_mesh() {
+        let blade = weapon_vertices(0).unwrap();
+        let sheath = weapon_vertices(1).unwrap();
+        assert_eq!(blade.len(), 1728 * 3 * STRIDE);
+        assert!(blade
+            .chunks_exact(STRIDE)
+            .all(|v| v[3] == 9. && (0.0..=1.0).contains(&v[6])));
+        assert!(sheath.len() > 0 && sheath.len() % (3 * STRIDE) == 0);
+        assert!(sheath.chunks_exact(STRIDE).all(|v| v[6] == -3.));
+        assert!(weapon_vertices(2).is_none());
     }
 
     #[test]
