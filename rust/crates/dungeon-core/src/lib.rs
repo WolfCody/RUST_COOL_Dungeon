@@ -69,6 +69,7 @@ pub mod visibility;
 pub mod water_overlay;
 pub mod web;
 
+pub mod floor_entry;
 pub mod heap_order;
 pub mod lift_lab;
 pub mod loot_deck;

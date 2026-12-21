@@ -311,34 +311,27 @@ public final class FpsLevelSnapshot {
 
         // Resume the exact active floor at the Hero's current cell. The map,
         // mobs, heaps and deterministic seed still come from the original Level.
-        int requestedEntrance = hero.pos >= 0 && hero.pos < solid.length
-                ? hero.pos : level.entrance;
-        int entranceCell = nearestWalkableCell(requestedEntrance, width, height, solid);
-        if (entranceCell < 0) {
-            entranceCell = nearestWalkableCell(hero.pos, width, height, solid);
+        Mob[] roster = new Mob[level.mobs.size()];
+        int[] order = new int[roster.length];
+        int count = 0;
+        for (Mob mob : level.mobs) {
+            if (mob == null || (mob.alignment != Char.Alignment.ENEMY && !sirenAlly(mob)
+                    && !(level instanceof CavesBossLevel && mob instanceof Pylon)) || !mob.isAlive()) {
+                continue;
+            }
+            roster[count] = mob;
+            order[count++] = mob.pos;
         }
+        RustLibrary.ensureLoaded();
+        int entranceCell = nativeFloorEntry(width, hero.pos, level.entrance, solid, order, count);
         if (entranceCell < 0) {
             throw new IllegalStateException("No safe FPS spawn cell exists near the level entrance");
         }
         int requestedExit = level instanceof SurfaceTownLevel ? level.exit() : level.exit;
         int exitCell = requestedExit >= 0 && requestedExit < solid.length ? requestedExit : -1;
 
-        ArrayList<Mob> candidates = new ArrayList<>();
-        for (Mob mob : level.mobs) {
-            if (mob == null || (mob.alignment != Char.Alignment.ENEMY && !sirenAlly(mob)
-                    && !(level instanceof CavesBossLevel && mob instanceof Pylon)) || !mob.isAlive()) {
-                continue;
-            }
-            if (mob.pos < 0 || mob.pos >= solid.length || solid[mob.pos]) {
-                continue;
-            }
-            candidates.add(mob);
-        }
-
-        final int spawnCell = entranceCell;
-        candidates.sort(Comparator.comparingLong(mob -> distanceSquared(
-                mob.pos % width, mob.pos / width,
-                spawnCell % width, spawnCell / width)));
+        ArrayList<Mob> candidates = new ArrayList<>(count + 2);
+        for (int i = 0; i < count && order[i] >= 0; i++) candidates.add(roster[order[i]]);
 
         // Reserve a stable native actor slot for Tengu before he enters the map.
         // Native creation needs positive HP; the scene hides the slot before its first step.
@@ -1219,46 +1212,8 @@ public final class FpsLevelSnapshot {
         return 0;
     }
 
-    private static int nearestWalkableCell(int origin, int width, int height, boolean[] solid) {
-        if (origin >= 0 && origin < solid.length && !solid[origin]) {
-            return origin;
-        }
-
-        int originX = Math.max(0, Math.min(width - 1, origin % width));
-        int originY = Math.max(0, Math.min(height - 1, origin / width));
-        int bestCell = -1;
-        long bestDistance = Long.MAX_VALUE;
-        int maxRadius = Math.max(width, height);
-        for (int radius = 1; radius < maxRadius; radius++) {
-            int minX = Math.max(0, originX - radius);
-            int maxX = Math.min(width - 1, originX + radius);
-            int minY = Math.max(0, originY - radius);
-            int maxY = Math.min(height - 1, originY + radius);
-            for (int y = minY; y <= maxY; y++) {
-                for (int x = minX; x <= maxX; x++) {
-                    int cell = y * width + x;
-                    if (solid[cell]) {
-                        continue;
-                    }
-                    long distance = distanceSquared(x, y, originX, originY);
-                    if (distance < bestDistance) {
-                        bestDistance = distance;
-                        bestCell = cell;
-                    }
-                }
-            }
-            if (bestCell >= 0) {
-                return bestCell;
-            }
-        }
-        return bestCell;
-    }
-
-    private static long distanceSquared(int x1, int y1, int x2, int y2) {
-        long dx = x1 - x2;
-        long dy = y1 - y2;
-        return dx * dx + dy * dy;
-    }
+    static native int nativeFloorEntry(int width, int hero, int entrance,
+            boolean[] solid, int[] positions, int count);
 
     /**
      * Map common small/basic enemies to the fast profile and durable bruisers

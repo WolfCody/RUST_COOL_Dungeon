@@ -18,6 +18,7 @@ mod biome_jni;
 mod campaign_jni;
 mod caves_arena_jni;
 mod electricity_jni;
+mod floor_entry_jni;
 mod game_mode;
 mod grass_overlay_jni;
 mod grocery;
