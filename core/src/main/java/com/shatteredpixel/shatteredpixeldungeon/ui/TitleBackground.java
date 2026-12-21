@@ -22,7 +22,7 @@
 package com.shatteredpixel.shatteredpixeldungeon.ui;
 
 import com.badlogic.gdx.graphics.Pixmap;
-import com.shatteredpixel.shatteredpixeldungeon.utils.RustTitleBridge;
+import com.shatteredpixel.shatteredpixeldungeon.Chrome;
 import com.watabou.gltextures.TextureCache;
 import com.watabou.noosa.Image;
 import com.watabou.noosa.ui.Component;
@@ -43,16 +43,11 @@ public final class TitleBackground extends Component {
 
     private static synchronized Object texture() {
         if (night != null && TextureCache.contains(night)) return night;
-        byte[] pixels;
         try {
-            pixels = RustTitleBridge.night();
+            night = Chrome.createBackdrop(true);
         } catch (LinkageError missing) {
-            return TextureCache.createSolid(0xFF091719);
+            night = null;
         }
-        if (pixels == null || pixels.length != 192 * 128 * 4) return TextureCache.createSolid(0xFF091719);
-        night = new Pixmap(192, 128, Pixmap.Format.RGBA8888);
-        night.getPixels().put(pixels).rewind();
-        TextureCache.get(night);
-        return night;
+        return night != null ? night : TextureCache.createSolid(0xFF091719);
     }
 }

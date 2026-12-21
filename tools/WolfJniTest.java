@@ -613,9 +613,20 @@ public final class WolfJniTest {
     }
 
     private static void titleTerminal() {
-        byte[] skin = RustTitleBridge.nativeWindowSkin();
-        check(skin != null && skin.length == 64*74*4);
-        check((skin[0] & 255) == 0x70 && (skin[3] & 255) == 255);
+        for (boolean night : new boolean[]{false, true}) {
+            int size = night ? 192*128*4 : 64*74*4;
+            var pixels = java.nio.ByteBuffer.allocateDirect(size);
+            check(!RustTitleBridge.nativePaint(night, null));
+            check(!RustTitleBridge.nativePaint(night, java.nio.ByteBuffer.allocate(size)));
+            check(!RustTitleBridge.nativePaint(night, pixels.asReadOnlyBuffer()));
+            check(!RustTitleBridge.nativePaint(night, java.nio.ByteBuffer.allocateDirect(size - 1)));
+            pixels.put(0, (byte)0xff);
+            check(RustTitleBridge.nativePaint(night, pixels));
+            var crc = new java.util.zip.CRC32();
+            crc.update(pixels);
+            // Exact RGBA output of the previous array-based renderer.
+            check(crc.getValue() == (night ? 2067040020L : 396118029L));
+        }
         float[] p = new float[65];
         // Verify pixel-square portraits and the seventh save row across the raw JNI boundary.
         for (int mode : new int[]{8,9,17}) {

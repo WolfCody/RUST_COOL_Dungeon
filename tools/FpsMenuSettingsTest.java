@@ -28,6 +28,8 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndSettings;
 import com.watabou.glwrap.Texture;
+import com.watabou.gltextures.TextureCache;
+import com.badlogic.gdx.graphics.Pixmap;
 import com.watabou.noosa.Game;
 import com.watabou.noosa.RenderedText;
 import com.watabou.utils.PlatformSupport;
@@ -179,6 +181,18 @@ public final class FpsMenuSettingsTest {
         }
     }
 
+    private static void cachedArt() throws Exception {
+        for (boolean night : new boolean[]{false, true}) {
+            var factory = night ? method(TitleBackground.class, "texture") : method(Chrome.class, "windowSkin");
+            Pixmap first = (Pixmap)factory.invoke(null);
+            check(first != null && factory.invoke(null) == first, "art not reused");
+            TextureCache.remove(first);
+            check(first.isDisposed(), "evicted pixels leaked");
+            Pixmap next = (Pixmap)factory.invoke(null);
+            check(next != first && !next.isDisposed() && TextureCache.contains(next), "art not restored");
+        }
+    }
+
     private static void saveSafety() throws Exception {
         String nested = "recovery/depth/test.dat";
         Bundle old = new Bundle();
@@ -210,6 +224,7 @@ public final class FpsMenuSettingsTest {
 
     public static void main(String[] args) throws Exception {
         boot(args[0]);
+        cachedArt();
         for (int expected : new int[]{720,960,1280,480}) {
             check(SPDSettings.wolfWorldWidth()==expected, "3D resolution preset");
             check(LabPhotoSize.height(expected,2048,921)==Math.round(expected*921f/2048f),

@@ -19,18 +19,13 @@ public final class RustTitleBridge {
         return nativeLayout(view, result) ? result : null;
     }
 
-    public static byte[] windowSkin() {
+    /** Only pass the full buffer of a newly allocated, unshared RGBA8888 Pixmap. */
+    public static boolean paint(boolean night, java.nio.ByteBuffer pixels) {
         RustLibrary.ensureLoaded();
-        return nativeWindowSkin();
+        return nativePaint(night, pixels);
     }
 
-    public static byte[] night() {
-        RustLibrary.ensureLoaded();
-        return nativeNight();
-    }
-
-    private static native byte[] nativeNight();
-    static native byte[] nativeWindowSkin();
+    static native boolean nativePaint(boolean night, java.nio.ByteBuffer pixels);
 
     /** Render-thread only. A negative result requests the legacy array ABI. */
     public static native long nativeFrameDirect(float[] layout, int width, int height,

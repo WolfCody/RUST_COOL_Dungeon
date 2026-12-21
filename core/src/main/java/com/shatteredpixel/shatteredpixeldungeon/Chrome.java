@@ -55,18 +55,26 @@ public class Chrome {
 	private static synchronized Pixmap windowSkin() {
 		if (unavailable) return null;
 		if (skin != null && TextureCache.contains(skin)) return skin;
-		byte[] rgba;
 		try {
-			rgba = RustTitleBridge.windowSkin();
+			skin = createBackdrop(false);
 		} catch (LinkageError missing) {
 			unavailable = true;
 			return null;
 		}
-		if (rgba == null || rgba.length != 64 * 74 * 4) return null;
-		skin = new Pixmap(64, 74, Pixmap.Format.RGBA8888);
-		skin.getPixels().put(rgba).rewind();
-		TextureCache.get(skin);
 		return skin;
+	}
+
+	public static Pixmap createBackdrop(boolean night) {
+		Pixmap image = new Pixmap(night ? 192 : 64, night ? 128 : 74, Pixmap.Format.RGBA8888);
+		boolean cached = false;
+		try {
+			if (!RustTitleBridge.paint(night, image.getPixels())) return null;
+			TextureCache.get(image);
+			cached = true;
+			return image;
+		} finally {
+			if (!cached) image.dispose();
+		}
 	}
 
 	public static NinePatch get(Type type) {

@@ -5,8 +5,14 @@ const HEIGHT: usize = 74;
 const MINT: u32 = 0x70efda;
 const PANEL: u32 = 0x102124;
 
-pub fn atlas() -> Vec<u8> {
-    let mut pixels = vec![0; WIDTH * HEIGHT * 4];
+pub const SKIN_BYTES: usize = WIDTH * HEIGHT * 4;
+pub const NIGHT_BYTES: usize = 192 * 128 * 4;
+
+pub fn atlas(pixels: &mut [u8]) -> bool {
+    if pixels.len() != SKIN_BYTES {
+        return false;
+    }
+    pixels.fill(0);
     {
         let mut tile =
             |x: usize, y: usize, w: usize, h: usize, paint: &dyn Fn(usize, usize) -> u32| {
@@ -96,13 +102,15 @@ pub fn atlas() -> Vec<u8> {
             }
         }
     }
-    pixels
+    true
 }
 
 /// A single pixel-art night pass for secondary menus. No simulation RNG,
 /// per-frame work or screen-sized intermediate texture.
-pub fn night() -> Vec<u8> {
-    let mut pixels = Vec::with_capacity(192 * 128 * 4);
+pub fn night(pixels: &mut [u8]) -> bool {
+    if pixels.len() != NIGHT_BYTES {
+        return false;
+    }
     for y in 0i32..128 {
         for x in 0i32..192 {
             let seed = (x * 7919 + y * 104729) as u32;
@@ -137,13 +145,14 @@ pub fn night() -> Vec<u8> {
                 rgb = [6, 17, 21];
             }
             // Keep the center quiet under text. Quantize the mist to two-tone steps.
-            for c in rgb {
-                pixels.push((c - (c + x + y) % 2) as u8);
+            let at = ((y * 192 + x) * 4) as usize;
+            for (i, c) in rgb.into_iter().enumerate() {
+                pixels[at + i] = (c - (c + x + y) % 2) as u8;
             }
-            pixels.push(255);
+            pixels[at + 3] = 255;
         }
     }
-    pixels
+    true
 }
 
 #[cfg(test)]
@@ -151,7 +160,9 @@ mod tests {
     use super::*;
     #[test]
     fn backdrop_has_an_opaque_horizon() {
-        let p = night();
+        let mut p = vec![0; NIGHT_BYTES];
+        assert!(!atlas(&mut p));
+        assert!(night(&mut p));
         assert_eq!(p.len(), 192 * 128 * 4);
         assert!(p.chunks_exact(4).all(|px| px[3] == 255));
         assert!(p[(35 * 192 + 155) * 4 + 1] > p[(125 * 192 + 155) * 4 + 1]);
@@ -159,7 +170,9 @@ mod tests {
 
     #[test]
     fn skin_preserves_reading_surfaces_and_action_cues() {
-        let data = atlas();
+        let mut data = vec![255; SKIN_BYTES];
+        assert!(!night(&mut data));
+        assert!(atlas(&mut data));
         assert_eq!(data.len(), 64 * 74 * 4);
         let rgba = |x: usize, y: usize| {
             let start = (y * WIDTH + x) * 4;

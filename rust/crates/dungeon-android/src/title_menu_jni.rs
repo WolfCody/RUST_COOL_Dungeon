@@ -139,13 +139,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustT
         return next as jlong;
     }
     let len = (width * height * 4) as usize;
-    if env.get_direct_buffer_capacity(&output).ok() != Some(len)
-        || !matches!(
-            env.call_method(&output, "isReadOnly", "()Z", &[])
-                .and_then(|v| v.z()),
-            Ok(false)
-        )
-    {
+    if !writable(&mut env, &output, len) {
         return -1;
     }
     let Some(p) = packet(&env, &input) else {
@@ -168,23 +162,46 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustT
     }
 }
 
-/// Once per texture cache lifetime. No native allocation survives this call.
-#[allow(unsafe_code)]
-#[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustTitleBridge_nativeWindowSkin(
-    env: JNIEnv<'_>,
-    _class: JClass<'_>,
-) -> jni::sys::jbyteArray {
-    env.byte_array_from_slice(&dungeon_render::window_skin::atlas())
-        .map_or(std::ptr::null_mut(), |bytes| bytes.into_raw())
+fn writable(env: &mut JNIEnv<'_>, output: &JByteBuffer<'_>, len: usize) -> bool {
+    !output.is_null()
+        && env.get_direct_buffer_capacity(output).ok() == Some(len)
+        && matches!(
+            env.call_method(output, "isReadOnly", "()Z", &[])
+                .and_then(|v| v.z()),
+            Ok(false)
+        )
 }
 
+/// Fill a LibGDX RGBA8888 Pixmap once per cache lifetime.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustTitleBridge_nativeNight(
-    env: JNIEnv<'_>,
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustTitleBridge_nativePaint(
+    mut env: JNIEnv<'_>,
     _class: JClass<'_>,
-) -> jni::sys::jbyteArray {
-    env.byte_array_from_slice(&dungeon_render::window_skin::night())
-        .map_or(std::ptr::null_mut(), |bytes| bytes.into_raw())
+    night: jboolean,
+    output: JByteBuffer<'_>,
+) -> jboolean {
+    use dungeon_render::window_skin as skin;
+    let len = if night != 0 {
+        skin::NIGHT_BYTES
+    } else {
+        skin::SKIN_BYTES
+    };
+    if !writable(&mut env, &output, len) {
+        return 0;
+    }
+    let Ok(address) = env.get_direct_buffer_address(&output) else {
+        return 0;
+    };
+    if address.is_null() {
+        return 0;
+    }
+    // SAFETY: the render thread owns the fresh Pixmap exclusively until return.
+    // Capacity and writability checked above. No address escapes this call.
+    let pixels = unsafe { std::slice::from_raw_parts_mut(address, len) };
+    (if night != 0 {
+        skin::night(pixels)
+    } else {
+        skin::atlas(pixels)
+    }) as jboolean
 }
