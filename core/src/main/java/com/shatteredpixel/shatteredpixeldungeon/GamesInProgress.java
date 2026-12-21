@@ -29,8 +29,7 @@ import com.watabou.utils.FileUtils;
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 import java.util.HashMap;
 
 public class GamesInProgress {
@@ -70,31 +69,49 @@ public class GamesInProgress {
 		}
 	}
 	
-	public static int firstEmpty(){
-		for (int i = 1; i <= MAX_SLOTS; i++){
-			if (check(i) == null) return i;
-		}
-		return -1;
+	public static final class Catalog {
+		public final ArrayList<Info> games = new ArrayList<>(MAX_SLOTS);
+		public int firstEmpty;
+		public int unavailable;
 	}
-	
-	public static ArrayList<Info> checkAll(){
-		ArrayList<Info> result = new ArrayList<>();
-		for (int i = 1; i <= MAX_SLOTS; i++){
-			Info curr = check(i);
-			if (curr != null) result.add(curr);
-		}
-		switch (SPDSettings.gamesInProgressSort()){
-			case "level": default:
-				Collections.sort(result, levelComparator);
-				break;
-			case "last_played":
-				Collections.sort(result, lastPlayedComparator);
-				break;
-		}
 
+	private static native long nativeCatalog(long[] records, boolean recent);
+
+	public static Catalog catalog() {
+		RustLibrary.ensureLoaded();
+		long[] records = new long[MAX_SLOTS * 2];
+		for (int slot = 1; slot <= MAX_SLOTS; slot++) {
+			Info info = check(slot);
+			int offset = 2 * (slot - 1);
+			if (info != null) {
+				records[offset] = Math.max(1, info.level);
+				records[offset + 1] = info.lastPlayed;
+			} else if (!FileUtils.isVacantSave(gameFile(slot))) {
+				records[offset] = -1;
+			}
+		}
+		long packet = nativeCatalog(records, "last_played".equals(SPDSettings.gamesInProgressSort()));
+		if (packet == 0) throw new IllegalStateException("Invalid save catalog");
+		Catalog result = new Catalog();
+		result.firstEmpty = (int)(packet & 15);
+		if (result.firstEmpty == 0) result.firstEmpty = -1;
+		while ((packet >>>= 4) != 0) {
+			int slot = (int)(packet & 15);
+			Info info = slotStates.get(slot);
+			if (info != null) result.games.add(info);
+			else result.unavailable |= 1 << slot;
+		}
 		return result;
 	}
-	
+
+	public static int firstEmpty() {
+		return catalog().firstEmpty;
+	}
+
+	public static ArrayList<Info> checkAll() {
+		return catalog().games;
+	}
+
 	public static Info check( int slot ) {
 		
 		if (slotStates.containsKey( slot )) {
@@ -120,6 +137,7 @@ public class GamesInProgress {
 					info = new Info();
 					info.slot = slot;
 					Dungeon.preview(info, bundle);
+					if (info.heroClass == null) info = null;
 				}
 
 			} catch (IOException e) {
@@ -201,22 +219,4 @@ public class GamesInProgress {
 		public int goldCollected;
 		public int maxDepth;
 	}
-	
-	public static final Comparator<GamesInProgress.Info> levelComparator = new Comparator<GamesInProgress.Info>() {
-		@Override
-		public int compare(GamesInProgress.Info lhs, GamesInProgress.Info rhs ) {
-			if (rhs.level != lhs.level){
-				return (int)Math.signum( rhs.level - lhs.level );
-			} else {
-				return lastPlayedComparator.compare(lhs, rhs);
-			}
-		}
-	};
-
-	public static final Comparator<GamesInProgress.Info> lastPlayedComparator = new Comparator<GamesInProgress.Info>() {
-		@Override
-		public int compare(GamesInProgress.Info lhs, GamesInProgress.Info rhs ) {
-			return (int)Math.signum( rhs.lastPlayed - lhs.lastPlayed );
-		}
-	};
 }

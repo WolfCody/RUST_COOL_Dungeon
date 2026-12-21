@@ -44,3 +44,28 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
     }
     next
 }
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_GamesInProgress_nativeCatalog(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    metadata: JLongArray<'_>,
+    recent: jboolean,
+) -> jlong {
+    use dungeon_core::save_index::{catalog, MAX_SLOTS};
+    let mut records = [0i64; MAX_SLOTS * 2];
+    if metadata.is_null() {
+        return 0;
+    }
+    let Ok(len) = env.get_array_length(&metadata) else {
+        return 0;
+    };
+    let Some(data) = records.get_mut(..len as usize) else {
+        return 0;
+    };
+    if env.get_long_array_region(&metadata, 0, data).is_err() {
+        return 0;
+    }
+    catalog(data, recent != 0).unwrap_or(0) as jlong
+}

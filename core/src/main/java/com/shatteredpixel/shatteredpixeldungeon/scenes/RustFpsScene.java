@@ -523,9 +523,10 @@ public final class RustFpsScene extends PixelScene {
     /** Start a fresh run and switch to FPS after the real first floor is generated. */
     public static void startNewRunFromTitle() {
         launchFpsAfterGeneratedFloor = false;
-        if (GamesInProgress.checkAll().isEmpty()) {
+        GamesInProgress.Catalog catalog = GamesInProgress.catalog();
+        if (catalog.games.isEmpty() && catalog.unavailable == 0 && catalog.firstEmpty > 0) {
             GamesInProgress.selectedClass = null;
-            GamesInProgress.curSlot = 1;
+            GamesInProgress.curSlot = catalog.firstEmpty;
             launchNewRunOnFirstFloor = true;
             ShatteredPixelDungeon.switchScene(HeroSelectScene.class);
         } else {

@@ -51,6 +51,7 @@ pub mod rng;
 pub mod room_layout;
 pub mod room_placement;
 pub mod rose_quest;
+pub mod save_index;
 pub mod scheduler;
 pub mod settings;
 pub mod shadow_casting;

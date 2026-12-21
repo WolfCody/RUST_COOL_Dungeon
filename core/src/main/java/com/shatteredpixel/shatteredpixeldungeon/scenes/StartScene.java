@@ -87,9 +87,10 @@ public class StartScene extends PixelScene {
 		align(title);
 		add(title);
 		
-		ArrayList<GamesInProgress.Info> games = GamesInProgress.checkAll();
+		GamesInProgress.Catalog catalog = GamesInProgress.catalog();
+		ArrayList<GamesInProgress.Info> games = catalog.games;
 		
-		int slotCount = Math.min(GamesInProgress.MAX_SLOTS, games.size()+1);
+		int slotCount = games.size() + Integer.bitCount(catalog.unavailable) + (catalog.firstEmpty > 0 ? 1 : 0);
 		int slotGap = 10 - slotCount;
 		int slotsHeight = slotCount*SLOT_HEIGHT + (slotCount-1)* slotGap;
 		slotsHeight += 14;
@@ -123,9 +124,21 @@ public class StartScene extends PixelScene {
 			
 		}
 		
-		if (games.size() < GamesInProgress.MAX_SLOTS){
+		for (int slot = 1; slot <= GamesInProgress.MAX_SLOTS; slot++) {
+			if ((catalog.unavailable & (1 << slot)) == 0) continue;
+			StyledButton locked = new StyledButton(Chrome.Type.GREY_BUTTON_TR,
+					Messages.get(StartScene.class, "unavailable", slot), 7);
+			locked.textColor(0xFFCE7E);
+			locked.active = false;
+			locked.setRect(slotLeft, yPos, rowWidth, rowHeight);
+			align(locked);
+			add(locked);
+			yPos += rowHeight + slotGap;
+		}
+
+		if (catalog.firstEmpty > 0) {
 			SaveSlotButton newGame = new SaveSlotButton();
-			newGame.set(GamesInProgress.firstEmpty());
+			newGame.set(catalog.firstEmpty);
 			newGame.setRect(slotLeft, yPos, rowWidth, rowHeight);
 			yPos += rowHeight + slotGap;
 			align(newGame);
@@ -372,6 +385,10 @@ public class StartScene extends PixelScene {
 		@Override
 		protected void onClick() {
 			if (newGame) {
+				if (GamesInProgress.firstEmpty() != slot) {
+					ShatteredPixelDungeon.seamlessResetScene();
+					return;
+				}
 				GamesInProgress.selectedClass = null;
 				GamesInProgress.curSlot = slot;
 				ShatteredPixelDungeon.switchScene(HeroSelectScene.class);

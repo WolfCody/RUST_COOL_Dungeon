@@ -1501,7 +1501,12 @@ public class GameScene extends PixelScene {
 			@Override
 			protected void onClick() {
 				GamesInProgress.selectedClass = Dungeon.hero.heroClass;
-				GamesInProgress.curSlot = GamesInProgress.firstEmpty();
+				int slot = GamesInProgress.firstEmpty();
+				if (slot <= 0) {
+					ShatteredPixelDungeon.switchScene(StartScene.class);
+					return;
+				}
+				GamesInProgress.curSlot = slot;
 				ShatteredPixelDungeon.switchScene(HeroSelectScene.class);
 			}
 

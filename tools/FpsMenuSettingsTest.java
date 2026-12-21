@@ -12,6 +12,8 @@ import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.WatchIcons;
 import com.shatteredpixel.shatteredpixeldungeon.items.F1;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
+import com.watabou.utils.FileUtils;
+import com.watabou.utils.Bundle;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.shatteredpixel.shatteredpixeldungeon.ui.OperatorPortrait;
@@ -177,6 +179,35 @@ public final class FpsMenuSettingsTest {
         }
     }
 
+    private static void saveSafety() throws Exception {
+        String nested = "recovery/depth/test.dat";
+        Bundle old = new Bundle();
+        old.put("version", 1);
+        FileUtils.bundleToFile(nested + ".spdtmp", old);
+        check(FileUtils.cleanTempFiles("recovery"), "nested recovery missed");
+        check(FileUtils.bundleFromFile(nested).getInt("version") == 1, "first save lost");
+        old.put("version", 2);
+        FileUtils.bundleToFile(nested, old);
+        FileUtils.overwriteFile(nested + ".spdtmp", 4);
+        FileUtils.cleanTempFiles("recovery");
+        check(FileUtils.bundleFromFile(nested).getInt("version") == 2, "bad temp replaced save");
+
+        FileUtils.bundleToFile(GamesInProgress.gameFile(2), old);
+        FileUtils.overwriteFile(GamesInProgress.gameFile(3), 4);
+        FileUtils.overwriteFile(GamesInProgress.gameFile(4) + ".spdtmp", 4);
+        FileUtils.overwriteFile(GamesInProgress.gameFile(5), 1);
+        for (int i = 2; i <= 5; i++) GamesInProgress.setUnknown(i);
+        var list = GamesInProgress.catalog();
+        check(list.firstEmpty == 5 && list.unavailable == 28, "overwriting unavailable saves");
+        for (int i = 5; i <= GamesInProgress.MAX_SLOTS; i++) GamesInProgress.set(i);
+        check(GamesInProgress.firstEmpty() == -1, "full list accepted new game");
+        for (int i = 2; i <= GamesInProgress.MAX_SLOTS; i++) {
+            FileUtils.deleteFile(GamesInProgress.gameFile(i));
+            GamesInProgress.setUnknown(i);
+        }
+        FileUtils.deleteFile(GamesInProgress.gameFile(4) + ".spdtmp");
+    }
+
     public static void main(String[] args) throws Exception {
         boot(args[0]);
         for (int expected : new int[]{720,960,1280,480}) {
@@ -192,6 +223,7 @@ public final class FpsMenuSettingsTest {
         GamesInProgress.selectedClass = HeroClass.WOLF_OPERATOR;
         initFloor(1, 1024);
         GamesInProgress.set(1);
+        saveSafety();
         HeroSelectScene roster = new HeroSelectScene();
         scene(roster);
         field(Game.class, "sceneClass").set(null, roster.getClass());
