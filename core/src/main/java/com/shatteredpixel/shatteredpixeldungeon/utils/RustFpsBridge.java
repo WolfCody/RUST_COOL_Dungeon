@@ -640,6 +640,18 @@ public final class RustFpsBridge implements AutoCloseable {
         return handle != 0L ? nativeCampaignLoadout(handle) : null;
     }
 
+    private static native int[] nativeFieldTreePreview(int operatorId);
+
+    /** Read-only training metadata for the roster. No live session or Hero required. */
+    public static int[] previewFieldTree(int operatorId) {
+        RustLibrary.ensureLoaded();
+        int[] result = nativeFieldTreePreview(operatorId);
+        if (result == null || result.length != 109) {
+            throw new IllegalArgumentException("Invalid field training profile " + operatorId);
+        }
+        return result;
+    }
+
     private static native int[] nativeFieldTree(long handle, int level, int saved, int buy);
 
     public int[] fieldTree(com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero owner, int buy) {

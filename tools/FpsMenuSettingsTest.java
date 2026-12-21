@@ -136,6 +136,24 @@ public final class FpsMenuSettingsTest {
     }
 
     private static void operators() {
+        String[] russian = {"Бур","Искра","Шорох","Полярка","Срез","Иней","волк-оператор"};
+        String[] english = {"Bore","Spark","Rustle","Polar","Shear","Rime","wolf operator"};
+        for (Languages lang : Languages.values()) {
+            Messages.setup(lang);
+            for (HeroClass role : HeroClass.values()) {
+                String expected = (lang == Languages.RUSSIAN ? russian : english)[role.ordinal()];
+                check(expected.equals(role.title()), "legacy class title in " + lang + " " + role);
+                check(role.desc().split("\n\n").length == 3 && !role.shortDesc().isEmpty(),
+                        "translated roster " + lang + " " + role);
+                for (int i=0; i<15; i++) {
+                    String node = com.shatteredpixel.shatteredpixeldungeon.ui.OperatorTraining.name(role,i);
+                    check(!node.contains(Messages.NO_TEXT_FOUND), "missing training node " + lang);
+                }
+                check(!Messages.get(WndHeroInfo.class,"training").contains(Messages.NO_TEXT_FOUND),
+                        "missing profile tab " + lang);
+            }
+        }
+        Messages.setup(Languages.ENGLISH);
         var colors = new java.util.HashSet<Integer>();
         for (int mode : new int[]{8,9,11,17}) {
             float[] packet = com.shatteredpixel.shatteredpixeldungeon.utils.RustTitleBridge.layout(
@@ -160,6 +178,12 @@ public final class FpsMenuSettingsTest {
                 bridge.bindOperator(role.operatorId, null);
                 var owner = com.shatteredpixel.shatteredpixeldungeon.Dungeon.hero;
                 owner.lvl=1;
+                int[] preview = RustFpsBridge.previewFieldTree(role.operatorId);
+                check(java.util.Arrays.equals(preview, bridge.fieldTree(owner,-1)), "preview mismatch");
+                check(preview[0]==0 && preview[1]==1 && owner.fpsTraining==0, "fresh training preview");
+                int focus=0;
+                for (int i=0;i<15;i++) focus+=preview[2+7*i+6];
+                check(focus==2, "two specialties per operator");
                 check(bridge.fieldTree(owner,3)[0]==0,"locked node");
                 check(bridge.fieldTree(owner,0)[0]==1,"first point");
                 check(bridge.fieldTree(owner,0)[1]==0 && owner.fpsTraining==1,"budget");
@@ -328,16 +352,33 @@ public final class FpsMenuSettingsTest {
             var badge = (com.watabou.noosa.Image)field(row.getClass(), "classIcon").get(row);
             check(Math.abs(badge.width()-16) < .1f && badge.x < 160, "ranking avatar overflow");
             row.destroy();
-            var info = new WndHeroInfo(hero);
-            roster.add(info);
-            info.select(1);
-            info.select(0);
-            info.onBackPressed();
+            for (Languages lang : new Languages[]{Languages.RUSSIAN, Languages.ENGLISH}) {
+                Messages.setup(lang);
+                var info = new WndHeroInfo(hero);
+                roster.add(info);
+                info.select(1);
+                var pane = (com.shatteredpixel.shatteredpixeldungeon.ui.ScrollPane)
+                        field(info.getClass(), "trainingPane").get(info);
+                var content = pane.content();
+                var rims = (com.watabou.noosa.ColorBlock[])field(content.getClass(),"rims").get(content);
+                var detail = (com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock)
+                        field(content.getClass(),"detail").get(content);
+                check(pane.visible && pane.active && rims.length==15, "field tree tab");
+                for (int i=0;i<rims.length;i++) {
+                    pane.onClick(rims[i].x+4,rims[i].y+4);
+                    String name=com.shatteredpixel.shatteredpixeldungeon.ui.OperatorTraining.name(hero,i);
+                    check(detail.text().startsWith(name), "preview selection " + hero + " " + i);
+                    check(detail.bottom()<=content.height(), "skill description clipped");
+                }
+                info.select(0);
+                check(!pane.visible && !pane.active, "hidden training tab");
+                info.onBackPressed();
+            }
         }
         var challenges = new WndChallenges(0, false);
         roster.add(challenges);
         challenges.onBackPressed();
-        System.out.println("PASS shared Rust skin, profile tabs and challenges");
+        System.out.println("PASS shared Rust skin, all operator profiles, field tree preview and challenges");
         var saved = GamesInProgress.check(1);
         var details = new WndGameInProgress(1);
         roster.add(details);

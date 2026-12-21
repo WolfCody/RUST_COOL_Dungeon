@@ -543,7 +543,7 @@ public class Hero extends Char {
 	}
 	
 	public String className() {
-		return subClass == null || subClass == HeroSubClass.NONE ? heroClass.title() : subClass.title();
+		return heroClass.title();
 	}
 
 	@Override

@@ -11,10 +11,7 @@ import com.watabou.noosa.Game;
 
 /** Campaign overlay. Node order, prices, links, ranks and effects all come from Rust. */
 final class OperatorTreeWindow extends Window {
-    private static final Icons[] ICONS = {Icons.TALENT, Icons.CONTROLLER, Icons.CHALLENGE_COLOR,
-        Icons.TARGET, Icons.SKULL, Icons.SNAKE, Icons.SACRIFICE_ALTAR, Icons.COMPASS,
-        Icons.MAGNIFY, Icons.ARROW, Icons.REPEAT, Icons.SLEEP, Icons.ALERT, Icons.ENERGY_SML, Icons.GRASS};
-    private final Node[] nodes = new Node[ICONS.length];
+    private final Node[] nodes = new Node[OperatorTraining.COUNT];
     private final ColorBlock[] links = new ColorBlock[nodes.length];
     private final RenderedTextBlock title = PixelScene.renderTextBlock(8);
     private final RenderedTextBlock detail = PixelScene.renderTextBlock(7);
@@ -106,14 +103,14 @@ final class OperatorTreeWindow extends Window {
     }
 
     private String name(int i) {
-        return label(i==0 ? "role"+hero.heroClass.operatorId : "node"+i);
+        return OperatorTraining.name(hero.heroClass, i);
     }
 
     private void refresh() {
         title.text(hero.heroClass.title()+"   /   "+label("points",data[1]));
         title.setPos((width-title.width())/2, 2);
         int rank=get(selected,3), gate=lockedBy(), step=get(selected,5);
-        String unit=selected==9 ? label("cm") : "%";
+        String unit=OperatorTraining.unit(selected);
         String delta=rank*step+unit+(rank==2 ? "" : " > "+((rank+1)*step)+unit);
         detail.text(name(selected)+"   "+delta+"   ["+rank+"/2]",width-4);
         detail.setPos((width-detail.width())/2, height-43);
@@ -149,7 +146,7 @@ final class OperatorTreeWindow extends Window {
             rim=block(x,y,size,size);
             fill=block(x+1,y+1,size-2,size-2);
             if (get(i,6)==1) block(x+2,y+1,size-4,2).hardlight(0x73ffe0);
-            icon=i==0 ? OperatorPortrait.badge(hero.heroClass) : Icons.get(ICONS[i]);
+            icon=OperatorTraining.icon(hero.heroClass, i);
             icon.scale.set(Math.min((size-5)/icon.width, (size-5)/icon.height));
             icon.x=cx(i)-icon.width()/2;
             icon.y=cy(i)-icon.height()/2-1;

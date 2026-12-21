@@ -132,6 +132,31 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         as jboolean
 }
 
+/// Preview a fresh operator's tree without creating a session or touching a save.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeFieldTreePreview(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    id: jint,
+) -> jintArray {
+    let Some(tree) = dungeon_fps::field_tree::FieldTree::load(id, 1, 0, -1) else {
+        return std::ptr::null_mut();
+    };
+    tree_panel(&env, tree)
+}
+
+fn tree_panel(env: &JNIEnv<'_>, tree: dungeon_fps::field_tree::FieldTree) -> jintArray {
+    let panel = tree.panel();
+    let Ok(out) = env.new_int_array(panel.len() as jint) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_int_array_region(&out, 0, &panel).is_err() {
+        return std::ptr::null_mut();
+    }
+    out.into_raw()
+}
+
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeFieldTree(
@@ -153,15 +178,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     else {
         return std::ptr::null_mut();
     };
-    let panel = tree.panel();
-    let Ok(out) = env.new_int_array(panel.len() as jint) else {
-        return std::ptr::null_mut();
-    };
-    if env.set_int_array_region(&out, 0, &panel).is_err() {
-        return std::ptr::null_mut();
+    let out = tree_panel(&env, tree);
+    if !out.is_null() {
+        session.runtime.field_tree = tree;
     }
-    session.runtime.field_tree = tree;
-    out.into_raw()
+    out
 }
 
 #[cfg(test)]

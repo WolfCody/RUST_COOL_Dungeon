@@ -21,328 +21,206 @@
 
 package com.shatteredpixel.shatteredpixeldungeon.windows;
 
-import com.shatteredpixel.shatteredpixeldungeon.ui.OperatorPortrait;
-import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSprite;
-import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
-import com.shatteredpixel.shatteredpixeldungeon.Badges;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
-import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroSubClass;
-import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Talent;
-import com.shatteredpixel.shatteredpixeldungeon.actors.hero.abilities.ArmorAbility;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
-import com.shatteredpixel.shatteredpixeldungeon.ui.IconButton;
+import com.shatteredpixel.shatteredpixeldungeon.ui.ScrollPane;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
+import com.shatteredpixel.shatteredpixeldungeon.ui.OperatorPortrait;
+import com.shatteredpixel.shatteredpixeldungeon.ui.OperatorTraining;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
-import com.shatteredpixel.shatteredpixeldungeon.ui.TalentButton;
-import com.shatteredpixel.shatteredpixeldungeon.ui.TalentsPane;
-import com.watabou.noosa.Game;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
+import com.watabou.noosa.ColorBlock;
 import com.watabou.noosa.Image;
 import com.watabou.noosa.ui.Component;
-import com.watabou.utils.DeviceCompat;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-
+/** The roster describes the real-time field unit and its Rust training tree. */
 public class WndHeroInfo extends WndTabbed {
-
-	private HeroInfoTab heroInfo;
-	private TalentInfoTab talentInfo;
-	private SubclassInfoTab subclassInfo;
-	private ArmorAbilityInfoTab abilityInfo;
-
-	private static int WIDTH = 120;
-	private static int MIN_HEIGHT = 125;
-	private static int MARGIN = 2;
-
-	public WndHeroInfo( HeroClass cl ){
-
-		Image tabIcon = Icons.get(Icons.TARGET);
-
-		int finalHeight = MIN_HEIGHT;
-
-		heroInfo = new HeroInfoTab(cl);
-		add(heroInfo);
-		heroInfo.setSize(WIDTH, MIN_HEIGHT);
-		finalHeight = (int)Math.max(finalHeight, heroInfo.height());
-
-		add( new IconTab( tabIcon ){
-			@Override
-			protected void select(boolean value) {
-				super.select(value);
-				heroInfo.visible = heroInfo.active = value;
-			}
-		});
-
-		talentInfo = new TalentInfoTab(cl);
-		add(talentInfo);
-		talentInfo.setSize(WIDTH, MIN_HEIGHT);
-		finalHeight = (int)Math.max(finalHeight, talentInfo.height());
-
-		add( new IconTab( Icons.get(Icons.TALENT) ){
-			@Override
-			protected void select(boolean value) {
-				super.select(value);
-				talentInfo.visible = talentInfo.active = value;
-			}
-		});
-
-		if (Badges.isUnlocked(Badges.Badge.BOSS_SLAIN_2) || DeviceCompat.isDebug()) {
-			subclassInfo = new SubclassInfoTab(cl);
-			add(subclassInfo);
-			subclassInfo.setSize(WIDTH, MIN_HEIGHT);
-			finalHeight = (int)Math.max(finalHeight, subclassInfo.height());
-
-			add(new IconTab(new ItemSprite(ItemSpriteSheet.MASK, null)) {
-				@Override
-				protected void select(boolean value) {
-					super.select(value);
-					subclassInfo.visible = subclassInfo.active = value;
-				}
-			});
-		}
-
-		if (Badges.isUnlocked(Badges.Badge.BOSS_SLAIN_4) || DeviceCompat.isDebug()) {
-			abilityInfo = new ArmorAbilityInfoTab(cl);
-			add(abilityInfo);
-			abilityInfo.setSize(WIDTH, MIN_HEIGHT);
-			finalHeight = (int)Math.max(finalHeight, abilityInfo.height());
-
-			add(new IconTab(new ItemSprite(ItemSpriteSheet.CROWN, null)) {
-				@Override
-				protected void select(boolean value) {
-					super.select(value);
-					abilityInfo.visible = abilityInfo.active = value;
-				}
-			});
-		}
-
-		resize(WIDTH, finalHeight);
-
-		layoutTabs();
-		talentInfo.layout();
-
-		select(0);
-
-	}
-
-	@Override
-	public void offset(int xOffset, int yOffset) {
-		super.offset(xOffset, yOffset);
-		talentInfo.layout();
-	}
-
-	private static class HeroInfoTab extends Component {
-
-		private RenderedTextBlock title;
-		private RenderedTextBlock[] info;
-		private Image[] icons;
-
-		public HeroInfoTab(HeroClass cls){
-			super();
-			title = PixelScene.renderTextBlock(Messages.titleCase(cls.title()), 9);
-			title.hardlight(OperatorPortrait.accent(cls));
-			add(title);
-
-			String[] desc_entries = cls.desc().split("\n\n");
-
-			info = new RenderedTextBlock[desc_entries.length];
-
-			for (int i = 0; i < desc_entries.length; i++){
-				info[i] = PixelScene.renderTextBlock(desc_entries[i], 6);
-				add(info[i]);
-			}
-
-			icons = new Image[info.length];
-			for (int i = 0; i < icons.length; i++) {
-				icons[i] = i == 0 ? OperatorPortrait.badge(cls)
-						: Icons.get(i == 1 ? Icons.TARGET : Icons.INFO);
-			}
-			for (Image im : icons) {
-				add(im);
-			}
-
-		}
-
-		@Override
-		protected void layout() {
-			super.layout();
-
-			title.setPos((width-title.width())/2, MARGIN);
-
-			float pos = title.bottom()+4*MARGIN;
-
-			for (int i = 0; i < info.length; i++){
-				info[i].maxWidth((int)width - 20);
-				info[i].setPos(20, pos);
-
-				icons[i].x = (20-icons[i].width())/2;
-				icons[i].y = info[i].top() + (info[i].height() - icons[i].height())/2;
-				PixelScene.align(icons[i]);
-
-				pos = info[i].bottom() + 4*MARGIN;
-			}
-
-			height = Math.max(height, pos - 4*MARGIN);
-
-		}
-	}
-
-	private static class TalentInfoTab extends Component {
-
-		private RenderedTextBlock title;
-		private RenderedTextBlock message;
-		private TalentsPane talentPane;
-
-		public TalentInfoTab( HeroClass cls ){
-			super();
-			title = PixelScene.renderTextBlock(Messages.titleCase(Messages.get(WndHeroInfo.class, "talents")), 9);
-			title.hardlight(OperatorPortrait.accent(cls));
-			add(title);
-
-			message = PixelScene.renderTextBlock(Messages.get(WndHeroInfo.class, "talents_msg"), 6);
-			add(message);
-
-			ArrayList<LinkedHashMap<Talent, Integer>> talents = new ArrayList<>();
-			Talent.initClassTalents(cls, talents);
-			talents.get(2).clear(); //we show T3 talents with subclasses
-
-			talentPane = new TalentsPane(TalentButton.Mode.INFO, talents);
-			add(talentPane);
-		}
-
-		@Override
-		protected void layout() {
-			super.layout();
-
-			title.setPos((width-title.width())/2, MARGIN);
-			message.maxWidth((int)width);
-			message.setPos(0, title.bottom()+4*MARGIN);
-
-			talentPane.setRect(0, message.bottom() + 3*MARGIN, width, 85);
-
-			height = Math.max(height, talentPane.bottom());
-		}
-	}
-
-	private static class SubclassInfoTab extends Component {
-
-		private RenderedTextBlock title;
-		private RenderedTextBlock message;
-		private RenderedTextBlock[] subClsDescs;
-		private IconButton[] subClsInfos;
-
-		public SubclassInfoTab( HeroClass cls ){
-			super();
-			title = PixelScene.renderTextBlock(Messages.titleCase(Messages.get(WndHeroInfo.class, "subclasses")), 9);
-			title.hardlight(OperatorPortrait.accent(cls));
-			add(title);
-
-			message = PixelScene.renderTextBlock(Messages.get(WndHeroInfo.class, "subclasses_msg"), 6);
-			add(message);
-
-			HeroSubClass[] subClasses = cls.subClasses();
-
-			subClsDescs = new RenderedTextBlock[subClasses.length];
-			subClsInfos = new IconButton[subClasses.length];
-
-			for (int i = 0; i < subClasses.length; i++){
-				subClsDescs[i] = PixelScene.renderTextBlock(subClasses[i].shortDesc(), 6);
-				int finalI = i;
-				subClsInfos[i] = new IconButton( Icons.get(Icons.INFO) ){
-					@Override
-					protected void onClick() {
-						Game.scene().addToFront(new WndInfoSubclass(cls, subClasses[finalI]));
-					}
-				};
-				add(subClsDescs[i]);
-				add(subClsInfos[i]);
-			}
-
-		}
-
-		@Override
-		protected void layout() {
-			super.layout();
-
-			title.setPos((width-title.width())/2, MARGIN);
-			message.maxWidth((int)width);
-			message.setPos(0, title.bottom()+4*MARGIN);
-
-			float pos = message.bottom()+4*MARGIN;
-
-			for (int i = 0; i < subClsDescs.length; i++){
-				subClsDescs[i].maxWidth((int)width - 20);
-				subClsDescs[i].setPos(0, pos);
-
-				subClsInfos[i].setRect(width-20, subClsDescs[i].top() + (subClsDescs[i].height()-20)/2, 20, 20);
-
-				pos = subClsDescs[i].bottom() + 4*MARGIN;
-			}
-
-			height = Math.max(height, pos - 4*MARGIN);
-
-		}
-	}
-
-	private static class ArmorAbilityInfoTab extends Component {
-
-		private RenderedTextBlock title;
-		private RenderedTextBlock message;
-		private RenderedTextBlock[] abilityDescs;
-		private IconButton[] abilityInfos;
-
-		public ArmorAbilityInfoTab(HeroClass cls){
-			super();
-			title = PixelScene.renderTextBlock(Messages.titleCase(Messages.get(WndHeroInfo.class, "abilities")), 9);
-			title.hardlight(OperatorPortrait.accent(cls));
-			add(title);
-
-			message = PixelScene.renderTextBlock(Messages.get(WndHeroInfo.class, "abilities_msg"), 6);
-			add(message);
-
-			ArmorAbility[] abilities = cls.armorAbilities();
-
-			abilityDescs = new RenderedTextBlock[abilities.length];
-			abilityInfos = new IconButton[abilities.length];
-
-			for (int i = 0; i < abilities.length; i++){
-				abilityDescs[i] = PixelScene.renderTextBlock(abilities[i].shortDesc(), 6);
-				int finalI = i;
-				abilityInfos[i] = new IconButton( Icons.get(Icons.INFO) ){
-					@Override
-					protected void onClick() {
-						Game.scene().addToFront(new WndInfoArmorAbility(cls, abilities[finalI]));
-					}
-				};
-				add(abilityDescs[i]);
-				add(abilityInfos[i]);
-			}
-
-		}
-
-		@Override
-		protected void layout() {
-			super.layout();
-
-			title.setPos((width-title.width())/2, MARGIN);
-			message.maxWidth((int)width);
-			message.setPos(0, title.bottom()+4*MARGIN);
-
-			float pos = message.bottom()+4*MARGIN;
-
-			for (int i = 0; i < abilityDescs.length; i++){
-				abilityDescs[i].maxWidth((int)width - 20);
-				abilityDescs[i].setPos(0, pos);
-
-				abilityInfos[i].setRect(width-20, abilityDescs[i].top() + (abilityDescs[i].height()-20)/2, 20, 20);
-
-				pos = abilityDescs[i].bottom() + 4*MARGIN;
-			}
-
-			height = Math.max(height, pos - 4*MARGIN);
-
-		}
-	}
-
+    private static final int WIDTH = 120, MIN_HEIGHT = 125, MARGIN = 3;
+
+    private static String label(String key, Object... args) {
+        return Messages.get(WndHeroInfo.class, key, args);
+    }
+
+    private final ScrollPane profilePane, trainingPane;
+
+    public WndHeroInfo(HeroClass hero) {
+        HeroInfoTab profile = new HeroInfoTab(hero);
+        TrainingInfoTab training = new TrainingInfoTab(hero);
+        profile.setSize(WIDTH-2, MIN_HEIGHT);
+        training.setSize(WIDTH-2, MIN_HEIGHT);
+        profilePane = new ScrollPane(profile);
+        trainingPane = new ScrollPane(training) {
+            @Override public void onClick(float x, float y) {
+                training.chooseAt(x, y);
+            }
+        };
+        add(profilePane);
+        add(trainingPane);
+        add(new LabeledTab(label("profile")) {
+            @Override protected void select(boolean value) {
+                super.select(value);
+                profilePane.visible = profilePane.active = value;
+            }
+        });
+        add(new LabeledTab(label("training")) {
+            @Override protected void select(boolean value) {
+                super.select(value);
+                trainingPane.visible = trainingPane.active = value;
+            }
+        });
+        int available = PixelScene.uiCamera.height-tabHeight()-chrome.marginTop()-6;
+        int contentHeight = (int)Math.ceil(Math.max(profile.height(), training.height()));
+        resize(WIDTH, Math.max(32, Math.min(contentHeight, available)));
+        profilePane.setRect(0,0,WIDTH-2,height);
+        trainingPane.setRect(0,0,WIDTH-2,height);
+        layoutTabs();
+        select(0);
+    }
+
+    @Override public void offset(int xOffset, int yOffset) {
+        super.offset(xOffset, yOffset);
+        profilePane.setPos(0,0);
+        trainingPane.setPos(0,0);
+    }
+
+    private static class HeroInfoTab extends Component {
+        private final RenderedTextBlock title;
+        private final RenderedTextBlock[] info;
+        private final Image[] icons;
+
+        HeroInfoTab(HeroClass hero) {
+            title = PixelScene.renderTextBlock(Messages.titleCase(hero.title()), 9);
+            title.hardlight(OperatorPortrait.accent(hero));
+            add(title);
+            String[] entries = hero.desc().split("\n\n");
+            info = new RenderedTextBlock[entries.length];
+            icons = new Image[entries.length];
+            for (int i=0; i<entries.length; i++) {
+                info[i] = PixelScene.renderTextBlock(entries[i], 6);
+                icons[i] = i == 0 ? OperatorPortrait.badge(hero)
+                        : Icons.get(i == 1 ? Icons.TARGET : Icons.INFO);
+                add(icons[i]);
+                add(info[i]);
+            }
+        }
+
+        @Override protected void layout() {
+            title.setPos((width-title.width())/2, MARGIN);
+            float top = title.bottom()+2*MARGIN;
+            for (int i=0; i<info.length; i++) {
+                info[i].maxWidth((int)width-22);
+                info[i].setPos(20, top);
+                icons[i].x = (20-icons[i].width())/2;
+                icons[i].y = top+(info[i].height()-icons[i].height())/2;
+                PixelScene.align(icons[i]);
+                top = info[i].bottom()+2*MARGIN;
+            }
+            height = Math.max(height, top);
+        }
+    }
+
+    private static class TrainingInfoTab extends Component {
+        private static final int NODES = OperatorTraining.COUNT;
+        private static final int SIDE = 16, ROW = 18;
+        private static final int TEAL = 0x71ECD3, BORDER = 0x3D5C62;
+        private final HeroClass hero;
+        private final int[] data;
+        private final RenderedTextBlock title, intro, detail;
+        private final ColorBlock[] links = new ColorBlock[NODES];
+        private final ColorBlock[] rims = new ColorBlock[NODES];
+        private final ColorBlock[] fills = new ColorBlock[NODES];
+        private final Image[] icons = new Image[NODES];
+        private int selected;
+
+        TrainingInfoTab(HeroClass hero) {
+            this.hero = hero;
+            data = RustFpsBridge.previewFieldTree(hero.operatorId);
+            title = PixelScene.renderTextBlock(label("training_title"), 9);
+            title.hardlight(OperatorPortrait.accent(hero));
+            intro = PixelScene.renderTextBlock(label("training_intro"), 6);
+            detail = PixelScene.renderTextBlock(6);
+            add(title);
+            add(intro);
+            for (int i=1; i<NODES; i++) {
+                links[i] = new ColorBlock(1, 1, 0xFFFFFFFF);
+                add(links[i]);
+            }
+            for (int i=0; i<NODES; i++) {
+                rims[i] = new ColorBlock(SIDE, SIDE, 0xFFFFFFFF);
+                fills[i] = new ColorBlock(SIDE-2, SIDE-2, 0xFFFFFFFF);
+                add(rims[i]);
+                add(fills[i]);
+                icons[i] = OperatorTraining.icon(hero, i);
+                icons[i].scale.set((SIDE-4f)/Math.max(icons[i].width, icons[i].height));
+                add(icons[i]);
+            }
+            add(detail);
+        }
+
+        private int get(int node, int column) { return data[2+7*node+column]; }
+        private float cx(int node) { return SIDE/2f+MARGIN+get(node,1)*(width-SIDE-2*MARGIN)/8f; }
+        private float cy(int node) { return intro.bottom()+MARGIN+SIDE/2f+get(node,2)*ROW; }
+
+        private String description(int node) {
+            String unit = OperatorTraining.unit(node);
+            int step = get(node,5);
+            String result = OperatorTraining.name(hero,node)+"\n"+label("training_ranks",step+unit,2*step+unit);
+            int parent = get(node,0);
+            if (parent >= 0) result += "\n"+label("training_requires",OperatorTraining.name(hero,parent));
+            if (get(node,6) != 0) result += "\n"+label("training_focus");
+            return result;
+        }
+
+        void chooseAt(float x, float y) {
+            for (int i=0; i<NODES; i++) {
+                if (x>=rims[i].x && x<rims[i].x+SIDE && y>=rims[i].y && y<rims[i].y+SIDE) {
+                    selected=i;
+                    refresh();
+                    return;
+                }
+            }
+        }
+
+        private void refresh() {
+            int path = 0;
+            for (int i=selected; i>=0; i=get(i,0)) path |= 1<<i;
+            for (int i=0; i<NODES; i++) {
+                if (i!=0) links[i].hardlight((path & (1<<i))!=0 ? TEAL : BORDER);
+                rims[i].hardlight(i==selected ? 0xFFFFFF : get(i,6)!=0 ? TEAL : BORDER);
+                fills[i].hardlight(i==selected ? 0x28564F : 0x14282C);
+            }
+            detail.text(description(selected),(int)width-2*MARGIN);
+            detail.setPos(MARGIN,cy(14)+SIDE/2f+2*MARGIN);
+        }
+
+        @Override protected void layout() {
+            title.setPos((width-title.width())/2,MARGIN);
+            intro.maxWidth((int)width-2*MARGIN);
+            intro.setPos(MARGIN,title.bottom()+MARGIN);
+            for (int i=1; i<NODES; i++) {
+                int parent=get(i,0);
+                float x=cx(i), y=cy(i), px=cx(parent), py=cy(parent);
+                links[i].size(1+Math.abs(x-px),1+Math.abs(y-py));
+                links[i].x=Math.min(x,px);
+                links[i].y=Math.min(y,py);
+            }
+            for (int i=0; i<NODES; i++) {
+                rims[i].x=cx(i)-SIDE/2f;
+                rims[i].y=cy(i)-SIDE/2f;
+                fills[i].x=rims[i].x+1;
+                fills[i].y=rims[i].y+1;
+                icons[i].x=cx(i)-icons[i].width()/2f;
+                icons[i].y=cy(i)-icons[i].height()/2f;
+                PixelScene.align(icons[i]);
+            }
+            float max = 0;
+            for (int i=0; i<NODES; i++) {
+                detail.text(description(i),(int)width-2*MARGIN);
+                max=Math.max(max,detail.height());
+            }
+            refresh();
+            height=Math.max(height,detail.top()+max+MARGIN);
+        }
+    }
 }
