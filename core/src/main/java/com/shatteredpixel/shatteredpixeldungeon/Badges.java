@@ -228,13 +228,30 @@ public class Badges {
 			this.type = type;
 		}
 
-		public String title(){
-			return Messages.get(this, name()+".title");
-		}
+        // Achievement IDs and unlock criteria remain part of the save contract.
+        private HeroClass unlockedOperator() {
+            switch (this) {
+                case UNLOCK_MAGE: return HeroClass.MAGE;
+                case UNLOCK_ROGUE: return HeroClass.ROGUE;
+                case UNLOCK_HUNTRESS: return HeroClass.HUNTRESS;
+                case UNLOCK_DUELIST: return HeroClass.DUELIST;
+                case UNLOCK_CLERIC: return HeroClass.CLERIC;
+                default: return null;
+            }
+        }
 
-		public String desc(){
-			return Messages.get(this, name()+".desc");
-		}
+        public String title(){
+            HeroClass operator = unlockedOperator();
+            return operator == null ? Messages.get(this, name()+".title")
+                    : Messages.get(Badges.class, "operator_unlocked", Messages.titleCase(operator.title()));
+        }
+
+        public String desc(){
+            HeroClass operator = unlockedOperator();
+            return operator == null ? Messages.get(this, name()+".desc")
+                    : operator.unlockRequirement().replace("_", "");
+        }
+
 	}
 	
 	private static HashSet<Badge> global;

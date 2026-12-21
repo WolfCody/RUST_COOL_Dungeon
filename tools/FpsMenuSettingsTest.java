@@ -151,6 +151,12 @@ public final class FpsMenuSettingsTest {
                 }
                 check(!Messages.get(WndHeroInfo.class,"training").contains(Messages.NO_TEXT_FOUND),
                         "missing profile tab " + lang);
+                if (role.ordinal() >= 1 && role.ordinal() <= 5) {
+                    var badge = com.shatteredpixel.shatteredpixeldungeon.Badges.Badge.valueOf("UNLOCK_"+role.name());
+                    check(badge.title().contains(Messages.titleCase(role.title()))
+                            && badge.desc().equals(role.unlockRequirement().replace("_","")),
+                            "legacy unlock announcement " + lang + " " + role);
+                }
             }
         }
         Messages.setup(Languages.ENGLISH);

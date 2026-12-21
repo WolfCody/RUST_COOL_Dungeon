@@ -390,8 +390,12 @@ public enum HeroClass {
 		}
 	}
 	
+    public String unlockRequirement() {
+        return Messages.get(HeroClass.class, name()+"_unlock");
+    }
+
 	public String unlockMsg() {
-		return shortDesc() + "\n\n" + Messages.get(HeroClass.class, name()+"_unlock");
+		return shortDesc() + "\n\n" + unlockRequirement();
 	}
 
 }
