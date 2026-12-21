@@ -27,6 +27,7 @@ mod maze_jni;
 mod mine_gold_jni;
 mod mob_navigation_jni;
 mod mob_rotation_jni;
+mod painter_jni;
 mod patch_jni;
 mod patch_room_jni;
 mod prison_boss_jni;

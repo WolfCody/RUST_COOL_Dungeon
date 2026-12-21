@@ -24,6 +24,7 @@ package com.shatteredpixel.shatteredpixeldungeon.levels.painters;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.Room;
 import com.watabou.utils.Point;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 import com.watabou.utils.Rect;
 
 import java.util.ArrayList;
@@ -73,28 +74,17 @@ public abstract class Painter {
 		fill( level, rect.left + l, rect.top + t, rect.width() - (l + r), rect.height() - (t + b), value );
 	}
 	
-	public static void drawLine( Level level, Point from, Point to, int value){
-		float x = from.x;
-		float y = from.y;
-		float dx = to.x - from.x;
-		float dy = to.y - from.y;
-		
-		boolean movingbyX = Math.abs(dx) >= Math.abs(dy);
-		//normalize
-		if (movingbyX){
-			dy /= Math.abs(dx);
-			dx /= Math.abs(dx);
-		} else {
-			dx /= Math.abs(dy);
-			dy /= Math.abs(dy);
-		}
-		
-		set(level, Math.round(x), Math.round(y), value);
-		while((movingbyX && to.x != x) || (!movingbyX && to.y != y)){
-			x += dx;
-			y += dy;
-			set(level, Math.round(x), Math.round(y), value);
-		}
+	private static native boolean nativePaint(int[] map, int stride, int kind,
+			int x, int y, int a, int b, int value);
+
+	private static void shape(Level level, int kind, int x, int y, int a, int b, int value) {
+		RustLibrary.ensureLoaded();
+		if (!nativePaint(level.map, level.width(), kind, x, y, a, b, value))
+			throw new IllegalArgumentException("Invalid campaign shape " + kind + " at " + x + "," + y);
+	}
+
+	public static void drawLine(Level level, Point from, Point to, int value) {
+		shape(level, 0, from.x, from.y, to.x, to.y, value);
 	}
 
 	public static void fillEllipse(Level level, Rect rect, int value ) {
@@ -106,36 +96,7 @@ public abstract class Painter {
 	}
 	
 	public static void fillEllipse(Level level, int x, int y, int w, int h, int value){
-
-		//radii
-		double radH = h/2f;
-		double radW = w/2f;
-
-		//fills each row of the ellipse from top to bottom
-		for( int i = 0; i < h; i++){
-
-			//y coordinate of the row for determining ellipsis width
-			//always want to test the middle of a tile, hence the 0.5 shift
-			double rowY = -radH + 0.5 + i;
-
-			//equation is derived from ellipsis formula: y^2/radH^2 + x^2/radW^2 = 1
-			//solves for x and then doubles to get the width
-			double rowW = 2.0 * Math.sqrt((radW * radW) * (1.0 - (rowY*rowY) / (radH * radH)));
-
-			//need to round to nearest even or odd number, depending on width
-			if ( w % 2 == 0 ){
-				rowW = Math.round(rowW / 2.0)*2.0;
-
-			} else {
-				rowW = Math.floor(rowW / 2.0)*2.0;
-				rowW++;
-			}
-
-			int cell = x + (w - (int)rowW)/2 + ((y + i) * level.width());
-			Arrays.fill( level.map, cell, cell + (int)rowW, value );
-
-		}
-
+		shape(level, 1, x, y, w, h, value);
 	}
 
 	public static void fillDiamond(Level level, Rect rect, int value ) {
@@ -147,18 +108,7 @@ public abstract class Painter {
 	}
 
 	public static void fillDiamond(Level level, int x, int y, int w, int h, int value){
-
-		//we want the end width to be w, and the width will grow by a total of (h-2 - h%2)
-		int diamondWidth = w - (h-2 - h%2);
-		//but starting width cannot be smaller than 2 on even width, 3 on odd width.
-		diamondWidth = Math.max(diamondWidth, w%2 == 0 ? 2 : 3);
-
-		for (int i = 0; i <= h; i++){
-			Painter.fill( level, x + (w - diamondWidth)/2, y+i, diamondWidth, h-2*i, value);
-			diamondWidth += 2;
-			if (diamondWidth > w) break;
-		}
-
+		shape(level, 2, x, y, w, h, value);
 	}
 	
 	public static Point drawInside( Level level, Room room, Point from, int n, int value ) {

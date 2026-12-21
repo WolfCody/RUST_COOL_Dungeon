@@ -42,6 +42,7 @@ pub mod maze;
 pub mod mob_ai;
 pub mod mob_ai_behavior;
 pub mod movement;
+pub mod painter;
 pub mod patch;
 pub mod poison;
 pub mod prison_boss;
