@@ -14,8 +14,7 @@ public final class F1 extends Item {
 
     @Override public String name() { return "F-1"; }
     @Override public String desc() {
-        return "Wolf LAB / FPS. Use the F-1 button or a quick slot to send a pulse through the room. "
-                + "The stack stays in your backpack when switching to 2D.";
+        return com.shatteredpixel.shatteredpixeldungeon.messages.Messages.get(F1.class, "desc");
     }
     @Override public boolean isUpgradable() { return false; }
     @Override public ArrayList<String> actions(Hero hero) {

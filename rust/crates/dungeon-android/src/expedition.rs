@@ -30,6 +30,7 @@ pub(super) struct Expedition {
     lift: Option<CampaignRide>,
     item: dungeon_fps::throwable::Throwable,
     potion: Option<PotionFlight>,
+    bomb_field: Option<PotionImpact>,
     fields: [Option<PotionField>; MAX_POTION_FIELDS],
     corrosion: CorrosiveCloud,
     purity_cells: Vec<jint>,
@@ -249,6 +250,21 @@ impl AndroidFpsSession {
         self.reserve_payload(count, None)
     }
 
+    fn reserve_bomb(&mut self, count: i32, effect: i32) -> i32 {
+        let impact = match effect {
+            1 => PotionImpact::Flame,
+            2 => PotionImpact::Frost,
+            3 => PotionImpact::Confusion,
+            4 => PotionImpact::Paralysis,
+            _ => return 0,
+        };
+        let token = self.reserve_throw(count);
+        if token > 0 {
+            self.expedition.bomb_field = Some(impact);
+        }
+        token
+    }
+
     fn reserve_payload(&mut self, count: i32, potion: Option<PotionFlight>) -> i32 {
         let player = self.runtime.player_controller();
         if self.runtime.red_moon_sealed()
@@ -272,6 +288,7 @@ impl AndroidFpsSession {
         };
         if token > 0 {
             self.expedition.potion = potion;
+            self.expedition.bomb_field = None;
         }
         token
     }
@@ -313,10 +330,13 @@ impl AndroidFpsSession {
                 apply_field(&mut self.runtime, &self.height_field, *field, trace)?;
             }
         }
-        if let (Some(origin), Some(potion)) = (contact, self.expedition.potion) {
-            self.expedition.potion = None;
+        let Some(origin) = contact else {
+            return Ok(());
+        };
+        self.expedition.sound = true;
+        let bomb = self.expedition.potion.is_none();
+        let effect = if let Some(potion) = self.expedition.potion.take() {
             self.expedition.item.finish_contact();
-            self.expedition.sound = true;
             self.expedition.identifies_potion = potion.impact != PotionImpact::Splash;
             if let Some(policy) = potion.corrosive {
                 let grid = Grid::new(self.width, self.height).map_err(|error| error.to_string())?;
@@ -363,10 +383,39 @@ impl AndroidFpsSession {
                     }
                 }
             }
+            Some(potion.impact)
+        } else {
+            self.runtime
+                .apply_pulse(|mut target| {
+                    let Some(ground) = self.height_field.floor_at(target.x, target.y) else {
+                        return false;
+                    };
+                    target.z += ground.height;
+                    let d = Vec3::new(
+                        target.x - origin.x,
+                        target.y - origin.y,
+                        target.z - origin.z,
+                    );
+                    let length = d.length();
+                    length <= 2.35 + ENEMY_RADIUS
+                        && (length < 0.001
+                            || trace(
+                                AimRay {
+                                    origin,
+                                    direction: d,
+                                },
+                                length,
+                            )
+                            .is_none())
+                })
+                .map_err(|e| e.to_string())?;
+            self.expedition.bomb_field.take()
+        };
+        if let Some(impact) = effect {
             let field = PotionField {
                 origin,
-                impact: potion.impact,
-                ticks: potion.impact.area_ticks(),
+                impact,
+                ticks: impact.area_ticks(),
             };
             apply_field(&mut self.runtime, &self.height_field, field, trace)?;
             let slots = &mut self.expedition.fields;
@@ -378,37 +427,10 @@ impl AndroidFpsSession {
                     .map_or(0, |(index, _)| index)
             });
             slots[slot] = Some(field);
-            return Ok(());
         }
-        let Some(origin) = contact else {
-            return Ok(());
-        };
-        self.expedition.sound = true;
-        self.runtime
-            .apply_pulse(|mut target| {
-                let Some(ground) = self.height_field.floor_at(target.x, target.y) else {
-                    return false;
-                };
-                target.z += ground.height;
-                let d = Vec3::new(
-                    target.x - origin.x,
-                    target.y - origin.y,
-                    target.z - origin.z,
-                );
-                let length = d.length();
-                length <= 2.35 + ENEMY_RADIUS
-                    && (length < 0.001
-                        || trace(
-                            AimRay {
-                                origin,
-                                direction: d,
-                            },
-                            length,
-                        )
-                        .is_none())
-            })
-            .map_err(|e| e.to_string())?;
-        self.pulse_shelves(origin);
+        if bomb {
+            self.pulse_shelves(origin);
+        }
         Ok(())
     }
 }
@@ -526,6 +548,19 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 ) -> jint {
     let mut guard = sessions();
     get_session_mut(&mut guard, handle).map_or(0, |s| s.reserve_throw(count))
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeReserveBomb(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    count: jint,
+    effect: jint,
+) -> jint {
+    let mut guard = sessions();
+    get_session_mut(&mut guard, handle).map_or(0, |s| s.reserve_bomb(count, effect))
 }
 
 #[allow(unsafe_code, clippy::too_many_arguments)]
@@ -912,6 +947,37 @@ mod tests {
                 );
                 assert_eq!(s.runtime.weapon().magazine(), initial);
             }
+        }
+    }
+
+    #[test]
+    fn field_bombs_keep_the_selected_payload_until_detonation() {
+        for (id, impact) in [
+            (1, PotionImpact::Flame),
+            (2, PotionImpact::Frost),
+            (3, PotionImpact::Confusion),
+            (4, PotionImpact::Paralysis),
+        ] {
+            let mut s = test_session();
+            assert_eq!(s.reserve_bomb(1, 99), 0);
+            let token = s.reserve_bomb(1, id);
+            assert!(token > 0);
+            assert!(s.expedition.item.confirm(token, true));
+            assert_eq!(s.reserve_bomb(1, 1), 0);
+            for _ in 0..600 {
+                s.advance_throw().unwrap();
+                if s.expedition.sound {
+                    break;
+                }
+            }
+            assert!(s.expedition.sound);
+            assert!(s.expedition.bomb_field.is_none());
+            assert!(s
+                .expedition
+                .fields
+                .iter()
+                .flatten()
+                .any(|f| f.impact == impact));
         }
     }
 

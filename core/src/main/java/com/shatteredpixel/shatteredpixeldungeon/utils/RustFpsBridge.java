@@ -1140,6 +1140,12 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     private static native int nativeThrowAllowance(long handle, boolean claimed);
+    public int reserveBomb(int count, int effect) {
+        requireOpen();
+        return nativeReserveBomb(handle, count, effect);
+    }
+
+    private static native int nativeReserveBomb(long handle, int count, int effect);
     private static native int nativeReserveThrow(long handle, int count);
     private static native int nativeReservePotionThrow(long handle, int[] potions, int[] scrolls,
             int appearance, int count);

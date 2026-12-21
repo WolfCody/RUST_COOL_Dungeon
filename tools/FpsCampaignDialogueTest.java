@@ -191,6 +191,36 @@ public final class FpsCampaignDialogueTest {
                     10,1f,s.captureCurrentEnemyAttackRollMultipliers());
         }
     }
+    static void fieldBomb() throws Exception {
+        initFloor(2, 317);
+        var pack = Dungeon.hero.belongings.backpack;
+        var bomb = new com.shatteredpixel.shatteredpixeldungeon.items.bombs.Firebomb();
+        bomb.quantity(2);
+        pack.items.add(bomb);
+        var grenade = new F1();
+        pack.items.add(grenade);
+        var snapshot = FpsLevelSnapshot.captureCurrentFloor();
+        try (var bridge = new RustFpsBridge(snapshot)) {
+            var fps = attachFps(snapshot, bridge);
+            var cls = RustFpsScene.class;
+            method(cls, "setInventoryOpen", boolean.class).invoke(fps, true);
+            field(cls, "selectedBackpackReference").set(fps, bomb);
+            method(cls, "useSelectedBackpackItem").invoke(fps);
+            check(field(cls, "pendingFieldThrow").get(fps) == bomb, "pack lost selected bomb");
+            var launch = method(cls, "requestThrow", Item.class);
+            launch.invoke(fps, bomb);
+            check(bridge.throwVisible() && bomb.quantity() == 1 && bomb.fuse == null, "failed bomb debit");
+            launch.invoke(fps, grenade);
+            check(pack.contains(grenade) && grenade.quantity() == 1, "busy flight spent F-1");
+            pack.items.remove(grenade);
+            check(method(cls, "defaultFieldThrow", Dungeon.hero.getClass()).invoke(null, Dungeon.hero) == bomb,
+                    "missing fallback to bomb");
+            System.out.println("PASS pack bomb selection, exact debit, busy refusal and field fallback");
+        } finally {
+            field(RustFpsScene.class,"activeCampaignScene").set(null,null);
+        }
+    }
+
     static void ghost() throws Exception {
         Ghost ghost=null;
         for(long seed=1;seed<200&&ghost==null;seed++){initFloor(2,seed);ghost=mob(Ghost.class);}
@@ -959,6 +989,7 @@ public final class FpsCampaignDialogueTest {
             crippleStairHandoff(true);
             crippleStairHandoff(false);
             crippleFromLegacyTrap();
+            fieldBomb();
             ghost();
             shop();
             npc(Wandmaker.class,8);

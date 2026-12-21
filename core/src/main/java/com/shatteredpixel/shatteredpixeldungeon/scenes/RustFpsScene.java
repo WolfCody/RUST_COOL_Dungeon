@@ -57,6 +57,11 @@ import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
 import com.shatteredpixel.shatteredpixeldungeon.items.OperatorRadio;
 import com.shatteredpixel.shatteredpixeldungeon.items.RadioMedkit;
 import com.shatteredpixel.shatteredpixeldungeon.items.F1;
+import com.shatteredpixel.shatteredpixeldungeon.items.bombs.Bomb;
+import com.shatteredpixel.shatteredpixeldungeon.items.bombs.Firebomb;
+import com.shatteredpixel.shatteredpixeldungeon.items.bombs.FrostBomb;
+import com.shatteredpixel.shatteredpixeldungeon.items.bombs.SmokeBomb;
+import com.shatteredpixel.shatteredpixeldungeon.items.bombs.FlashBangBomb;
 import com.shatteredpixel.shatteredpixeldungeon.items.TavernBottle;
 import com.shatteredpixel.shatteredpixeldungeon.items.EquipableItem;
 import com.shatteredpixel.shatteredpixeldungeon.items.KindOfWeapon;
@@ -312,10 +317,10 @@ public final class RustFpsScene extends PixelScene {
     private final FpsFireInput fireInput = new FpsFireInput();
     private boolean reloadPressed;
     private boolean jumpPressed;
-    private boolean throwPressed;
+    private Item pendingFieldThrow;
     private boolean resetShelvesPressed;
     private final int[] shelfCells = new int[8];
-    private F1 throwStack;
+    private Item throwStack;
     private boolean parryPressed;
     private String[] parryLabels;
     private String[] bladeParryLabels;
@@ -1130,7 +1135,7 @@ public final class RustFpsScene extends PixelScene {
             if (amount > 0 && new F1().quantity(amount).collect(owner.belongings.backpack)) {
                 owner.receivedThrowPack();
             }
-            throwStack = owner.belongings.getItem(F1.class);
+            throwStack = defaultFieldThrow(owner);
             refreshTacticalItems();
         }
         if (liftPassenger != null) {
@@ -1287,7 +1292,8 @@ public final class RustFpsScene extends PixelScene {
         sightToggle = false;
         reloadPressed = false;
         jumpPressed = false;
-        throwPressed = resetShelvesPressed = false;
+        pendingFieldThrow = null;
+        resetShelvesPressed = false;
         parryPressed = false;
         weaponSwitchPressed = false;
         flashlightTogglePressed = false;
@@ -1407,10 +1413,10 @@ public final class RustFpsScene extends PixelScene {
 
     private boolean isTacticalQuickItem(Item item) {
         return item != null && item.quantity() > 0
-                && (!(item instanceof F1) || bridge == null || !bridge.moonSealed())
+                && (!isFieldThrowable(item) || bridge == null || !bridge.moonSealed())
                 && (!FpsExoticPotionCatalog.isExotic(item) || FpsExoticPotionCatalog.code(item) > 0)
                 && (!(item instanceof ExoticScroll) || directExoticScrollCode(item) != 0)
-                && (tacticalFamily(item) >= 0 || item instanceof TavernBottle || item instanceof F1);
+                && (tacticalFamily(item) >= 0 || item instanceof TavernBottle || isFieldThrowable(item));
     }
 
     private Item tacticalItemAt(int slot) {
@@ -1449,7 +1455,7 @@ public final class RustFpsScene extends PixelScene {
             }
         }
         for (Item item : Dungeon.hero.belongings.backpack) {
-            if (tacticalFamily(item) >= 0 && isTacticalQuickItem(item)) {
+            if ((tacticalFamily(item) >= 0 || item instanceof Bomb) && isTacticalQuickItem(item)) {
                 if (!FpsWheelInventory.offer(tacticalScratch, item)) break;
             }
         }
@@ -1517,12 +1523,12 @@ public final class RustFpsScene extends PixelScene {
             tacticalWheelOpen = true;
         } else if (decision == -3) {
             Item item = selectedTacticalQuickItem();
-            if (item instanceof F1) requestFieldThrow();
+            if (isFieldThrowable(item)) requestFieldThrow(item);
             else requestPotionThrow(item);
         } else if (decision >= 8 && decision < 16) {
             tacticalQuickSelection = decision - 8;
             Item item = tacticalItemAt(tacticalQuickSelection);
-            if (item instanceof F1) requestFieldThrow();
+            if (isFieldThrowable(item)) requestFieldThrow(item);
             else if (item != null) useTacticalItem(item);
         } else if (decision >= 0 && decision < 8) {
             tacticalQuickSelection = decision;
@@ -3039,8 +3045,8 @@ public final class RustFpsScene extends PixelScene {
         Item item = Dungeon.quickslot.getItem(slot);
         if (isTacticalQuickItem(item)) tacticalQuickSelection = slot;
         if (useTacticalItem(item)) return;
-        if (item instanceof F1) {
-            requestFieldThrow();
+        if (isFieldThrowable(item)) {
+            requestFieldThrow(item);
         } else if (item instanceof OperatorRadio) {
             if (radioShopOpen) {
                 closeRadioShop();
@@ -3707,7 +3713,7 @@ public final class RustFpsScene extends PixelScene {
                 || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) {
             return;
         }
-        throwStack = Dungeon.hero.belongings.getItem(F1.class);
+        throwStack = defaultFieldThrow(Dungeon.hero);
         refreshTacticalItems();
         activeLevelSnapshot.refreshCurrentTerrainForSync();
         activeLevelSnapshot.refreshEnemyRoster();
@@ -4636,9 +4642,10 @@ public final class RustFpsScene extends PixelScene {
         if (useTacticalItem(item)) return;
         if (item == null || Dungeon.hero == null) {
             backpackStatus = packText("select");
-        } else if (item instanceof F1) {
+        } else if (isFieldThrowable(item)) {
+            if (redMoon || bridge == null || bridge.moonSealed()) return;
             setInventoryOpen(false);
-            throwPressed = true;
+            requestFieldThrow(item);
         } else if (item instanceof OperatorRadio) {
             openRadioShop();
             backpackStatus = packText("radio");
@@ -4903,7 +4910,21 @@ public final class RustFpsScene extends PixelScene {
         refreshTacticalItems();
     }
 
-    private void requestFieldThrow() {
+    private static boolean isFieldThrowable(Item item) {
+        return item instanceof F1 || (item instanceof Bomb && ((Bomb)item).fuse == null);
+    }
+
+    private static Item defaultFieldThrow(Hero owner) {
+        Item grenade = owner.belongings.getItem(F1.class);
+        if (grenade != null && grenade.quantity() > 0) return grenade;
+        for (Item item : owner.belongings.backpack) {
+            if (isFieldThrowable(item) && item.quantity() > 0) return item;
+        }
+        return null;
+    }
+
+    private void requestFieldThrow(Item item) {
+        if (redMoon || pendingFieldThrow != null || !isFieldThrowable(item)) return;
         if (bridge != null && bridge.moonSealed()) return;
         if (tacticalScrollSource != null || tacticalScrollToken != 0) {
             showFpsHudFeedback("FINISH OR CANCEL SCROLL FIRST");
@@ -4913,21 +4934,23 @@ public final class RustFpsScene extends PixelScene {
             showFpsHudFeedback("THROW IN PROGRESS");
             return;
         }
-        throwPressed = true;
+        pendingFieldThrow = item;
     }
 
-    private void requestThrow() {
+    private void requestThrow(Item stack) {
         if (redMoon || bridge == null || bridge.moonSealed()
                 || tacticalScrollSource != null || tacticalScrollToken != 0) return;
         if (activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) return;
         Hero owner = Dungeon.hero;
-        F1 stack = owner.belongings.getItem(F1.class);
         Bag pack = owner.belongings.backpack;
-        if (stack == null || !pack.contains(stack)) {
-            showFpsHudFeedback("F-1 EMPTY");
+        if (!isFieldThrowable(stack) || stack.quantity() <= 0 || !pack.contains(stack)) {
+            showFpsHudFeedback(packText("empty"));
             return;
         }
-        int token = bridge.reserveThrow(stack.quantity());
+        int effect = stack instanceof Firebomb ? 1 : stack instanceof FrostBomb ? 2
+                : stack instanceof SmokeBomb ? 3 : stack instanceof FlashBangBomb ? 4 : 0;
+        int token = effect == 0 ? bridge.reserveThrow(stack.quantity())
+                : bridge.reserveBomb(stack.quantity(), effect);
         if (token <= 0) return;
         Item spent = null;
         try {
@@ -4935,7 +4958,7 @@ public final class RustFpsScene extends PixelScene {
         } finally {
             if (!bridge.confirmThrow(token, spent != null) && spent != null) spent.collect(pack);
         }
-        throwStack = owner.belongings.getItem(F1.class);
+        throwStack = defaultFieldThrow(owner);
         refreshTacticalItems();
     }
 
@@ -5145,8 +5168,10 @@ public final class RustFpsScene extends PixelScene {
         parryPressed = false;
         if (fireAllowed && resetShelvesPressed) resetShop();
         resetShelvesPressed = false;
-        if (!dartsEquipped && fireAllowed && (throwPressed || Gdx.input.isKeyJustPressed(Input.Keys.H))) requestThrow();
-        throwPressed = false;
+        if (!dartsEquipped && fireAllowed && (pendingFieldThrow != null || Gdx.input.isKeyJustPressed(Input.Keys.H))) {
+            requestThrow(pendingFieldThrow != null ? pendingFieldThrow : throwStack);
+        }
+        pendingFieldThrow = null;
         int previousMask = (int)bridge.state()[RustFpsBridge.GROCERY_MASK];
         boolean jump = fireAllowed && (jumpPressed || Gdx.input.isKeyJustPressed(Input.Keys.J));
         jumpPressed = false;
@@ -5178,7 +5203,7 @@ public final class RustFpsScene extends PixelScene {
                 clearInputState();
             }
             if (bridge.takeMoonInventoryChange() && live && !redMoon && Dungeon.hero != null) {
-                throwStack = Dungeon.hero.belongings.getItem(F1.class);
+                throwStack = defaultFieldThrow(Dungeon.hero);
                 refreshTacticalItems();
             }
             score.present(bridge.score(), bridge.state()[RustFpsBridge.SCORE_GAIN]);
@@ -6150,7 +6175,7 @@ public final class RustFpsScene extends PixelScene {
             }
             if (pads.blade && (!bridge.moonSealed() && (throwStack != null || bridge.throwVisible()))
                     && pads.grenade.contains(screenX, screenY, width, height)) {
-                requestFieldThrow();
+                requestFieldThrow(throwStack);
                 consumePointer(pointer);
                 return true;
             }
@@ -7268,7 +7293,7 @@ public final class RustFpsScene extends PixelScene {
             if (hasSight()) drawLabel(batch, font, "ADS", pads.sight, width, height);
             if (canResetShop()) drawLabel(batch, font, "RESET", pads.reset, width, height);
             if (blade && (!bridge.moonSealed() && (throwStack != null || bridge.throwVisible()))) {
-                drawLabel(batch, font, hudText.begin().append("F-1 ").append(throwStack == null ? 0 : throwStack.quantity()),
+                drawLabel(batch, font, hudText.begin().append(throwStack instanceof Bomb ? bombLabel : "F-1 ").append(throwStack == null ? 0 : throwStack.quantity()),
                         pads.grenade, width, height);
             }
             if (readouts == null && pads.bladeStick == null && !bridge.moonCinematic())
@@ -8055,6 +8080,7 @@ public final class RustFpsScene extends PixelScene {
         private final String[] packActions = {
                 packText("use"), packText("gear"), packText("drop"), packText("slot"), packText("close")
         };
+        private final String packThrow = packText("throw"), bombLabel = packText("bomb") + " ";
         private final String packOpen = packText("open"), packBack = packText("back");
         private final String packRemove = packText("remove"), packTitle = packText("title");
         private final String packSwipe = packText("swipe"), packBagSwipe = packText("bag_swipe");
@@ -8245,6 +8271,7 @@ public final class RustFpsScene extends PixelScene {
             // Slots 0–4 are free while the pack owns the screen. The journal uses 5.
             for (int i = 0; i < packButtons.length; i++) {
                 String caption = i == 4 ? lastAction
+                        : i == 0 && isFieldThrowable(selection) ? packThrow
                         : i == 1 && isCampaignGearEquipped(selection) ? packRemove : packActions[i];
                 positionOverlayLabel(i, caption, packButtons[i]);
             }
