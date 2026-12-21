@@ -35,6 +35,7 @@ pub mod grid;
 pub mod halls_arena;
 pub mod hero_combat;
 pub mod hit_resolution;
+pub mod holiday;
 pub mod inventory;
 pub mod math;
 pub mod maze;

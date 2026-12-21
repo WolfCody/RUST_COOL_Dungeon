@@ -69,3 +69,15 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_GamesInProg
     }
     catalog(data, recent != 0).unwrap_or(0) as jlong
 }
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Holiday_nativeHoliday(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    year: jint,
+    ordinal: jint,
+    leap: jboolean,
+) -> jint {
+    dungeon_core::holiday::for_date(year, ordinal, leap != 0) as jint
+}

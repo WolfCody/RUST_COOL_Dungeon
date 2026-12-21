@@ -12,6 +12,10 @@ import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.GregorianCalendar;
+import java.util.TimeZone;
+import java.util.Calendar;
+import com.shatteredpixel.shatteredpixeldungeon.utils.Holiday;
 
 /** The old untyped accessors and typed reads must share a save format. */
 public final class CampaignBundlesTest {
@@ -58,7 +62,24 @@ public final class CampaignBundlesTest {
         System.out.println("PASS 750 legacy floor seeds and campaign RNG continuation");
     }
 
+    private static void calendarParity() {
+        var c = new GregorianCalendar(TimeZone.getTimeZone("UTC"));
+        c.clear();
+        c.set(2019, Calendar.JANUARY, 1);
+        var digest = new java.util.zip.CRC32();
+        int days = 0;
+        while (c.get(Calendar.YEAR) <= 2101) {
+            digest.update(Holiday.getHolidayForDate(c).ordinal());
+            c.add(Calendar.DAY_OF_YEAR, 1);
+            days++;
+        }
+        // Original Holiday.java, including years outside the lunar table.
+        check(days == 30315 && digest.getValue() == 489405941L, "legacy campaign calendar");
+        System.out.println("PASS seasonal campaign events 2019-2101");
+    }
+
     public static void main(String[] args) throws Exception {
+        calendarParity();
         seedParity();
         Bundle.addAlias(Rat.class, "legacy.Rat");
         for (boolean compressed : new boolean[]{false, true}) {
