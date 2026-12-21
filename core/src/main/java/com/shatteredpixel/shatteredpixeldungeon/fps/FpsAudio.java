@@ -43,15 +43,15 @@ public final class FpsAudio implements AutoCloseable {
         try {
             byte[][] shotWaves = readRifleBank();
 
-            byte[] saigaShotWave = readBundledMp3("fps_audio/saiga12_report.mp3.b64");
-            byte[] footstepOneWave = readBundledOgg("fps_audio/fantozzi_stonel1.ogg.b64");
-            byte[] footstepTwoWave = readBundledOgg("fps_audio/fantozzi_stonel2.ogg.b64");
-            byte[] footstepThreeWave = readBundledOgg("fps_audio/fantozzi_stonel3.ogg.b64");
-            byte[] footstepFourWave = readBundledOgg("fps_audio/fantozzi_stoner1.ogg.b64");
-            byte[] footstepFiveWave = readBundledOgg("fps_audio/fantozzi_stoner2.ogg.b64");
-            byte[] footstepSixWave = readBundledOgg("fps_audio/fantozzi_stoner3.ogg.b64");
+            byte[] saigaShotWave = readBundledMp3("fps_audio/saiga12_report.mp3");
+            byte[] footstepOneWave = readBundledOgg("fps_audio/fantozzi_stonel1.ogg");
+            byte[] footstepTwoWave = readBundledOgg("fps_audio/fantozzi_stonel2.ogg");
+            byte[] footstepThreeWave = readBundledOgg("fps_audio/fantozzi_stonel3.ogg");
+            byte[] footstepFourWave = readBundledOgg("fps_audio/fantozzi_stoner1.ogg");
+            byte[] footstepFiveWave = readBundledOgg("fps_audio/fantozzi_stoner2.ogg");
+            byte[] footstepSixWave = readBundledOgg("fps_audio/fantozzi_stoner3.ogg");
             byte[] reloadTake = Gdx.files.internal("fps_audio/ak47_reload.ogg").readBytes();
-            byte[] mechanicalClick = readBundledOgg("fps_audio/ak47_click.ogg.b64");
+            byte[] mechanicalClick = readBundledOgg("fps_audio/ak47_click.ogg");
 
             initialized = bridge.initializeNativeAudio(
                     Gdx.app, shotWaves[0], shotWaves[1], shotWaves[2], shotWaves[3],
@@ -157,11 +157,17 @@ public final class FpsAudio implements AutoCloseable {
         }
     }
 
+    private static byte[] readClip(String path) {
+        // Android ships binary clips. Host tests use the original source tree.
+        if (Gdx.app != null && Gdx.app.getType() == com.badlogic.gdx.Application.ApplicationType.Android) {
+            return Gdx.files.internal(path).readBytes();
+        }
+        return Base64Coder.decodeLines(Gdx.files.internal(path + ".b64").readString("UTF-8"));
+    }
+
     private byte[] readBundledMp3(String assetPath) {
         try {
-            String encoded = Gdx.files.internal(assetPath)
-                    .readString("UTF-8").replaceAll("\\s", "");
-            byte[] sample = Base64Coder.decode(encoded);
+            byte[] sample = readClip(assetPath);
             if (sample.length < 128 || sample[0] != 'I'
                     || sample[1] != 'D' || sample[2] != '3') {
                 throw new IllegalStateException("The bundled recording is not MP3 data");
@@ -175,9 +181,7 @@ public final class FpsAudio implements AutoCloseable {
 
     private byte[] readBundledOgg(String assetPath) {
         try {
-            String encoded = Gdx.files.internal(assetPath)
-                    .readString("UTF-8").replaceAll("\\s", "");
-            byte[] sample = Base64Coder.decode(encoded);
+            byte[] sample = readClip(assetPath);
             if (sample.length < 32 || sample[0] != 'O' || sample[1] != 'g'
                     || sample[2] != 'g' || sample[3] != 'S') {
                 throw new IllegalStateException("The approved mechanical recording is not OGG data");

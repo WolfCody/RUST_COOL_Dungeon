@@ -18,6 +18,10 @@ def berserkHudPlaytest = providers.environmentVariable('GITHUB_HEAD_REF')
 // go straight to Rust as byte arrays, so the APK can DEFLATE them losslessly.
 def memoryWaveNames = ['mk14_mechanical.wav', 'mk14_report.wav',
                        'mk14_report_soft_ping.wav', 'weapon_switch.wav']
+// Decode the eight static effects once at build time.
+def encodedClips = ['saiga12_report.mp3.b64', 'ak47_click.ogg.b64',
+                    'fantozzi_stonel1.ogg.b64', 'fantozzi_stonel2.ogg.b64', 'fantozzi_stonel3.ogg.b64',
+                    'fantozzi_stoner1.ogg.b64', 'fantozzi_stoner2.ogg.b64', 'fantozzi_stoner3.ogg.b64']
 def audioSourceDir = layout.projectDirectory.dir('../core/src/main/assets/fps_audio')
 
 abstract class PackMemoryWaves extends DefaultTask {
@@ -35,6 +39,11 @@ abstract class PackMemoryWaves extends DefaultTask {
         recordings.files.each { original ->
             if (!original.isFile()) {
                 throw new GradleException("Missing original recording: ${original.name}")
+            }
+            if (original.name.endsWith('.b64')) {
+                def data = original.getText('US-ASCII').replaceAll(/\s+/, '')
+                new File(dir, original.name.dropRight(4)).bytes = java.util.Base64.getDecoder().decode(data)
+                return
             }
             def packed = new File(dir, original.name + '.pcmwave')
             java.nio.file.Files.copy(original.toPath(), packed.toPath(),
@@ -73,7 +82,7 @@ android {
         // Keep original paintings in source control for future editions.
         ignoreAssetsPatterns.addAll(['night_wolf.jpg', 'field_unit.jpg'])
         ignoreAssetsPatterns.add('casing_drop_*')
-        ignoreAssetsPatterns.addAll(memoryWaveNames)
+        ignoreAssetsPatterns.addAll(memoryWaveNames + encodedClips)
         if (rootProject.file('core/src/main/assets/fps_audio/ak102_bodycam_bank.zip').isFile()) {
             ignoreAssetsPatterns.add('ak47_near_take_*')
         }
@@ -146,7 +155,7 @@ android {
 androidComponents {
     onVariants(selector().all()) { variant ->
         def stageTask = tasks.register("pack${variant.name.capitalize()}MemoryWaves", PackMemoryWaves) {
-            recordings.from(memoryWaveNames.collect { audioSourceDir.file(it) })
+            recordings.from((memoryWaveNames + encodedClips).collect { audioSourceDir.file(it) })
         }
         variant.sources.assets.addGeneratedSourceDirectory(stageTask) { it.outputDirectory }
     }

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Keep APK audio compression lossless and prevent duplicate packaged takes."""
+import base64
 import re
 import sys
 from pathlib import Path
@@ -34,6 +35,13 @@ def check_apk(apk):
     with ZipFile(apk) as package:
         names = package.namelist()
         check_score(names)
+        clips = list(SOURCE.glob("*.ogg.b64")) + [SOURCE / "saiga12_report.mp3.b64"]
+        for clip in clips:
+            key = "assets/fps_audio/" + clip.stem
+            original = base64.b64decode(b"".join(clip.read_bytes().split()), validate=True)
+            if key + ".b64" in names or names.count(key) != 1 or package.read(key) != original:
+                raise ValueError(f"Incorrect clip packaging: {clip.name}")
+        print(f"Verified {len(clips)} decoded effects")
         for name in NAMES:
             key = "assets/fps_audio/" + name
             packed = key + ".pcmwave"
