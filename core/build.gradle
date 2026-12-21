@@ -57,6 +57,7 @@ def campaignChecks = tasks.register('testCampaignJni') {
     LootDeckParity: 'items.LootDeckParityTest',
     MobRotationParity: 'actors.mobs.MobRotationParityTest',
     MobNavigation: 'actors.mobs.MobNavigationTest',
+    MobTargets: "actors.mobs.MobTargetsTest",
     WolfDevSettings: 'scenes.WolfDevSettingsTest',
     FpsHotbarPlan: 'scenes.FpsHotbarPlanTest',
     TextureMemory: 'scenes.TextureMemoryTest'

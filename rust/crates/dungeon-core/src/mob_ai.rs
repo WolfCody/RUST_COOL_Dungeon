@@ -160,29 +160,84 @@ fn visible_candidate(candidate: &MobAiCandidate) -> bool {
     candidate.in_field_of_view && !candidate.invisible
 }
 
-fn push_mobs_with_alignment(
-    candidates: &mut Vec<MobAiCandidate>,
-    mobs: &[MobAiCandidate],
-    alignment: MobAlignment,
-    selecting_mob_id: ActorId,
-    require_targetable: bool,
-    exclude_passive: bool,
-    intelligent_ally: bool,
-) {
-    for mob in mobs {
-        if mob.id == selecting_mob_id || mob.alignment != alignment || !visible_candidate(mob) {
-            continue;
+/// Priority classes are evaluated before charm removal and pathfinding.
+/// The hero is a separate fallback tier during Amok, even if aligned as an ally.
+#[derive(Clone, Copy)]
+pub struct TargetPolicy {
+    pub alignment: MobAlignment,
+    pub amok: bool,
+    pub intelligent: bool,
+}
+
+impl TargetPolicy {
+    fn tier(
+        self,
+        alignment: MobAlignment,
+        hero: bool,
+        invulnerable: bool,
+        state: MobAiState,
+    ) -> u8 {
+        if self.amok {
+            return match (hero, alignment) {
+                (true, _) => 3,
+                (_, MobAlignment::Enemy) => 1,
+                (_, MobAlignment::Ally) => 2,
+                _ => 0,
+            };
         }
-        if require_targetable && mob.invulnerable {
-            continue;
+        match self.alignment {
+            MobAlignment::Enemy if hero || alignment == MobAlignment::Ally => 1,
+            MobAlignment::Ally
+                if !hero
+                    && alignment == MobAlignment::Enemy
+                    && !invulnerable
+                    && state != MobAiState::Passive
+                    && !(self.intelligent
+                        && matches!(state, MobAiState::Sleeping | MobAiState::Wandering)) =>
+            {
+                1
+            }
+            _ => 0,
         }
-        if intelligent_ally && matches!(mob.state, MobAiState::Sleeping | MobAiState::Wandering) {
-            continue;
+    }
+
+    /// One byte per visible actor, in level iteration order. Output 2 tells
+    /// the adapter to insert then remove the charmer, preserving HashSet ties.
+    pub fn shortlist(self, rows: &mut [i8]) {
+        let mut best = u8::MAX;
+        let mut count = 0;
+        for row in rows.iter_mut() {
+            let alignment = match *row & 3 {
+                1 => MobAlignment::Enemy,
+                2 => MobAlignment::Ally,
+                _ => MobAlignment::Neutral,
+            };
+            let state = if *row & 8 != 0 {
+                MobAiState::Passive
+            } else if *row & 16 != 0 {
+                MobAiState::Sleeping
+            } else {
+                MobAiState::Hunting
+            };
+            let tier = self.tier(alignment, *row & 3 == 3, *row & 4 != 0, state);
+            *row = (*row & 32) | tier as i8;
+            if tier > 0 && tier <= best {
+                if tier < best {
+                    best = tier;
+                    count = 0;
+                }
+                count += 1;
+            }
         }
-        if exclude_passive && mob.state == MobAiState::Passive {
-            continue;
+        for row in rows {
+            *row = if (*row & 3) as u8 != best {
+                0
+            } else if count > 1 && *row & 32 != 0 {
+                2
+            } else {
+                1
+            };
         }
-        candidates.push(*mob);
     }
 }
 
@@ -266,78 +321,35 @@ pub fn choose_enemy(context: &MobAiContext<'_>) -> MobEnemySelection {
         );
     }
 
+    let policy = TargetPolicy {
+        alignment: context.alignment,
+        amok: context.amok,
+        intelligent: context.intelligent_ally,
+    };
     let mut enemies = Vec::new();
-
-    if context.amok {
-        // Amok tier 1: hostile mobs.
-        push_mobs_with_alignment(
-            &mut enemies,
-            context.level_mobs,
-            MobAlignment::Enemy,
-            context.self_id,
-            false,
-            false,
-            false,
-        );
-
-        // Tier 2: allied mobs, only if no hostile mobs were found.
-        if enemies.is_empty() {
-            push_mobs_with_alignment(
-                &mut enemies,
-                context.level_mobs,
-                MobAlignment::Ally,
-                context.self_id,
-                false,
-                false,
-                false,
-            );
+    let mut best = u8::MAX;
+    let hero = context
+        .actors_in_registry_order
+        .iter()
+        .find(|actor| Some(actor.id) == context.hero_id);
+    for (actor, is_hero) in context
+        .level_mobs
+        .iter()
+        .map(|m| (m, false))
+        .chain(hero.map(|h| (h, true)))
+    {
+        if actor.id == context.self_id || !visible_candidate(actor) {
+            continue;
         }
-
-        // Tier 3: the hero, only if the first two tiers were empty.
-        if enemies.is_empty() {
-            if let Some(hero) = context
-                .actors_in_registry_order
-                .iter()
-                .find(|actor| Some(actor.id) == context.hero_id && visible_candidate(actor))
-            {
-                enemies.push(*hero);
-            }
+        let tier = policy.tier(actor.alignment, is_hero, actor.invulnerable, actor.state);
+        if tier == 0 || tier > best {
+            continue;
         }
-    } else {
-        match context.alignment {
-            MobAlignment::Ally => {
-                // Allies look for visible, vulnerable, non-passive enemies.
-                push_mobs_with_alignment(
-                    &mut enemies,
-                    context.level_mobs,
-                    MobAlignment::Enemy,
-                    context.self_id,
-                    true,
-                    true,
-                    context.intelligent_ally,
-                );
-            }
-            MobAlignment::Enemy => {
-                // Enemies look for visible allied mobs, then the hero.
-                push_mobs_with_alignment(
-                    &mut enemies,
-                    context.level_mobs,
-                    MobAlignment::Ally,
-                    context.self_id,
-                    false,
-                    false,
-                    false,
-                );
-                if let Some(hero) = context
-                    .actors_in_registry_order
-                    .iter()
-                    .find(|actor| Some(actor.id) == context.hero_id && visible_candidate(actor))
-                {
-                    enemies.push(*hero);
-                }
-            }
-            MobAlignment::Neutral => {}
+        if tier < best {
+            enemies.clear();
+            best = tier;
         }
+        enemies.push(*actor);
     }
 
     // Do not select the character charming this mob unless it is the only
