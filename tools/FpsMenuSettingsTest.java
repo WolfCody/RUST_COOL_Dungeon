@@ -2,6 +2,8 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.audio.Sound;
+import com.watabou.noosa.audio.Sample;
 import com.shatteredpixel.shatteredpixeldungeon.Chrome;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndHeroInfo;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndGameInProgress;
@@ -180,6 +182,44 @@ public final class FpsMenuSettingsTest {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    private static void sampleLifecycle() throws Exception {
+        Sample bank = Sample.INSTANCE;
+        float elapsed = Game.elapsed;
+        boolean enabled = bank.isEnabled();
+        int[] counts = new int[2];
+        Sound sound = (Sound) Proxy.newProxyInstance(Sound.class.getClassLoader(), new Class<?>[]{Sound.class},
+                (proxy, call, args) -> {
+                    if (call.getName().equals("play")) return (long) ++counts[0];
+                    if (call.getName().equals("dispose")) counts[1]++;
+                    return null;
+                });
+        try {
+            bank.enable(true);
+            Game.elapsed = 0.125f;
+            var ids = (java.util.Map<Object, Sound>)field(Sample.class, "ids").get(bank);
+            ids.put("tone", sound);
+            bank.playDelayed("tone", 0.25f);
+            bank.playDelayed("tone", 0.25f);
+            bank.update();
+            check(counts[0] == 0, "early delayed sound");
+            bank.update();
+            check(counts[0] == 2, "simultaneous sounds");
+            bank.load(new String[]{"pending", "pending"});
+            bank.playDelayed("tone", 0.1f);
+            bank.reset();
+            check(counts[1] == 1 && ((java.util.Collection<?>)field(Sample.class, "loadingQueue").get(bank)).isEmpty(),
+                    "stale sounds after reset");
+            ids.put("tone", sound);
+            bank.update();
+            check(counts[0] == 2, "old delayed sound replayed after reset");
+        } finally {
+            bank.reset();
+            bank.enable(enabled);
+            Game.elapsed = elapsed;
+        }
+    }
+
     private static void cachedArt() throws Exception {
         for (boolean night : new boolean[]{false, true}) {
             var factory = night ? method(TitleBackground.class, "texture") : method(Chrome.class, "windowSkin");
@@ -232,6 +272,7 @@ public final class FpsMenuSettingsTest {
                     && !steel.isPrepared(), "weapon atlas upload or context restore");
             pixels.dispose();
         }
+        sampleLifecycle();
         cachedArt();
         for (int expected : new int[]{720,960,1280,480}) {
             check(SPDSettings.wolfWorldWidth()==expected, "3D resolution preset");

@@ -26,8 +26,8 @@ import com.badlogic.gdx.audio.Sound;
 import com.watabou.noosa.Game;
 
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedList;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 
 public enum Sample {
 
@@ -35,8 +35,8 @@ public enum Sample {
 
 	protected HashMap<Object, Sound> ids = new HashMap<>();
 
-	private boolean enabled = true;
-	private float globalVolume = 1f;
+	private volatile boolean enabled = true;
+	private volatile float globalVolume = 1f;
 
 	public synchronized void reset() {
 
@@ -45,6 +45,7 @@ public enum Sample {
 		}
 		
 		ids.clear();
+		loadingQueue.clear();
 		delayedSFX.clear();
 
 	}
@@ -62,7 +63,7 @@ public enum Sample {
 	}
 
 	public synchronized void load( final String asset){
-		if (asset != null) {
+		if (asset != null && !ids.containsKey(asset)) {
 			try {
 				Sound newSound = Gdx.audio.newSound(Gdx.files.internal(asset));
 				ids.put(asset, newSound);
@@ -72,21 +73,20 @@ public enum Sample {
 		}
 	}
 
-	private static final LinkedList<String> loadingQueue = new LinkedList<>();
+	private final ArrayDeque<String> loadingQueue = new ArrayDeque<>();
 
 	//queues multiple assets for loading, which happens in update()
 	// this prevents blocking while we load many assets
-	public void load( final String[] assets ) {
-		synchronized (loadingQueue) {
-			for (String asset : assets) {
-				if (!ids.containsKey(asset) && !loadingQueue.contains(asset)) {
-					loadingQueue.add(asset);
-				}
+	public synchronized void load(final String[] assets) {
+		for (String asset : assets) {
+			if (asset != null && !ids.containsKey(asset) && !loadingQueue.contains(asset)) {
+				loadingQueue.add(asset);
 			}
 		}
 	}
 
-	public synchronized void unload( Object src ) {
+	public synchronized void unload(Object src) {
+		loadingQueue.remove(src);
 		if (ids.containsKey( src )) {
 			ids.get( src ).dispose();
 			ids.remove( src );
@@ -115,7 +115,7 @@ public enum Sample {
 		}
 	}
 
-	private class DelayedSoundEffect{
+	private static class DelayedSoundEffect{
 		Object id;
 		float delay;
 
@@ -124,7 +124,7 @@ public enum Sample {
 		float pitch;
 	}
 
-	private static final HashSet<DelayedSoundEffect> delayedSFX = new HashSet<>();
+	private final ArrayList<DelayedSoundEffect> delayedSFX = new ArrayList<>();
 
 	public void playDelayed( Object id, float delay ){
 		playDelayed( id, delay, 1 );
@@ -138,7 +138,7 @@ public enum Sample {
 		playDelayed( id, delay, volume, volume, pitch );
 	}
 
-	public void playDelayed( Object id, float delay, float leftVolume, float rightVolume, float pitch ) {
+	public synchronized void playDelayed( Object id, float delay, float leftVolume, float rightVolume, float pitch ) {
 		if (delay <= 0) {
 			play(id, leftVolume, rightVolume, pitch);
 			return;
@@ -149,26 +149,20 @@ public enum Sample {
 		sfx.leftVol = leftVolume;
 		sfx.rightVol = rightVolume;
 		sfx.pitch = pitch;
-		synchronized (delayedSFX) {
-			delayedSFX.add(sfx);
-		}
+		delayedSFX.add(sfx);
 	}
 
-	public void update(){
-		synchronized (loadingQueue) {
-			if (!loadingQueue.isEmpty()) {
-				load(loadingQueue.poll());
-			}
-		}
-
-		synchronized (delayedSFX) {
-			if (delayedSFX.isEmpty()) return;
-			for (DelayedSoundEffect sfx : delayedSFX.toArray(new DelayedSoundEffect[0])) {
-				sfx.delay -= Game.elapsed;
-				if (sfx.delay <= 0) {
-					delayedSFX.remove(sfx);
-					play(sfx.id, sfx.leftVol, sfx.rightVol, sfx.pitch);
-				}
+	// Keep queue, loaded sounds and reset under the same monitor. No per-frame snapshot.
+	public synchronized void update() {
+		if (!loadingQueue.isEmpty()) load(loadingQueue.poll());
+		for (int i = 0; i < delayedSFX.size();) {
+			DelayedSoundEffect sfx = delayedSFX.get(i);
+			sfx.delay -= Game.elapsed;
+			if (sfx.delay <= 0) {
+				delayedSFX.remove(i);
+				play(sfx.id, sfx.leftVol, sfx.rightVol, sfx.pitch);
+			} else {
+				i++;
 			}
 		}
 	}
