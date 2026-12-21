@@ -15,7 +15,8 @@ dungeon-audio = { path = "../dungeon-audio" }
 [target.'cfg(target_os = "android")'.dependencies]
 glam = "=0.34.3"
 jni = "=0.21.1"
-kira = "=0.12.6"
+# Only the packaged effects pass through Kira. User music uses the platform player.
+kira = { version = "=0.12.6", default-features = false, features = ["cpal", "cpal-realtime", "mp3", "ogg", "vorbis", "wav", "pcm"] }
 ndk-context = "=0.1.1"
 
 # Decode the shipped Dzek clips on CI without opening a desktop audio device.

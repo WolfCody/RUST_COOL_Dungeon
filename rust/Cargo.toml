@@ -20,3 +20,8 @@ unsafe_code = "deny"
 
 [workspace.lints.clippy]
 all = "warn"
+
+# Both JNI cdylibs are shipped for four ABIs. Fold unused cross-crate code
+# without changing panic handling, floating point or the simulation tick.
+[profile.release]
+lto = "thin"
