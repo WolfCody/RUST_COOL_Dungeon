@@ -36,6 +36,7 @@ def campaignChecks = tasks.register('testCampaignJni') {
     AmuletFloorParity: 'levels.AmuletFloorParityTest',
     PainterParity: "levels.painters.PainterParityTest",
     TileProjection: "fps.TileProjectionTest",
+    HeapOrder: "fps.HeapOrderTest",
     CampaignBundles: 'levels.CampaignBundlesTest',
     TerrainMasks: 'levels.TerrainMasksTest',
     MazeParity: 'levels.features.MazeParityTest',

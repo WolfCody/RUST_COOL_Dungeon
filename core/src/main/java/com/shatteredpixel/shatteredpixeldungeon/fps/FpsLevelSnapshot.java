@@ -118,7 +118,7 @@ public final class FpsLevelSnapshot {
     public final Mob reservedGhostBoss;
     private final float[] enemyRolls;
     private int[] enemySyncData;
-    private final ArrayList<Heap> itemSyncCandidates = new ArrayList<>();
+    private final HeapBatch itemSyncCandidates = new HeapBatch();
     private final ItemUpload itemSync = new ItemUpload();
 
     /** Borrowed render-thread packet; both arrays have exactly the active heap count. */
@@ -412,18 +412,13 @@ public final class FpsLevelSnapshot {
         int[] staticOccupiedCells = captureStaticOccupiedCells(hero, enemyRefs, solid.length);
 
         final boolean carriesRose = hero.belongings.getItem(DriedRose.class) != null;
-        ArrayList<Heap> itemCandidates = visibleItemHeaps(level, entranceCell, carriesRose);
+        HeapBatch itemCandidates = new HeapBatch().collect(level, entranceCell, carriesRose);
 
         int selectedItems = Math.min(MAX_ITEMS, itemCandidates.size());
         int[] itemData = new int[selectedItems * ITEM_STRIDE];
         for (int i = 0; i < selectedItems; i++) {
             Heap heap = itemCandidates.get(i);
-            int offset = i * ITEM_STRIDE;
-            itemData[offset] = heap.pos % width;
-            itemData[offset + 1] = heap.pos / width;
-            itemData[offset + 2] = heap.type.ordinal();
-            itemData[offset + 3] = Math.max(1, heap.size());
-            itemData[offset + 4] = fpsItemVisualKind(presentedItem(heap, carriesRose));
+            writeItemRecord(itemData, i, heap, width, presentedItem(heap, carriesRose));
         }
 
         int selectedBackpack = Math.min(MAX_BACKPACK_ITEMS, hero.belongings.backpack.items.size());
@@ -1034,7 +1029,7 @@ public final class FpsLevelSnapshot {
         }
         boolean carriesRose = hero.belongings.getItem(DriedRose.class) != null;
         int origin = hero.pos >= 0 && hero.pos < width * height ? hero.pos : level.entrance;
-        ArrayList<Heap> candidates = visibleItemHeaps(level, origin, carriesRose);
+        HeapBatch candidates = new HeapBatch().collect(level, origin, carriesRose);
         int count = Math.min(MAX_ITEMS, candidates.size());
         int[] result = new int[count * ITEM_STRIDE];
         for (int index = 0; index < count; index++) {
@@ -1053,7 +1048,7 @@ public final class FpsLevelSnapshot {
         }
         boolean carriesRose = hero.belongings.getItem(DriedRose.class) != null;
         int origin = hero.pos >= 0 && hero.pos < width * height ? hero.pos : level.entrance;
-        ArrayList<Heap> candidates = visibleItemHeaps(level, origin, carriesRose);
+        HeapBatch candidates = new HeapBatch().collect(level, origin, carriesRose);
         int count = Math.min(MAX_ITEMS, candidates.size());
         int[] result = new int[count];
         for (int index = 0; index < count; index++) {
@@ -1072,7 +1067,7 @@ public final class FpsLevelSnapshot {
         }
         boolean carriesRose = hero.belongings.getItem(DriedRose.class) != null;
         int origin = hero.pos >= 0 && hero.pos < width * height ? hero.pos : level.entrance;
-        collectSyncHeaps(level, origin, carriesRose, itemSyncCandidates);
+        itemSyncCandidates.collect(level, origin, carriesRose);
         int count = Math.min(MAX_ITEMS, itemSyncCandidates.size());
         if (itemSync.sprites.length != count) {
             itemSync.records = new int[count * ITEM_STRIDE];
@@ -1150,48 +1145,42 @@ public final class FpsLevelSnapshot {
         return petal != null ? petal : heap.peek();
     }
 
-    private static ArrayList<Heap> visibleItemHeaps(Level level, int origin, boolean carriesRose) {
-        return visibleItemHeaps(level, origin, carriesRose, new ArrayList<>());
-    }
+    private static native int nativeHeapOrder(int width, int origin, int limit, int[] rows, int count);
 
-    private static ArrayList<Heap> visibleItemHeaps(Level level, int origin, boolean carriesRose,
-                                                    ArrayList<Heap> candidates) {
-        int width = level.width();
-        candidates.clear();
-        for (int cell = 0; cell < level.length(); cell++) {
-            Heap heap = level.heaps.get(cell);
-            if (isVisibleFpsHeap(heap)) candidates.add(heap);
-        }
-        // Reserve a drawable slot for exposed petals even when many nearby
-        // heaps fill the fixed native render budget.
-        candidates.sort(Comparator.<Heap>comparingInt(
-                heap -> carriesRose && visibleRosePetal(heap) != null ? 0 : 1)
-                .thenComparingLong(heap -> distanceSquared(
-                        heap.pos % width, heap.pos / width, origin % width, origin / width)));
-        return candidates;
-    }
+    /** Sparse map keys preserve cell scan order even for a misplaced mod heap.
+     * Only the first MAX_ITEMS indices are requested, but size includes overflow. */
+    static final class HeapBatch {
+        private final ArrayList<Heap> heaps = new ArrayList<>();
+        private int[] rows = new int[0];
 
-    /** Sparse heap traversal instead of probing every tile. The original stable
-     * cell order is the last tie-breaker; malformed mod heaps use the legacy path. */
-    private static void collectSyncHeaps(Level level, int origin, boolean carriesRose,
-                                         ArrayList<Heap> candidates) {
-        candidates.clear();
-        int width = level.width();
-        synchronized (level.heaps) {
-            for (IntMap.Entry<Heap> entry : level.heaps) {
-                if (entry.key < 0 || entry.key >= level.length() || !isVisibleFpsHeap(entry.value)) continue;
-                if (entry.value.pos != entry.key) {
-                    visibleItemHeaps(level, origin, carriesRose, candidates);
-                    return;
+        HeapBatch collect(Level level, int origin, boolean carriesRose) {
+            clear();
+            synchronized (level.heaps) {
+                if (rows.length / 3 < level.heaps.size)
+                    rows = new int[3 * Math.max(MAX_ITEMS, level.heaps.size)];
+                for (IntMap.Entry<Heap> entry : level.heaps) {
+                    Heap heap = entry.value;
+                    if (entry.key < 0 || entry.key >= level.length() || !isVisibleFpsHeap(heap)) continue;
+                    int at = heaps.size() * 3;
+                    rows[at] = heap.pos;
+                    rows[at+1] = entry.key;
+                    rows[at+2] = carriesRose && visibleRosePetal(heap) != null ? 1 : 0;
+                    heaps.add(heap);
                 }
-                candidates.add(entry.value);
             }
+            if (size() == 1) rows[0] = 0;
+            if (size() > 1) {
+                RustLibrary.ensureLoaded();
+                int count = nativeHeapOrder(level.width(), origin, MAX_ITEMS, rows, size());
+                if (count != Math.min(MAX_ITEMS, size()))
+                    throw new IllegalStateException("Invalid campaign heap selection");
+            }
+            return this;
         }
-        candidates.sort(Comparator.<Heap>comparingInt(
-                heap -> carriesRose && visibleRosePetal(heap) != null ? 0 : 1)
-                .thenComparingLong(heap -> distanceSquared(
-                        heap.pos % width, heap.pos / width, origin % width, origin / width))
-                .thenComparingInt(heap -> heap.pos));
+
+        Heap get(int index) { return heaps.get(rows[index]); }
+        int size() { return heaps.size(); }
+        void clear() { heaps.clear(); }
     }
 
     private static boolean isVisibleFpsHeap(Heap heap) {

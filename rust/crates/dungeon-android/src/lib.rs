@@ -22,6 +22,7 @@ mod game_mode;
 mod grass_overlay_jni;
 mod grocery;
 mod halls_arena_jni;
+mod heap_order_jni;
 mod loot_deck_jni;
 mod maze_jni;
 mod mine_gold_jni;
