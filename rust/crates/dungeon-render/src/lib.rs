@@ -5,6 +5,7 @@
 //! consumes immutable world snapshots and these deterministic results.
 
 pub mod billboard;
+pub mod blade_atlas;
 pub mod camera;
 pub mod door_fracture_mesh;
 pub mod door_fracture_world;

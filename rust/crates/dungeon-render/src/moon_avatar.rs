@@ -376,7 +376,7 @@ pub fn vertices() -> &'static [f32] {
                 9.,
                 9.,
                 0.,
-                uv(6),
+                crate::blade_atlas::berserk_u(uv(6)),
                 uv(8),
                 1.12,
                 0.95,
@@ -390,8 +390,8 @@ pub fn vertices() -> &'static [f32] {
 }
 
 /// Static world meshes for the extra boss weapon pass. All vertices use joint
-/// 9 and share the existing 12-float GPU layout. The katana uses the original
-/// UV atlas; the separately authored scabbard uses solid colors.
+/// 9 and share the existing 12-float GPU layout. The katana shares the forged
+/// steel atlas; the separately authored scabbard uses solid colors.
 pub fn weapon_vertices(part: i32) -> Option<&'static [f32]> {
     match part {
         0 => Some(KATANA_MESH.get_or_init(|| {
@@ -405,7 +405,7 @@ pub fn weapon_vertices(part: i32) -> Option<&'static [f32]> {
                     9.,
                     9.,
                     0.,
-                    f(3),
+                    crate::blade_atlas::katana_u(f(3), f(4)),
                     f(4),
                     if f(1) > 0.18 { 1.28 } else { 1. },
                     1.,

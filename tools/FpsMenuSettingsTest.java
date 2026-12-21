@@ -223,6 +223,15 @@ public final class FpsMenuSettingsTest {
 
     public static void main(String[] args) throws Exception {
         boot(args[0]);
+        BladeAtlas steel = new BladeAtlas();
+        check(steel.isManaged() && steel.disposePixmap(), "weapon texture lifecycle");
+        for (int upload = 0; upload < 2; upload++) {
+            steel.prepare();
+            Pixmap pixels = steel.consumePixmap();
+            check(pixels.getPixels().capacity() == 983040 && pixels.getPixel(32,32) == 0x3a3a42ff
+                    && !steel.isPrepared(), "weapon atlas upload or context restore");
+            pixels.dispose();
+        }
         cachedArt();
         for (int expected : new int[]{720,960,1280,480}) {
             check(SPDSettings.wolfWorldWidth()==expected, "3D resolution preset");

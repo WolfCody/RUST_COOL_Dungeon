@@ -1,4 +1,4 @@
-//! Narrow JNI adapter for the independent title renderer.
+//! JNI adapter for the title renderer and managed procedural textures.
 use dungeon_render::title_menu::{
     advance, fps_only_layout, front_page_layout, hit, layout, raster, terminal_layout,
     valid_packet, welcome_layout, PACKET, UPLOAD,
@@ -187,7 +187,33 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustT
     } else {
         skin::SKIN_BYTES
     };
-    if !writable(&mut env, &output, len) {
+    fill_pixels(
+        &mut env,
+        output,
+        len,
+        if night != 0 { skin::night } else { skin::atlas },
+    )
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_scenes_BladeAtlas_nativePaint(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    output: JByteBuffer<'_>,
+) -> jboolean {
+    use dungeon_render::blade_atlas;
+    fill_pixels(&mut env, output, blade_atlas::BYTES, blade_atlas::paint)
+}
+
+#[allow(unsafe_code)]
+fn fill_pixels(
+    env: &mut JNIEnv<'_>,
+    output: JByteBuffer<'_>,
+    len: usize,
+    paint: fn(&mut [u8]) -> bool,
+) -> jboolean {
+    if !writable(env, &output, len) {
         return 0;
     }
     let Ok(address) = env.get_direct_buffer_address(&output) else {
@@ -199,9 +225,5 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustT
     // SAFETY: the render thread owns the fresh Pixmap exclusively until return.
     // Capacity and writability checked above. No address escapes this call.
     let pixels = unsafe { std::slice::from_raw_parts_mut(address, len) };
-    (if night != 0 {
-        skin::night(pixels)
-    } else {
-        skin::atlas(pixels)
-    }) as jboolean
+    paint(pixels) as jboolean
 }

@@ -63,7 +63,7 @@ pub(super) fn render(out: &mut [f32]) -> Result<usize, ViewmodelError> {
             f32::from(src[10]),
             f32::from(src[11]),
             f32::from(src[12]) / 255.,
-            uv(6),
+            crate::blade_atlas::berserk_u(uv(6)),
             uv(8),
             tint,
             tint,

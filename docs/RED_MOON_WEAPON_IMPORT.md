@@ -4,11 +4,10 @@ The authored models come from WolfCody's `art/vr-dzek-v2` commit
 The author archive, VRChat settings and first-person arms are not added to the
 Android APK. The katana exporter retains the original opaque sword geometry
 and UVs, removes duplicate outlines, and transforms from glTF to sword-joint
-bind space. It takes the PNG directly from the same GLB:
+bind space. Rust maps both blades onto a shared procedural RGB888 atlas at upload time. Keep the exported PNG for reference only.
 
     python3 tools/export_moon_katana.py /path/to/jack_katana.glb /tmp/moon
     cp /tmp/moon/katana_vertices.bin rust/crates/dungeon-render/assets/models/moon_katana/
-    cp /tmp/moon/jack_katana_texture.png core/src/main/assets/fps_models/moon_katana_texture.png
 
 The cape exporter is `tools/export_red_moon_cape.py`. The runtime animates its
 imported weights locally; this is bounded procedural cloth, not a cloth

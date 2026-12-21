@@ -124,6 +124,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "    color *= vec3(0.82,0.82,0.94) + key * vec3(0.86,0.33,0.29);",
             "    color += rim * rim * vec3(0.23,0.046,0.048);",
             "    color += u_charge * vec3(0.68,0.048,0.008) * (v_uv.x <= -1.0 ? 0.27*rim : 1.0);",
+            // Sweep the katana's steel island during the existing Rust charge envelope.
+            "    if (v_uv.x > 0.8 && u_charge > 0.0) {",
+            "      float glint = 1.0 - smoothstep(0.0,0.075,abs(v_uv.y - (0.35+0.69*u_charge)));",
+            "      color += vec3(0.92,0.42,0.36) * glint * u_charge;",
+            "    }",
             "    color = mix(color,vec3(0.100,0.074,0.083),(1.0-exp(-dist*0.018))*0.68);",
             "    if (u_freedDzek) color = texel * v_tint * (0.87 + 0.53 * key) + rim * rim * vec3(0.13,0.12,0.09);",
             "    if (abs(u_departure) > 0.78) {",
@@ -866,7 +871,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private Mesh dzekBodyMesh;
     private Mesh moonBossMesh;
     private final Mesh[] moonWeapons = new Mesh[2];
-    private Texture moonKatanaAtlas;
     // The trailing 166 triangles of the original 7318-triangle body are
     // the baked plaid cape. Skip that range only while the new cape draws.
     private static final int MOON_LEGACY_CAPE_FIRST = 7152 * 3;
@@ -933,7 +937,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         jackAtlas = new Texture(Gdx.files.internal("fps_models/jack_maw_texture.png"));
         jackAtlas.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
-        bladeAtlas = new Texture(Gdx.files.internal("fps_models/jack_blade_texture.png"));
+        bladeAtlas = new Texture(new BladeAtlas());
         bladeAtlas.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
         black_Wolf_Dzek = (blackWolfDzek || redMoon || freeDzekPose != null) ? loadDzekAtlas() : null;
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: world shader created");
@@ -1990,12 +1994,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 moonBossMesh.render(jackShader, GL20.GL_TRIANGLES);
             }
             if (!freed && pose.length >= RustFpsBridge.MOON_SCABBARD_MATRIX + 16) {
-                if (moonKatanaAtlas == null) {
-                    moonKatanaAtlas = new Texture(Gdx.files.internal("fps_models/moon_katana_texture.png"));
-                    moonKatanaAtlas.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
-                }
                 drawMoonWeapon(1, pose, RustFpsBridge.MOON_SCABBARD_MATRIX);
-                moonKatanaAtlas.bind(0);
                 drawMoonWeapon(0, pose, RustFpsBridge.MOON_KATANA_MATRIX);
             }
         } finally {
@@ -4111,7 +4110,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (dzekBodyMesh != null) dzekBodyMesh.dispose();
         if (moonBossMesh != null) moonBossMesh.dispose();
         for (Mesh mesh : moonWeapons) if (mesh != null) mesh.dispose();
-        if (moonKatanaAtlas != null) moonKatanaAtlas.dispose();
         if (moonCapeMesh != null) moonCapeMesh.dispose();
         if (moonCapeAtlas != null) moonCapeAtlas.dispose();
         if (weaponMesh != null) {

@@ -120,10 +120,6 @@ def pack(folder):
     (MODELS / "poses.bin").write_bytes(poses)
     CLIPS.parent.mkdir(parents=True, exist_ok=True)
     CLIPS.write_text("\n".join(constants) + "\n")
-    image, = doc["images"]
-    assert image["mimeType"] == "image/png"
-    (ROOT / "core/src/main/assets/fps_models/jack_blade_texture.png").write_bytes(view(image["bufferView"]))
-
     AUDIO.mkdir(parents=True, exist_ok=True)
     files = sorted(folder.glob("sword_*.wav"))
     assert len(files) == 14
