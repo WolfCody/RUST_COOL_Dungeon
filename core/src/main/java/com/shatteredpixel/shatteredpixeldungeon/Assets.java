@@ -25,7 +25,6 @@ public class Assets {
 
 	public static class Effects {
 		public static final String EFFECTS      = "effects/effects.png";
-		public static final String FIREBALL     = "effects/fireball.png";
 		public static final String SPECKS       = "effects/specks.png";
 		public static final String SPELL_ICONS  = "effects/spell_icons.png";
 		public static final String TEXT_ICONS   = "effects/text_icons.png";
@@ -74,12 +73,9 @@ public class Assets {
 	}
 
 	public static class Interfaces {
-		public static final String ARCS_BG  = "interfaces/arcs1.png";
-		public static final String ARCS_FG  = "interfaces/arcs2.png";
 
 		public static final String BANNERS  = "interfaces/banners.png";
 		public static final String BADGES   = "interfaces/badges.png";
-		public static final String LOCKED   = "interfaces/locked_badge.png";
 
 		public static final String CHROME   = "interfaces/chrome.png";
 		public static final String ICONS    = "interfaces/icons.png";
@@ -102,7 +98,6 @@ public class Assets {
 
 		public static final String RADIAL_MENU      = "interfaces/radial_menu.png";
 
-		public static final String CHANGE_ICONS    = "interfaces/change_icons.png";
 	}
 
 	//these points to resource bundles, not raw asset files
@@ -264,7 +259,6 @@ public class Assets {
 		public static final String CLERIC   = "sprites/cleric.png";
 		public static final String WOLF_OPERATOR = "sprites/wolf_operator.png";
 		public static final String AVATARS  = "sprites/avatars.png";
-		public static final String PET      = "sprites/pet.png";
 		public static final String AMULET   = "sprites/amulet.png";
 
 		public static final String RAT      = "sprites/rat.png";
@@ -272,7 +266,6 @@ public class Assets {
 		public static final String SPINNER  = "sprites/spinner.png";
 		public static final String DM300    = "sprites/dm300.png";
 		public static final String WRAITH   = "sprites/wraith.png";
-		public static final String UNDEAD   = "sprites/undead.png";
 		public static final String KING     = "sprites/king.png";
 		public static final String PIRANHA  = "sprites/piranha.png";
 		public static final String EYE      = "sprites/eye.png";
