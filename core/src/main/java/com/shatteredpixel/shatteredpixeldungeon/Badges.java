@@ -208,7 +208,12 @@ public class Badges {
 		GAMES_PLAYED_5              ( 124, BadgeType.GLOBAL ),
 		HIGH_SCORE_5                ( 125 ),
 		CHAMPION_2                  ( 126 ),
-		CHAMPION_3                  ( 127 );
+		CHAMPION_3                  ( 127 ),
+
+        // Append hidden roster flags without renumbering any legacy badges.
+        BOSS_SLAIN_1_WOLF_OPERATOR, VICTORY_WOLF_OPERATOR,
+        THIRD_BORE, THIRD_SPARK, THIRD_RUSTLE, THIRD_POLAR,
+        THIRD_SHEAR, THIRD_RIME, THIRD_WOLF;
 
 		public boolean meta;
 
@@ -305,7 +310,15 @@ public class Badges {
 			}
 		}
 
-		addReplacedBadges(badges);
+		// The old shared warrior paths cannot distinguish Wolf from Bore.
+        // Preserve their parent credit, never infer a second operator win.
+        for (HeroClass role : HeroClass.values()) {
+            if (role == HeroClass.WOLF_OPERATOR) continue;
+            for (HeroSubClass path : role.subClasses()) {
+                if (badges.contains(thirdBossSubclassBadges.get(path))) badges.add(thirdBossOperators.get(role));
+            }
+        }
+        addReplacedBadges(badges);
 	
 		return badges;
 	}
@@ -368,7 +381,18 @@ public class Badges {
 		saveNeeded = false;
 	}
 
-	public static int totalUnlocked(boolean global){
+	public static String archiveCount() {
+        int earned = 0;
+        int total = 0;
+        for (Badge badge : Badge.values()) {
+            if (badge.type == BadgeType.HIDDEN) continue;
+            total++;
+            if (isUnlocked(badge)) earned++;
+        }
+        return earned + "/" + total;
+    }
+
+    public static int totalUnlocked(boolean global){
 		if (global) return Badges.global.size();
 		else        return Badges.local.size();
 	}
@@ -832,6 +856,7 @@ public class Badges {
 		firstBossClassBadges.put(HeroClass.HUNTRESS, Badge.BOSS_SLAIN_1_HUNTRESS);
 		firstBossClassBadges.put(HeroClass.DUELIST, Badge.BOSS_SLAIN_1_DUELIST);
 		firstBossClassBadges.put(HeroClass.CLERIC, Badge.BOSS_SLAIN_1_CLERIC);
+        firstBossClassBadges.put(HeroClass.WOLF_OPERATOR, Badge.BOSS_SLAIN_1_WOLF_OPERATOR);
 	}
 
 	private static LinkedHashMap<HeroClass, Badge> victoryClassBadges = new LinkedHashMap<>();
@@ -842,9 +867,22 @@ public class Badges {
 		victoryClassBadges.put(HeroClass.HUNTRESS, Badge.VICTORY_HUNTRESS);
 		victoryClassBadges.put(HeroClass.DUELIST, Badge.VICTORY_DUELIST);
 		victoryClassBadges.put(HeroClass.CLERIC, Badge.VICTORY_CLERIC);
+        victoryClassBadges.put(HeroClass.WOLF_OPERATOR, Badge.VICTORY_WOLF_OPERATOR);
 	}
 
-	private static LinkedHashMap<HeroSubClass, Badge> thirdBossSubclassBadges = new LinkedHashMap<>();
+	private static final LinkedHashMap<HeroClass, Badge> thirdBossOperators = new LinkedHashMap<>();
+    static {
+        thirdBossOperators.put(HeroClass.WARRIOR, Badge.THIRD_BORE);
+        thirdBossOperators.put(HeroClass.MAGE, Badge.THIRD_SPARK);
+        thirdBossOperators.put(HeroClass.ROGUE, Badge.THIRD_RUSTLE);
+        thirdBossOperators.put(HeroClass.HUNTRESS, Badge.THIRD_POLAR);
+        thirdBossOperators.put(HeroClass.DUELIST, Badge.THIRD_SHEAR);
+        thirdBossOperators.put(HeroClass.CLERIC, Badge.THIRD_RIME);
+        thirdBossOperators.put(HeroClass.WOLF_OPERATOR, Badge.THIRD_WOLF);
+    }
+
+    // Read-only mapping for subclass-era save data.
+    private static LinkedHashMap<HeroSubClass, Badge> thirdBossSubclassBadges = new LinkedHashMap<>();
 	static {
 		thirdBossSubclassBadges.put(HeroSubClass.BERSERKER, Badge.BOSS_SLAIN_3_BERSERKER);
 		thirdBossSubclassBadges.put(HeroSubClass.GLADIATOR, Badge.BOSS_SLAIN_3_GLADIATOR);
@@ -903,13 +941,13 @@ public class Badges {
 				}
 			} else if (badge == Badge.BOSS_SLAIN_3) {
 
-				badge = thirdBossSubclassBadges.get(Dungeon.hero.subClass);
+				badge = thirdBossOperators.get(Dungeon.hero.heroClass);
 				if (badge == null) return;
 				local.add( badge );
 				unlock(badge);
 
 				boolean allUnlocked = true;
-				for (Badge b : thirdBossSubclassBadges.values()){
+				for (Badge b : thirdBossOperators.values()){
 					if (!isUnlocked(b)){
 						allUnlocked = false;
 						break;
@@ -1399,39 +1437,23 @@ public class Badges {
 	public static String showCompletionProgress( Badge badge ){
 		if (isUnlocked(badge)) return null;
 
-		String result = "\n";
-
-		if (badge == Badge.BOSS_SLAIN_1_ALL_CLASSES){
-			for (HeroClass cls : HeroClass.values()){
-				result += "\n";
-				if (isUnlocked(firstBossClassBadges.get(cls)))  result += "_" + Messages.titleCase(cls.title()) + "_";
-				else                                            result += Messages.titleCase(cls.title());
-			}
-
-			return result;
-
-		} else if (badge == Badge.VICTORY_ALL_CLASSES) {
-
-			for (HeroClass cls : HeroClass.values()){
-				result += "\n";
-				if (isUnlocked(victoryClassBadges.get(cls)))    result += "_" + Messages.titleCase(cls.title()) + "_";
-				else                                            result += Messages.titleCase(cls.title());
-			}
-
-			return result;
-
-		} else if (badge == Badge.BOSS_SLAIN_3_ALL_SUBCLASSES){
-
-			for (HeroSubClass cls : HeroSubClass.values()){
-				if (cls == HeroSubClass.NONE) continue;
-				result += "\n";
-				if (isUnlocked(thirdBossSubclassBadges.get(cls)))   result += "_" + Messages.titleCase(cls.title()) + "_";
-				else                                                result += Messages.titleCase(cls.title()) ;
-			}
-
-			return result;
-		}
-
-		return null;
-	}
+        LinkedHashMap<HeroClass, Badge> roster;
+        switch (badge) {
+            case BOSS_SLAIN_1_ALL_CLASSES: roster = firstBossClassBadges; break;
+            case BOSS_SLAIN_3_ALL_SUBCLASSES: roster = thirdBossOperators; break;
+            case VICTORY_ALL_CLASSES: roster = victoryClassBadges; break;
+            default: return null;
+        }
+        int earned = 0;
+        StringBuilder names = new StringBuilder();
+        for (HeroClass role : HeroClass.values()) {
+            String name = Messages.titleCase(role.title());
+            names.append("\n");
+            if (isUnlocked(roster.get(role))) {
+                names.append('_').append(name).append('_');
+                earned++;
+            } else names.append(name);
+        }
+        return "\n\n" + earned + " / " + roster.size() + names;
+    }
 }

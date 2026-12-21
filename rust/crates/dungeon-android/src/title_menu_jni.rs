@@ -227,3 +227,14 @@ fn fill_pixels(
     let pixels = unsafe { std::slice::from_raw_parts_mut(address, len) };
     paint(pixels) as jboolean
 }
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_effects_BadgeBanner_nativePaint(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    output: JByteBuffer<'_>,
+) -> jboolean {
+    use dungeon_render::insignia;
+    fill_pixels(&mut env, output, insignia::BYTES, insignia::paint)
+}

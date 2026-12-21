@@ -16,6 +16,9 @@ import com.shatteredpixel.shatteredpixeldungeon.items.F1;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.watabou.utils.FileUtils;
 import com.watabou.utils.Bundle;
+import com.shatteredpixel.shatteredpixeldungeon.Badges;
+import com.shatteredpixel.shatteredpixeldungeon.Badges.Badge;
+import com.shatteredpixel.shatteredpixeldungeon.effects.BadgeBanner;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.shatteredpixel.shatteredpixeldungeon.ui.OperatorPortrait;
@@ -138,6 +141,40 @@ public final class FpsMenuSettingsTest {
             log.tune(26, true, true, 7);
             check(!log.entry.equals(ash) && log.entry.length() > 60 && ash.length() > 60, "epilogue");
         }
+    }
+
+    private static void insignia() {
+        var legacy = new java.util.HashSet<Badge>();
+        legacy.add(Badge.BOSS_SLAIN_3_GLADIATOR);
+        legacy.add(Badge.VICTORY_ALL_CLASSES);
+        Bundle save = new Bundle();
+        Badges.store(save, legacy);
+        var restored = Badges.restore(save);
+        check(restored.containsAll(legacy) && restored.contains(Badge.THIRD_BORE)
+                && !restored.contains(Badge.THIRD_WOLF), "legacy roster credit");
+        Badges.loadGlobal();
+        for (Languages lang : new Languages[]{Languages.RUSSIAN, Languages.ENGLISH}) {
+            Messages.setup(lang);
+            var ids = new java.util.HashSet<Integer>();
+            for (Badge badge : Badge.values()) {
+                if (badge.type == Badges.BadgeType.HIDDEN) continue;
+                check(!badge.title().contains(Messages.NO_TEXT_FOUND)
+                        && !badge.desc().contains(Messages.NO_TEXT_FOUND), "badge strings " + badge);
+                var icon = BadgeBanner.image(badge.image);
+                check(ids.add(badge.image) && icon.width() == 16 && icon.height() == 16
+                        && icon.texture.width == 256 && icon.texture.height == 128, "atlas " + badge);
+                check(icon.texture.getPixel((badge.image % 16) * 16 + 5,
+                        (badge.image / 16) * 16 + 1) == 0xff081417, "native frame " + badge);
+                icon.destroy();
+            }
+            check(Badges.archiveCount().endsWith("/99"), "hidden flags counted");
+            check(ids.size() == 99, "visible campaign badge count " + ids.size());
+            for (Badge b : new Badge[]{Badge.BOSS_SLAIN_1_ALL_CLASSES, Badge.BOSS_SLAIN_3_ALL_SUBCLASSES,
+                    Badge.VICTORY_ALL_CLASSES}) {
+                if (!Badges.isUnlocked(b)) check(Badges.showCompletionProgress(b).contains("/ 7"), "roster " + b);
+            }
+        }
+        System.out.println("PASS 99 field insignia, localization and legacy progress");
     }
 
     private static void operators() {
@@ -298,6 +335,7 @@ public final class FpsMenuSettingsTest {
 
     public static void main(String[] args) throws Exception {
         boot(args[0]);
+        insignia();
         BladeAtlas steel = new BladeAtlas();
         check(steel.isManaged() && steel.disposePixmap(), "weapon texture lifecycle");
         for (int upload = 0; upload < 2; upload++) {

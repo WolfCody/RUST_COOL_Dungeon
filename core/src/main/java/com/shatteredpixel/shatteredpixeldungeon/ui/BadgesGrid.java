@@ -30,7 +30,6 @@ import com.watabou.noosa.Game;
 import com.watabou.noosa.Image;
 import com.watabou.noosa.audio.Sample;
 import com.watabou.noosa.ui.Component;
-import com.watabou.utils.Random;
 
 import java.util.ArrayList;
 
@@ -77,22 +76,27 @@ public class BadgesGrid extends Component {
 	protected void layout() {
 		super.layout();
 
-		//determines roughly how much space each badge will get ideally, determines columns based on that
-		float badgeArea = (float) Math.sqrt(width * height / badgeButtons.size());
-		int nCols = Math.round(width / badgeArea);
-
-		int nRows = (int) Math.ceil(badgeButtons.size()/(float)nCols);
-
-		float badgeWidth = width()/nCols;
-		float badgeHeight = height()/nRows;
-
+        if (badgeButtons == null || badgeButtons.isEmpty() || width <= 0 || height <= 0) return;
+        int count = badgeButtons.size();
+        int nCols = 1;
+        float best = 0;
+        for (int cols = 1; cols <= count; cols++) {
+            int rows = (count + cols - 1) / cols;
+            float side = Math.min(width / cols, height / rows);
+            if (side > best) {
+                best = side;
+                nCols = cols;
+            }
+        }
+        float badgeWidth = width / nCols;
+        float badgeHeight = height / ((count + nCols - 1) / nCols);
 		for (int i = 0; i < badgeButtons.size(); i++){
 			int row = i / nCols;
 			int col = i % nCols;
 			BadgeButton button = badgeButtons.get(i);
-			button.setPos(
-					left() + col * badgeWidth + (badgeWidth - button.width()) / 2,
-					top() + row * badgeHeight + (badgeHeight - button.height()) / 2);
+            int rowSize = Math.min(nCols, count - row * nCols);
+            button.setRect(left() + (col + (nCols - rowSize) * .5f) * badgeWidth,
+                    top() + row * badgeHeight, badgeWidth, badgeHeight);
 			PixelScene.align(button);
 		}
 	}
@@ -123,17 +127,9 @@ public class BadgesGrid extends Component {
 		protected void layout() {
 			super.layout();
 
+			icon.scale.set(Math.max(.01f, Math.min(2f, (Math.min(width, height) - 1) / BadgeBanner.SIZE)));
 			icon.x = x + (width - icon.width()) / 2;
 			icon.y = y + (height - icon.height()) / 2;
-		}
-
-		@Override
-		public void update() {
-			super.update();
-
-			if (unlocked && Random.Float() < Game.elapsed * 0.1) {
-				BadgeBanner.highlight( icon, badge.image );
-			}
 		}
 
 		@Override

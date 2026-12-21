@@ -22,6 +22,7 @@
 package com.shatteredpixel.shatteredpixeldungeon.windows;
 
 import com.shatteredpixel.shatteredpixeldungeon.Badges;
+import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.effects.BadgeBanner;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
@@ -32,7 +33,7 @@ import com.watabou.noosa.PointerArea;
 
 public class WndBadge extends Window {
 	
-	private static final int MAX_WIDTH = 125;
+	private static final int MAX_WIDTH = 144;
 	private static final int MARGIN = 4;
 	
 	public WndBadge( Badges.Badge badge, boolean unlocked ) {
@@ -51,7 +52,12 @@ public class WndBadge extends Window {
 		if (!unlocked) title.hardlight( 0x80A7A3 );
 		add(title);
 
-		String desc = badge.desc();
+		RenderedTextBlock status = PixelScene.renderTextBlock(
+                Messages.get(this, unlocked ? "earned" : "locked"), 6);
+        status.hardlight(unlocked ? 0x70EFDA : 0x95CFFA);
+        add(status);
+
+        String desc = badge.desc();
 		String unlock = Badges.showCompletionProgress(badge);
 
 		if (unlock != null){
@@ -67,7 +73,7 @@ public class WndBadge extends Window {
 		}
 		add(info);
 		
-		float w = Math.max( icon.width(), Math.max(title.width(), info.width()) ) + MARGIN * 2;
+		float w = Math.max( status.width(), Math.max(title.width(), info.width()) ) + MARGIN * 2;
 		
 		icon.x = (w - icon.width()) / 2f;
 		icon.y = MARGIN;
@@ -76,7 +82,9 @@ public class WndBadge extends Window {
 		title.setPos((w - title.width()) / 2, icon.y + icon.height() + MARGIN);
 		PixelScene.align(title);
 
-		info.setPos((w - info.width()) / 2, title.bottom() + MARGIN);
+		status.setPos((w - status.width()) / 2, title.bottom() + 2);
+        PixelScene.align(status);
+        info.setPos((w - info.width()) / 2, status.bottom() + MARGIN);
 		PixelScene.align(info);
 		resize( (int)w, (int)(info.bottom() + MARGIN) );
 		

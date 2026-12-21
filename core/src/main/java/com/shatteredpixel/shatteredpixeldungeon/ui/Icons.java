@@ -22,6 +22,8 @@
 package com.shatteredpixel.shatteredpixeldungeon.ui;
 
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
+import com.shatteredpixel.shatteredpixeldungeon.Badges;
+import com.shatteredpixel.shatteredpixeldungeon.effects.BadgeBanner;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
@@ -142,6 +144,7 @@ public enum Icons {
 	}
 	
 	public static Image get( Icons type ) {
+        if (type == BADGES) return BadgeBanner.image(Badges.Badge.HIGH_SCORE_1.image);
 		Image icon = new Image( Assets.Interfaces.ICONS );
 		switch (type) {
 
@@ -153,9 +156,6 @@ public enum Icons {
 				break;
 			case RANKINGS:
 				icon.frame( icon.texture.uvRectBySize( 34, 0, 17, 16 ) );
-				break;
-			case BADGES:
-				icon.frame( icon.texture.uvRectBySize( 51, 0, 16, 16 ) );
 				break;
 			case CHANGES:
 				icon.frame( icon.texture.uvRectBySize( 85, 0, 15, 15 ) );

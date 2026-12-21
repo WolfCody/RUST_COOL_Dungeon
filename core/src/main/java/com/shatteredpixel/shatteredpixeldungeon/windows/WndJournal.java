@@ -1119,7 +1119,7 @@ public class WndJournal extends WndTabbed {
 				}
 				add( badgesLocal );
 			} else {
-				title = PixelScene.renderTextBlock(Messages.get(this, "title_main_menu"), 9);
+				title = PixelScene.renderTextBlock(Messages.get(this, "title_main_menu") + "  " + Badges.archiveCount(), 8);
 				title.hardlight(Window.TITLE_COLOR);
 				add(title);
 			}

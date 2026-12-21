@@ -22,18 +22,16 @@
 package com.shatteredpixel.shatteredpixeldungeon.effects;
 
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
-import com.shatteredpixel.shatteredpixeldungeon.Badges;
-import com.watabou.gltextures.SmartTexture;
+import com.badlogic.gdx.graphics.Pixmap;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 import com.watabou.gltextures.TextureCache;
 import com.watabou.noosa.Game;
 import com.watabou.noosa.Image;
 import com.watabou.noosa.TextureFilm;
 import com.watabou.noosa.audio.Sample;
-import com.watabou.utils.Point;
 import com.watabou.utils.PointF;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 
 public class BadgeBanner extends Image {
 
@@ -56,9 +54,32 @@ public class BadgeBanner extends Image {
 	
 	public static ArrayList<BadgeBanner> showing = new ArrayList<>();
 	
+    private static Pixmap sheet;
+    private static native boolean nativePaint(java.nio.ByteBuffer output);
+
+    // TextureCache owns the uploaded pixmap. Recreate only after cache eviction.
+    private static synchronized Object textureSource() {
+        if (sheet != null && TextureCache.contains(sheet)) return sheet;
+        Pixmap pixels = new Pixmap(256, 128, Pixmap.Format.RGBA8888);
+        boolean cached = false;
+        try {
+            RustLibrary.ensureLoaded();
+            if (!nativePaint(pixels.getPixels())) return Assets.Interfaces.BADGES;
+            TextureCache.get(pixels);
+            cached = true;
+            sheet = pixels;
+            atlas = null;
+            return sheet;
+        } catch (LinkageError missing) {
+            return Assets.Interfaces.BADGES;
+        } finally {
+            if (!cached) pixels.dispose();
+        }
+    }
+
 	private BadgeBanner( int index ) {
 		
-		super( Assets.Interfaces.BADGES );
+		super( textureSource() );
 		
 		if (atlas == null) {
 			atlas = new TextureFilm( texture, SIZE, SIZE );
@@ -136,56 +157,9 @@ public class BadgeBanner extends Image {
 		super.destroy();
 	}
 
-	//map to cache highlight positions so we don't have to keep looking at texture pixels
-	private static HashMap<Integer, Point> highlightPositions = new HashMap<>();
-
-	//we also hardcode any special cases
-	static {
-		highlightPositions.put(Badges.Badge.MASTERY_COMBO.image, new Point(3, 7));
-	}
-
-	//adds a shine to an appropriate pixel on a badge
-	public static void highlight( Image image, int index ) {
-		
-		PointF p = new PointF();
-
-		if (highlightPositions.containsKey(index)){
-			p.x = highlightPositions.get(index).x * image.scale.x;
-			p.y = highlightPositions.get(index).y * image.scale.y;
-		} else {
-
-			SmartTexture tx = TextureCache.get(Assets.Interfaces.BADGES);
-
-			int size = 16;
-
-			int cols = tx.width / size;
-			int row = index / cols;
-			int col = index % cols;
-
-			int x = 3;
-			int y = 4;
-			int bgColor = tx.getPixel(col * size + x, row * size + y);
-			int curColor = 0;
-
-			for (x = 3; x <= 12; x++) {
-				curColor = tx.getPixel(col * size + x, row * size + y);
-				if (curColor != bgColor) break;
-			}
-
-			if (curColor == bgColor) {
-				y++;
-				for (x = 3; x <= 12; x++) {
-					curColor = tx.getPixel(col * size + x, row * size + y);
-					if (curColor != bgColor) break;
-				}
-			}
-
-			p.x = x * image.scale.x;
-			p.y = y * image.scale.y;
-
-			highlightPositions.put(index, new Point(x, y));
-		}
-
+    // Each native frame has a bright upper-left bracket. No texture readback.
+    public static void highlight(Image image, int index) {
+        PointF p = new PointF(2 * image.scale.x, image.scale.y);
 		p.offset(
 			-image.origin.x * (image.scale.x - 1),
 			-image.origin.y * (image.scale.y - 1) );
@@ -208,7 +182,7 @@ public class BadgeBanner extends Image {
 	}
 	
 	public static Image image( int index ) {
-		Image image = new Image( Assets.Interfaces.BADGES );
+		Image image = new Image( textureSource() );
 		if (atlas == null) {
 			atlas = new TextureFilm( image.texture, 16, 16 );
 		}

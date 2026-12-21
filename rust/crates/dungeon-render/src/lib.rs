@@ -13,6 +13,7 @@ pub mod dungeon_lighting;
 pub mod dzek_inspector;
 pub mod fog;
 pub mod fracture_debris;
+pub mod insignia;
 pub mod moon_avatar;
 pub mod moon_cape;
 pub mod moon_fx;
