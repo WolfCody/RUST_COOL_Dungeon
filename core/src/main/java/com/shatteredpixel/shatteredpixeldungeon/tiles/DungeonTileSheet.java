@@ -539,6 +539,38 @@ public class DungeonTileSheet {
 		}
 	}
 
+	// Shared atlas metadata for dungeon-render/tiles.rs. Refresh live overrides
+	// (including mining quests) once per projection, never once per cell.
+	private static final ThreadLocal<int[]> palette = new ThreadLocal<>();
+
+	public static int[] projectionPalette() {
+		int[] out = palette.get();
+		if (out == null) {
+			out = new int[40 * 6 + 160 * 5];
+			palette.set(out);
+		}
+		for (int id = 0; id < 40; id++) {
+			int at = id * 6;
+			out[at] = directVisuals.get(id, -1);
+			out[at+1] = directFlatVisuals.get(id, -1);
+			out[at+2] = stitchChasmTile(id);
+			out[at+3] = waterStitcheable(id) ? 1 : 0;
+			out[at+4] = wallStitcheable(id) ? 1 : 0;
+			out[at+5] = getRaisedDoorTile(id, Terrain.EMPTY);
+		}
+		for (int visual = 0; visual < 160; visual++) {
+			tileAlt variants = tileAltVisuals.get(visual);
+			int start = 40 * 6 + visual * 5;
+			int n = variants == null ? 0 : variants.alts.length;
+			for (int i = 0; i < n; i++) {
+				// Variance is integral. Strict comparison with ceil preserves fractional chances.
+				out[start+i] = ((int)Math.ceil(variants.chances[i]) << 16) | variants.alts[i];
+			}
+			if (n < 5) out[start+n] = 0;
+		}
+		return out;
+	}
+
 	//alt visual priority is back to front, so put lowest chance ones last
 	//e.g. a 67% and a 33% chance work out to 33% chance each with a 33% chance of no alt
 	public static int getVisualWithAlts(int visual, int pos){

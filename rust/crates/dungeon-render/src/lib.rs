@@ -22,6 +22,7 @@ pub mod operator;
 pub mod projection;
 pub mod raycast;
 pub mod surface_lighting;
+pub mod tiles;
 pub mod title_menu;
 pub mod viewmodel;
 pub mod wall_blocking;

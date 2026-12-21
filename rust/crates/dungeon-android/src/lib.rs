@@ -40,6 +40,7 @@ mod surface_lighting_jni;
 mod surface_town_jni;
 mod tavern;
 mod terrain_jni;
+mod tiles_jni;
 mod title_menu_jni;
 mod town_jukebox_jni;
 mod trap_placement_jni;

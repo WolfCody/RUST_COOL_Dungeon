@@ -602,126 +602,19 @@ public final class FpsLevelSnapshot {
         if (map == null || map.length != width * height) {
             throw new IllegalStateException("The active campaign terrain map is unavailable");
         }
-        boolean changed = false;
-        for (int cell = 0; cell < map.length; cell++) {
-            int x = cell % width;
-            int y = cell / width;
-            int tile = map[cell];
-            int above = y > 0 ? map[cell - width] : -1;
-            int right = x + 1 < width ? map[cell + 1] : -1;
-            int below = y + 1 < height ? map[cell + width] : -1;
-            int left = x > 0 ? map[cell - 1] : -1;
-
-            // Match DungeonTerrainTilemap.getTileVisual(..., flat=true).
-            int floorVisual = DungeonTileSheet.directVisuals.get(tile, -1);
-            if (floorVisual >= 0) {
-                if (floorVisual == DungeonTileSheet.FLOOR_DECO
-                        && level instanceof MiningLevel
-                        && (above == Terrain.MINE_BOULDER || right == Terrain.MINE_BOULDER
-                        || below == Terrain.MINE_BOULDER || left == Terrain.MINE_BOULDER)) {
-                    floorVisual = DungeonTileSheet.MINE_FLOOR_DECO_HEAVY;
-                }
-            } else if (tile == Terrain.WATER) {
-                floorVisual = DungeonTileSheet.stitchWaterTile(above, right, below, left);
-            } else if (tile == Terrain.CHASM) {
-                floorVisual = DungeonTileSheet.stitchChasmTile(above);
-            } else {
-                floorVisual = DungeonTileSheet.directFlatVisuals.get(tile, DungeonTileSheet.FLOOR);
-            }
-            // Raised prop sprites already include an isometric silhouette.
-            // The mesh supplies the object; its supporting floor must not
-            // repeat the flattened sprite beneath it.
-            switch (tile) {
-                case Terrain.PEDESTAL:
-                case Terrain.STATUE_SP:
-                    floorVisual = DungeonTileSheet.FLOOR_SP;
-                    break;
-                case Terrain.WELL:
-                case Terrain.STATUE:
-                case Terrain.REGION_DECO:
-                case Terrain.MINE_CRYSTAL:
-                case Terrain.MINE_BOULDER:
-                case Terrain.ALCHEMY:
-                case Terrain.BOOKSHELF:
-                case Terrain.BARRICADE:
-                    floorVisual = DungeonTileSheet.FLOOR;
-                    break;
-                case Terrain.REGION_DECO_ALT:
-                    floorVisual = Dungeon.depth <= 5 || (Dungeon.depth > 10 && Dungeon.depth <= 20)
-                            ? DungeonTileSheet.FLOOR_SP : DungeonTileSheet.FLOOR;
-                    break;
-                default:
-                    break;
-            }
-            floorVisual = safeTileVariation(floorVisual, cell);
-            changed |= floorTileVisuals[cell] != floorVisual;
-            floorTileVisuals[cell] = floorVisual;
-
-            // The vertical faces use the matching raised 2D visual, mirroring
-            // DungeonTerrainTilemap.getTileVisual(..., flat=false).
-            int wallVisual = DungeonTileSheet.directVisuals.get(tile, -1);
-            if (wallVisual >= 0) {
-                if (wallVisual == DungeonTileSheet.FLOOR_DECO
-                        && level instanceof MiningLevel
-                        && (above == Terrain.MINE_BOULDER || right == Terrain.MINE_BOULDER
-                        || below == Terrain.MINE_BOULDER || left == Terrain.MINE_BOULDER)) {
-                    wallVisual = DungeonTileSheet.MINE_FLOOR_DECO_HEAVY;
-                }
-                wallVisual = safeTileVariation(wallVisual, cell);
-            } else if (tile == Terrain.WATER) {
-                wallVisual = DungeonTileSheet.stitchWaterTile(above, right, below, left);
-            } else if (tile == Terrain.CHASM) {
-                wallVisual = DungeonTileSheet.stitchChasmTile(above);
-            } else if (DungeonTileSheet.doorTile(tile)) {
-                wallVisual = DungeonTileSheet.getRaisedDoorTile(tile, above);
-            } else if (DungeonTileSheet.wallStitcheable(tile)) {
-                // Isometric internal/overhang tiles deliberately contain transparent
-                // cut-outs. A vertical 3D wall must use a continuous wall face.
-                if (tile == Terrain.BOOKSHELF) {
-                    wallVisual = DungeonTileSheet.RAISED_WALL_BOOKSHELF;
-                } else if (tile == Terrain.WALL_DECO) {
-                    wallVisual = DungeonTileSheet.RAISED_WALL_DECO;
-                } else {
-                    wallVisual = DungeonTileSheet.RAISED_WALL;
-                }
-                wallVisual = safeTileVariation(wallVisual, cell);
-            } else if (tile == Terrain.STATUE) {
-                wallVisual = DungeonTileSheet.RAISED_STATUE;
-            } else if (tile == Terrain.STATUE_SP) {
-                wallVisual = DungeonTileSheet.RAISED_STATUE_SP;
-            } else if (tile == Terrain.REGION_DECO) {
-                wallVisual = DungeonTileSheet.RAISED_REGION_DECO;
-            } else if (tile == Terrain.REGION_DECO_ALT) {
-                wallVisual = DungeonTileSheet.RAISED_REGION_DECO_ALT;
-            } else if (tile == Terrain.MINE_CRYSTAL) {
-                wallVisual = safeTileVariation(DungeonTileSheet.RAISED_MINE_CRYSTAL_BLUE_1, cell);
-            } else if (tile == Terrain.MINE_BOULDER) {
-                wallVisual = safeTileVariation(DungeonTileSheet.RAISED_MINE_BOULDER, cell);
-            } else if (tile == Terrain.ALCHEMY) {
-                wallVisual = DungeonTileSheet.RAISED_ALCHEMY_POT;
-            } else if (tile == Terrain.BARRICADE) {
-                wallVisual = DungeonTileSheet.RAISED_BARRICADE;
-            } else if (tile == Terrain.HIGH_GRASS) {
-                wallVisual = safeTileVariation(DungeonTileSheet.RAISED_HIGH_GRASS, cell);
-            } else if (tile == Terrain.FURROWED_GRASS) {
-                wallVisual = safeTileVariation(DungeonTileSheet.RAISED_FURROWED_GRASS, cell);
-            } else {
-                wallVisual = safeTileVariation(
-                        DungeonTileSheet.directFlatVisuals.get(tile, -1), cell);
-            }
-            changed |= wallTileVisuals[cell] != wallVisual;
-            wallTileVisuals[cell] = wallVisual;
-        }
-        if (changed) tileVisualRevision++;
+        if (projectTiles(width, level, map, floorTileVisuals, wallTileVisuals)) tileVisualRevision++;
     }
 
-    private static int safeTileVariation(int visual, int cell) {
-        byte[] variance = DungeonTileSheet.tileVariance;
-        if (visual < 0 || variance == null || cell < 0 || cell >= variance.length) {
-            return visual;
-        }
-        return DungeonTileSheet.getVisualWithAlts(visual, cell);
+    static boolean projectTiles(int width, Level level, int[] map, int[] floors, int[] walls) {
+        RustLibrary.ensureLoaded();
+        int result = nativeProjectTiles(width, level instanceof MiningLevel, Dungeon.depth, map,
+                DungeonTileSheet.tileVariance, DungeonTileSheet.projectionPalette(), floors, walls);
+        if (result < 0) throw new IllegalStateException("Invalid tile projection buffers");
+        return result > 0;
     }
+
+    private static native int nativeProjectTiles(int width, boolean mining, int depth, int[] map,
+            byte[] variance, int[] palette, int[] floors, int[] walls);
 
     private static final Comparator<NPC> BY_CELL = (a, b) -> Integer.compare(a.pos, b.pos);
 
