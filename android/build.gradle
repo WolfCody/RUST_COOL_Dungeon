@@ -24,6 +24,32 @@ def encodedClips = ['saiga12_report.mp3.b64', 'ak47_click.ogg.b64',
                     'fantozzi_stoner1.ogg.b64', 'fantozzi_stoner2.ogg.b64', 'fantozzi_stoner3.ogg.b64']
 def audioSourceDir = layout.projectDirectory.dir('../core/src/main/assets/fps_audio')
 
+// Render short cues on the build host. Android SoundPool only reads ordinary PCM.
+abstract class RenderSignals extends DefaultTask {
+    @javax.inject.Inject
+    abstract ExecOperations getRunner()
+
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract ConfigurableFileCollection getSources()
+
+    @Internal
+    abstract DirectoryProperty getWorkspace()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDirectory()
+
+    @TaskAction
+    void render() {
+        def destination = outputDirectory.dir('sounds').get().asFile
+        runner.exec {
+            workingDir workspace.get().asFile
+            commandLine 'cargo', 'run', '--locked', '--quiet', '-p', 'dungeon-audio',
+                    '--example', 'render_signals', '--', destination.absolutePath
+        }
+    }
+}
+
 abstract class PackMemoryWaves extends DefaultTask {
     @InputFiles
     @PathSensitive(PathSensitivity.NAME_ONLY)
@@ -138,6 +164,14 @@ androidComponents {
             recordings.from((memoryWaveNames + encodedClips).collect { audioSourceDir.file(it) })
         }
         variant.sources.assets.addGeneratedSourceDirectory(stageTask) { it.outputDirectory }
+        def signalTask = tasks.register("render${variant.name.capitalize()}Signals", RenderSignals) {
+            workspace.set(rootProject.layout.projectDirectory.dir('rust'))
+            sources.from(rootProject.fileTree('rust') {
+                include 'Cargo.toml', 'Cargo.lock', 'crates/dungeon-audio/Cargo.toml',
+                        'crates/dungeon-audio/src/**/*.rs', 'crates/dungeon-audio/examples/render_signals.rs'
+            })
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(signalTask) { it.outputDirectory }
     }
 }
 

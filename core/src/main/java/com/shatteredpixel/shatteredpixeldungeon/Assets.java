@@ -153,7 +153,7 @@ public class Assets {
 	}
 
 	public static class Sounds {
-		public static final String CLICK    = "sounds/click.mp3";
+		public static final String CLICK    = "sounds/click.wav";
 		public static final String BADGE    = "sounds/badge.mp3";
 		public static final String GOLD     = "sounds/gold.mp3";
 
@@ -179,10 +179,10 @@ public class Assets {
 		public static final String ATK_SPIRITBOW    = "sounds/atk_spiritbow.mp3";
 		public static final String ATK_CROSSBOW     = "sounds/atk_crossbow.mp3";
 		public static final String ATK_AK102       = "sounds/atk_wf516.wav";
-		public static final String HEALTH_WARN      = "sounds/health_warn.mp3";
-		public static final String HEALTH_CRITICAL  = "sounds/health_critical.mp3";
+		public static final String HEALTH_WARN      = "sounds/health_warn.wav";
+		public static final String HEALTH_CRITICAL  = "sounds/health_critical.wav";
 
-		public static final String DESCEND  = "sounds/descend.mp3";
+		public static final String DESCEND  = "sounds/descend.wav";
 		public static final String EAT      = "sounds/eat.mp3";
 		public static final String READ     = "sounds/read.mp3";
 		public static final String LULLABY  = "sounds/lullaby.mp3";
@@ -197,7 +197,7 @@ public class Assets {
 		public static final String TRAP     = "sounds/trap.mp3";
 		public static final String EVOKE    = "sounds/evoke.mp3";
 		public static final String TOMB     = "sounds/tomb.mp3";
-		public static final String ALERT    = "sounds/alert.mp3";
+		public static final String ALERT    = "sounds/alert.wav";
 		public static final String MELD     = "sounds/meld.mp3";
 		public static final String BOSS     = "sounds/boss.mp3";
 		public static final String BLAST    = "sounds/blast.mp3";
@@ -221,7 +221,7 @@ public class Assets {
 		public static final String CHARGEUP = "sounds/chargeup.mp3";
 		public static final String GAS      = "sounds/gas.mp3";
 		public static final String CHAINS   = "sounds/chains.mp3";
-		public static final String SCAN     = "sounds/scan.mp3";
+		public static final String SCAN     = "sounds/scan.wav";
 		public static final String SHEEP    = "sounds/sheep.mp3";
 		public static final String MINE    = "sounds/mine.mp3";
 

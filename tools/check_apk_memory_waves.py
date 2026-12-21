@@ -2,6 +2,8 @@
 """Keep APK audio compression lossless and prevent duplicate packaged takes."""
 from check_apk_jni import check_jni
 import base64
+import io
+import wave
 import re
 import sys
 from pathlib import Path
@@ -36,6 +38,19 @@ def check_apk(apk):
     with ZipFile(apk) as package:
         names = package.namelist()
         check_score(names)
+        total = 0
+        for cue in ("click", "scan", "alert", "health_warn", "health_critical", "descend"):
+            key = "assets/sounds/" + cue
+            if key + ".mp3" in names or names.count(key + ".wav") != 1:
+                raise ValueError(f"Missing or duplicated Rust signal {cue}")
+            data = package.read(key + ".wav")
+            total += len(data)
+            with wave.open(io.BytesIO(data)) as wav:
+                if wav.getparams()[:3] != (1, 2, 12000) or not any(wav.readframes(wav.getnframes())):
+                    raise ValueError(f"Invalid PCM signal {cue}")
+        if total >= 45000:
+            raise ValueError("Signal bank over budget")
+        print(f"Verified six Rust signals occupying {total} bytes")
         check_jni(package)
         clips = list(SOURCE.glob("*.ogg.b64")) + [SOURCE / "saiga12_report.mp3.b64"]
         for clip in clips:
