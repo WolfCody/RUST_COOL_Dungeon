@@ -25,3 +25,8 @@ all = "warn"
 # without changing panic handling, floating point or the simulation tick.
 [profile.release]
 lto = "thin"
+
+# Compile the JNI adapter as one unit so LLVM can share helpers across
+# exports on each of the four Android ABIs. Keep speed optimization enabled.
+[profile.release.package.dungeon-android]
+codegen-units = 1
