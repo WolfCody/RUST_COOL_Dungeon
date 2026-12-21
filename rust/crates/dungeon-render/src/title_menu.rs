@@ -6,6 +6,7 @@ pub const UPLOAD: u64 = 1 << 62;
 const INITIALIZED: u64 = 1 << 35;
 const VIEW: usize = 11;
 const YOUTUBE: usize = 6;
+const BADGES: usize = 8;
 
 // Actions: play, FPS, rankings, journal, settings, updates, about, lab,
 // badges, exit, new run, hide/restore. Four noninteractive text bounds follow.
@@ -140,7 +141,7 @@ pub fn front_page_layout(view: [f32; 6], briefing: bool) -> Option<[f32; PACKET]
 }
 
 /// The expanded terminal keeps slot 0 as its only campaign entrance.
-/// Slots 4/5/6/7/11 are utility actions, never play.
+/// Slots 4/5/6/7/8/11 are utility actions, never play.
 pub fn terminal_layout(view: [f32; 6], briefing: bool) -> Option<[f32; PACKET]> {
     let mut out = welcome_layout(view, false)?;
     let [w, h, l, t, r, b] = view;
@@ -157,13 +158,15 @@ pub fn terminal_layout(view: [f32; 6], briefing: bool) -> Option<[f32; PACKET]> 
         boxes[YOUTUBE] = [0.745, 0.908, 0.19, 0.08];
         boxes[0] = [0.065, 0.718, 0.39, 0.175];
         if briefing {
-            boxes[14] = [0.065, 0.30, 0.87, 0.38];
-            boxes[7] = [0.48, 0.748, 0.12, 0.135];
+            boxes[14] = [0.065, 0.30, 0.87, 0.26];
+            boxes[7] = [0.48, 0.591, 0.12, 0.135];
+            boxes[BADGES] = [0.48, 0.748, 0.12, 0.135];
             boxes[4] = [0.615, 0.748, 0.16, 0.135];
             boxes[5] = [0.79, 0.748, 0.145, 0.135];
         } else {
             boxes[14] = [0.065, 0.31, 0.39, 0.30];
-            boxes[7] = [0.705, 0.445, 0.23, 0.135];
+            boxes[7] = [0.705, 0.288, 0.23, 0.135];
+            boxes[BADGES] = [0.705, 0.445, 0.23, 0.135];
             boxes[4] = [0.705, 0.602, 0.23, 0.135];
             boxes[5] = [0.705, 0.759, 0.23, 0.135];
         }
@@ -172,7 +175,8 @@ pub fn terminal_layout(view: [f32; 6], briefing: bool) -> Option<[f32; PACKET]> 
         boxes[YOUTUBE] = [0.365, 0.912, 0.27, 0.076];
         boxes[14] = [0.065, 0.29, 0.87, 0.305];
         boxes[0] = [0.065, 0.625, 0.54, 0.135];
-        boxes[7] = [0.625, 0.625, 0.31, 0.135];
+        boxes[7] = [0.625, 0.611, 0.31, 0.073];
+        boxes[BADGES] = [0.625, 0.697, 0.31, 0.073];
         boxes[4] = [0.065, 0.785, 0.425, 0.112];
         boxes[5] = [0.51, 0.785, 0.425, 0.112];
     }
@@ -402,11 +406,11 @@ pub fn raster(
                     let active = pressed == i + 1;
                     let hover = hovered == i + 1;
                     let primary = i == 0;
-                    let fps = i == 1;
+                    let mint = i == 1 || (i == BADGES && packet[64] < 0.0);
                     // Slot 6 was About in the legacy (positive aspect) layout.
                     let youtube = i == YOUTUBE && packet[64] < 0.0;
                     let edge = !(0.018..=0.982).contains(&px) || !(0.06..=0.94).contains(&py);
-                    let stripe = (primary || fps) && px < 0.045;
+                    let stripe = (primary || mint) && px < 0.045;
                     let boost = if active {
                         26.0
                     } else if hover {
@@ -419,7 +423,7 @@ pub fn raster(
                             [184.0 + boost, 145.0 + boost, 84.0 + boost]
                         } else if youtube {
                             [210.0, 67.0, 61.0]
-                        } else if fps {
+                        } else if mint {
                             [93.0 + boost, 183.0 + boost, 157.0 + boost]
                         } else {
                             [63.0 + boost, 99.0 + boost, 94.0 + boost]
@@ -428,7 +432,7 @@ pub fn raster(
                         [51.0 + boost, 43.0 + boost, 28.0 + boost]
                     } else if youtube {
                         [134.0, 28.0, 29.0]
-                    } else if fps {
+                    } else if mint {
                         [15.0 + boost, 49.0 + boost, 44.0 + boost]
                     } else {
                         [19.0 + boost, 30.0 + boost, 31.0 + boost]
@@ -539,7 +543,8 @@ mod tests {
                 assert!(valid_packet(&p));
                 assert!(p[64] < 0.);
                 assert!(p[0] + p[2] * 0.5 < 0.5);
-                let visible = [0, 4, 5, YOUTUBE, 7, VIEW, 12, 13, 14, 15];
+                assert!(p[7 * 4 + 1] + p[7 * 4 + 3] < p[BADGES * 4 + 1]);
+                let visible = [0, 4, 5, YOUTUBE, 7, BADGES, VIEW, 12, 13, 14, 15];
                 for i in 0..16 {
                     let a = &p[i * 4..i * 4 + 4];
                     if !visible.contains(&i) {

@@ -160,7 +160,8 @@ public final class FpsTitleNavigationTest {
         hold(terminal, center(actions.get(play)));
         check(!Game.switchingScene(), "long press accidentally entered campaign");
         actions = buttons(terminal);
-        check(actions.keySet().equals(java.util.Set.of(play, settings, "LAB", "GitHub", "YouTube",
+        String badges = Messages.get(TitleScene.class, "wolf_badges");
+        check(actions.keySet().equals(java.util.Set.of(play, badges, settings, "LAB", "GitHub", "YouTube",
                 Messages.get(TitleScene.class, "wolf_view"))), "expected one campaign entrance and menu utilities");
         check(center(actions.get(play)).x < Game.width / 2, "3D play is not left-aligned");
         check(members((Group) field(WolfTitleMenu.class, "controls").get(terminal)).stream().filter(RenderedTextBlock.class::isInstance)
@@ -202,6 +203,11 @@ public final class FpsTitleNavigationTest {
         tap(new Point(1, 1));
         check(!members(title).contains(prefs) && Game.scene() == title && !Game.switchingScene(),
                 "settings window failed to dismiss in place");
+        tap(center(actions.get(badges)));
+        check(Game.switchingScene() && field(Game.class, "sceneClass").get(null) == JournalScene.class
+                && field(JournalScene.class, "lastIDX").getInt(null) == 0, "achievement archive route");
+        field(Game.class, "requestedReset").setBoolean(game(), false);
+        field(Game.class, "sceneClass").set(null, TitleScene.class);
         title.onBackPressed();
         for (var entry : actions.entrySet()) {
             if (!entry.getKey().equals(play)) {
@@ -215,6 +221,6 @@ public final class FpsTitleNavigationTest {
                 && field(RustFpsScene.class, "launchNewRunOnFirstFloor").getBoolean(null),
                 "play must schedule the new 3D campaign, not 2D");
         title.destroy();
-        System.out.println("PASS animated title and background-only view; LAB, GitHub, YouTube, Settings, and sole 3D campaign entry");
+        System.out.println("PASS animated title and background-only view; LAB, achievements, GitHub, YouTube, Settings, and sole 3D campaign entry");
     }
 }

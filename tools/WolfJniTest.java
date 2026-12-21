@@ -682,7 +682,7 @@ public final class WolfJniTest {
             check(p[0] + p[2] / 2f < .5f);
             for (int i = 0; i < 12; i++) {
                 int off = i * 4;
-                boolean visible = i == 0 || i == 4 || i == 5 || i == 6 || i == 7 || i == 11;
+                boolean visible = i == 0 || i == 4 || i == 5 || i == 6 || i == 7 || i == 8 || i == 11;
                 check((p[off + 2] > 0f) == visible);
                 if (visible) check(RustTitleBridge.nativeHit(p, p[off] + p[off+2]/2f,
                         p[off+1] + p[off+3]/2f, false) == i);

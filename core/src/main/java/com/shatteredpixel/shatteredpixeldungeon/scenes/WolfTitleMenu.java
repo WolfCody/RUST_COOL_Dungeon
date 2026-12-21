@@ -20,8 +20,8 @@ import com.watabou.utils.RectF;
 
 /** The front page is static. Long-pressing its sole entry reveals the animated tools. */
 final class WolfTitleMenu extends Group {
-    private static final int ENTER = 0, SETTINGS = 4, GITHUB = 5, YOUTUBE = 6, LAB = 7, VIEW = 11;
-    private static final int[] ACTIONS = {ENTER, LAB, SETTINGS, GITHUB, YOUTUBE, VIEW};
+    private static final int ENTER = 0, SETTINGS = 4, GITHUB = 5, YOUTUBE = 6, LAB = 7, BADGES = 8, VIEW = 11;
+    private static final int[] ACTIONS = {ENTER, LAB, BADGES, SETTINGS, GITHUB, YOUTUBE, VIEW};
     private final Object textureKey = new Object();
     private final float[] packet;
     private final float[] frontPage;
@@ -59,7 +59,7 @@ final class WolfTitleMenu extends Group {
     private static boolean terminalPacket(float[] p) {
         if (p == null || p.length != 65 || p[64] >= 0f) return false;
         for (int i = 0; i < 12; i++) {
-            boolean expected = i == ENTER || i == LAB || i == SETTINGS || i == GITHUB || i == YOUTUBE || i == VIEW;
+            boolean expected = i == ENTER || i == LAB || i == BADGES || i == SETTINGS || i == GITHUB || i == YOUTUBE || i == VIEW;
             if (expected != (p[4 * i + 2] > 0f && p[4 * i + 3] > 0f)) return false;
         }
         return true;
@@ -72,13 +72,13 @@ final class WolfTitleMenu extends Group {
         float sy = (h - y - Math.min(safe.bottom, h * .2f)) / h;
         float[] result = new float[65];
         float[][] boxes = {
-                {.065f, .625f, .54f, .135f}, {.625f, .625f, .31f, .135f},
+                {.065f, .625f, .54f, .135f}, {.625f, .611f, .31f, .073f}, {.625f, .697f, .31f, .073f},
                 {.065f, .785f, .425f, .112f}, {.51f, .785f, .425f, .112f},
                 {.065f, .065f, .87f, .125f}, {.065f, .202f, .87f, .063f},
                 {.065f, .29f, .87f, .305f}, {.065f, .945f, .25f, .04f},
                 {.68f, .912f, .255f, .076f}, {.365f, .912f, .27f, .076f}
         };
-        int[] slots = {ENTER, LAB, SETTINGS, GITHUB, 12, 13, 14, 15, VIEW, YOUTUBE};
+        int[] slots = {ENTER, LAB, BADGES, SETTINGS, GITHUB, 12, 13, 14, 15, VIEW, YOUTUBE};
         for (int i = 0; i < slots.length; i++) {
             int at = slots[i] * 4;
             result[at] = x / w + boxes[i][0] * sx;
@@ -116,6 +116,7 @@ final class WolfTitleMenu extends Group {
         if (actions[LAB] == null) {
             boolean painted = texture != null;
             addAction(LAB, "LAB", TitleScene::openLab, painted);
+            addAction(BADGES, msg("wolf_badges"), JournalScene::openBadgesFromTitle, painted);
             addAction(SETTINGS, msg("settings"), TitleScene::openSettings, painted);
             addAction(GITHUB, "GitHub", TitleScene::openProject, painted);
             addAction(YOUTUBE, "YouTube", TitleScene::openYouTube, painted);
@@ -190,7 +191,7 @@ final class WolfTitleMenu extends Group {
     }
 
     private void addAction(int id, String caption, Runnable action, boolean painted) {
-        int tint = id == ENTER ? 0xFFF0D5 : id == YOUTUBE ? 0xFFF2EE : 0xE5EDE8;
+        int tint = id == BADGES ? 0x9BFFEA : id == ENTER ? 0xFFF0D5 : id == YOUTUBE ? 0xFFF2EE : 0xE5EDE8;
         Chrome.Type chrome = id == YOUTUBE ? Chrome.Type.RED_BUTTON : Chrome.Type.GREY_BUTTON_TR;
         StyledButton button = new StyledButton(chrome, caption, id == ENTER ? 12 : 10) {
             { bg.visible = !painted; }
