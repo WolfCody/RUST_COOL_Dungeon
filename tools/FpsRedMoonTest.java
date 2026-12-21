@@ -124,6 +124,8 @@ public final class FpsRedMoonTest {
                 x = state[PLAYER_X]; y = state[PLAYER_Y];
                 int action = (int)frame[MOON_ACTION];
                 check(lab.score()==(state[PLAYER_ALIVE]>0 ? 2 : 0), "duel score");
+                check(state[SCORE_CUE] == lab.score() && state[SCORE_GAIN] == (lab.score()==2 ? .4f : 0f),
+                        "duel music in step packet");
                 check(state[ACTIVE_WEAPON]==BERSERK && lab.moonSealed(), "gun selection escaped seal");
                 check(lab.reserveThrow(4)==0, "grenade reserve escaped seal");
                 if (action>=20 && action<=22) {

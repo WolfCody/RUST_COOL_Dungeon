@@ -373,6 +373,7 @@ const ANTI_MAGIC_OUTPUT_FLOATS: usize = BARRIER_OUTPUT_FLOATS + 1;
 const DREAD_OUTPUT_FLOATS: usize = ANTI_MAGIC_OUTPUT_FLOATS + MAX_RENDERED_ENEMIES;
 const ICY_TOUCH_OUTPUT_FLOATS: usize = DREAD_OUTPUT_FLOATS + 1;
 const SIGHT_OUTPUT_FLOATS: usize = ICY_TOUCH_OUTPUT_FLOATS + 1;
+const SCORE_OUTPUT_FLOATS: usize = SIGHT_OUTPUT_FLOATS + 2;
 const SIGHT_INPUT: i32 = 32;
 
 fn nearby_secret_door(tiles: &[i32], width: usize, height: usize, pos: Vec2) -> Option<usize> {
@@ -442,11 +443,12 @@ fn valid_output_len(len: usize) -> bool {
         || len == DREAD_OUTPUT_FLOATS
         || len == ICY_TOUCH_OUTPUT_FLOATS
         || len == SIGHT_OUTPUT_FLOATS
+        || len == SCORE_OUTPUT_FLOATS
 }
 
-fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; SIGHT_OUTPUT_FLOATS - OUTPUT_FLOATS] {
+fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; SCORE_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    let mut tail = [0.0; SIGHT_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    let mut tail = [0.0; SCORE_OUTPUT_FLOATS - OUTPUT_FLOATS];
     tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
         session
             .runtime
@@ -565,6 +567,9 @@ fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; SIGHT_OUTPUT_FLOATS - O
     );
     tail[DREAD_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.icy_touch_remaining();
     tail[ICY_TOUCH_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.sight;
+    let cue = session.score();
+    tail[SIGHT_OUTPUT_FLOATS - OUTPUT_FLOATS] = cue as f32;
+    tail[SIGHT_OUTPUT_FLOATS + 1 - OUTPUT_FLOATS] = dungeon_fps::score::gain(cue);
     tail
 }
 
@@ -7284,6 +7289,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             len == DREAD_OUTPUT_FLOATS as jint
                 || len == ICY_TOUCH_OUTPUT_FLOATS as jint
                 || len == SIGHT_OUTPUT_FLOATS as jint
+                || len == SCORE_OUTPUT_FLOATS as jint
         })
     {
         return 0;
@@ -7334,6 +7340,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             len == DREAD_OUTPUT_FLOATS as jint
                 || len == ICY_TOUCH_OUTPUT_FLOATS as jint
                 || len == SIGHT_OUTPUT_FLOATS as jint
+                || len == SCORE_OUTPUT_FLOATS as jint
         })
     {
         return 0;
@@ -8941,6 +8948,9 @@ mod tests {
     fn realtime_hud_extension_preserves_historical_frame_size() {
         assert!(valid_output_len(OUTPUT_FLOATS));
         assert!(valid_output_len(EXTENDED_OUTPUT_FLOATS));
+        assert!(valid_output_len(SIGHT_OUTPUT_FLOATS));
+        assert!(!valid_output_len(SIGHT_OUTPUT_FLOATS + 1));
+        assert!(valid_output_len(SCORE_OUTPUT_FLOATS));
         assert!(!valid_output_len(OUTPUT_FLOATS + 1));
         assert!(!valid_output_len(OUTPUT_FLOATS - 1));
         assert_eq!(EXTENDED_OUTPUT_FLOATS - OUTPUT_FLOATS, 5);

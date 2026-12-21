@@ -33,6 +33,7 @@ pub mod ray;
 pub mod red_moon_boss;
 pub mod rune_fx;
 pub mod runtime;
+pub mod score;
 pub mod stamina;
 pub mod status_effects;
 pub mod stress;

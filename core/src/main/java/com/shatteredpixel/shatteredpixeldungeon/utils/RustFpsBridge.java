@@ -168,7 +168,9 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int DREAD_START = ANTI_MAGIC_SECONDS + 1;
     public static final int ICY_TOUCH_SECONDS = DREAD_START + MAX_ENEMIES;
     public static final int WF516_SIGHT = ICY_TOUCH_SECONDS + 1;
-    public static final int STATE_FLOATS = WF516_SIGHT + 1;
+    public static final int SCORE_CUE = WF516_SIGHT + 1;
+    public static final int SCORE_GAIN = SCORE_CUE + 1;
+    public static final int STATE_FLOATS = SCORE_GAIN + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -443,7 +445,12 @@ public final class RustFpsBridge implements AutoCloseable {
     public float[] yogGateFrame() { return gateFrame; }
 
     private static native int nativeScore(long handle);
-    public int score() { return handle == 0 ? 0 : nativeScore(handle); }
+    private boolean scoreReady;
+    public int score() {
+        if (handle == 0) return 0;
+        // Restores and dialogue choices may be inspected before the next step.
+        return scoreReady ? (int)state[SCORE_CUE] : nativeScore(handle);
+    }
 
     // Called only when arriving on a campaign floor or opening the field radio.
     public static native int watchArchive(int deepest, boolean amulet);
@@ -507,6 +514,7 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     private void readMoon(int choice) {
+        if (choice != 0) scoreReady = false;
         if (!nativeMoonFrame(handle, choice, moonFrame, moonSave))
             throw new IllegalStateException("Red Moon pose unavailable");
         if (moonSave != null && level.isCurrentFloor()) {
@@ -1288,6 +1296,7 @@ public final class RustFpsBridge implements AutoCloseable {
         if (doorVersion < 0L) {
             throw new IllegalStateException("Rust FPS simulation step failed");
         }
+        scoreReady = true;
         updateChallengeReadout((int)state[FIXED_STEPS]);
         if (checkpoint) {
             RuntimeDiagnostics.mark("RustFpsBridge: nativeStep " + diagnosticStep + " complete");

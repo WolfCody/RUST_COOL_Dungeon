@@ -41,12 +41,12 @@ final class FpsScore implements SpatialTrackEvents {
             "music/shaft.ogg" /* 34 */,
             "music/seam.ogg" /* 35 */,
             "music/coal.ogg" /* 36 */ };
-    private static final float[] LEVEL = { 0f, .43f, .40f, .49f, .43f, .45f, .40f, .43f, .40f, .45f, .43f };
+    private float requestedGain, playingGain;
     private SpatialTrack player, pending;
     private int requested, playing;
     private float volume, sent = -1f;
 
-    void present(int cue) {
+    void present(int cue, float baseGain) {
         int setting = SPDSettings.musicVol();
         if (cue <= 0 || cue >= ASSETS.length || Game.platform == null) {
             close();
@@ -61,6 +61,7 @@ final class FpsScore implements SpatialTrackEvents {
             if (pending != null) pending.close();
             pending = null;
             requested = cue;
+            requestedGain = baseGain;
             if (playing != cue) {
                 pending = Game.platform.openSpatialTrack(ASSETS[cue], false, true, 0f, this);
                 if (pending == null) releasePlayer();
@@ -70,7 +71,7 @@ final class FpsScore implements SpatialTrackEvents {
     }
 
     private void mix() {
-        float gain = (playing < LEVEL.length ? LEVEL[playing] : playing == 12 ? .27f : .38f) * volume;
+        float gain = playingGain * volume;
         if (player != null && gain != sent) {
             player.mix(gain, 0f, gain > 0f);
             sent = gain;
@@ -83,6 +84,7 @@ final class FpsScore implements SpatialTrackEvents {
         player = track;
         pending = null;
         playing = requested;
+        playingGain = requestedGain;
         mix();
     }
 

@@ -5181,7 +5181,7 @@ public final class RustFpsScene extends PixelScene {
                 throwStack = Dungeon.hero.belongings.getItem(F1.class);
                 refreshTacticalItems();
             }
-            score.present(bridge.score());
+            score.present(bridge.score(), bridge.state()[RustFpsBridge.SCORE_GAIN]);
             if (katanaEquipped() && ((int)bridge.state()[RustFpsBridge.EVENT_FLAGS]
                     & RustFpsBridge.EVENT_WEAPON_SWITCH) != 0) {
                 showFpsHudFeedback(townText("katana_alloy"));
