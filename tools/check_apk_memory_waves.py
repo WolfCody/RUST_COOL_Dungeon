@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Keep APK audio compression lossless and prevent duplicate packaged takes."""
+from check_apk_jni import check_jni
 import base64
 import re
 import sys
@@ -35,6 +36,7 @@ def check_apk(apk):
     with ZipFile(apk) as package:
         names = package.namelist()
         check_score(names)
+        check_jni(package)
         clips = list(SOURCE.glob("*.ogg.b64")) + [SOURCE / "saiga12_report.mp3.b64"]
         for clip in clips:
             key = "assets/fps_audio/" + clip.stem

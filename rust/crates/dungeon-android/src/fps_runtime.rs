@@ -6723,30 +6723,6 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     output.into_raw()
 }
 
-/// Return the current number of floats in the reusable per-door transform array.
-#[allow(unsafe_code)]
-#[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeDoorPanelFloatCount(
-    mut env: JNIEnv<'_>,
-    _class: JClass<'_>,
-    handle: jlong,
-) -> jint {
-    let mut guard = sessions();
-    match get_session_mut(&mut guard, handle) {
-        Ok(session) => match jint::try_from(session.door_panel_data.len()) {
-            Ok(count) => count,
-            Err(_) => {
-                throw_state(&mut env, "FPS door panel data exceeds JNI array limits");
-                -1
-            }
-        },
-        Err(error) => {
-            throw_state(&mut env, error);
-            -1
-        }
-    }
-}
-
 /// Read door revision and length in one JNI call; unchanged panels need no copy.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -6800,24 +6776,6 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
     1
-}
-
-/// Monotonic geometry revision; Android only re-uploads the mesh after door changes.
-#[allow(unsafe_code)]
-#[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeWorldMeshRevision(
-    mut env: JNIEnv<'_>,
-    _class: JClass<'_>,
-    handle: jlong,
-) -> jlong {
-    let mut guard = sessions();
-    match get_session_mut(&mut guard, handle) {
-        Ok(session) => session.world_mesh_revision as jlong,
-        Err(error) => {
-            throw_state(&mut env, error);
-            0
-        }
-    }
 }
 
 /// Return the Rust controller's forward campaign cell, or -1 when it is outside the map.

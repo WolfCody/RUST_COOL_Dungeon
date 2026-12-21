@@ -30,123 +30,24 @@
 -keepclassmembers class com.badlogic.gdx.backends.android.AndroidInput* {
     <init>(com.badlogic.gdx.Application, android.content.Context, java.lang.Object, com.badlogic.gdx.backends.android.AndroidApplicationConfiguration);
 }
-# JNI symbol names are resolved by the Rust library at runtime.
--keep class com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge {
+
+# Keep the JNI contracts of both game modules, including newly migrated methods.
+-keepclasseswithmembers class com.shatteredpixel.shatteredpixeldungeon.** {
     native <methods>;
 }
--keep class com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge {
-    native <methods>;
-}
--keep class com.shatteredpixel.shatteredpixeldungeon.fps.RustGameModeBridge {
-    native <methods>;
-}
--keep class com.shatteredpixel.shatteredpixeldungeon.utils.DungeonSeed {
-    native <methods>;
-}
--keep class com.shatteredpixel.shatteredpixeldungeon.actors.blobs.ConfusionGas {
-    native <methods>;
-}
--keep class com.shatteredpixel.shatteredpixeldungeon.actors.blobs.StenchGas {
-    native <methods>;
-}
--keep class com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Freezing {
-    native <methods>;
-}
--keep class com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Blob {
-    native <methods>;
-}
--keep class com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Fire {
-    native <methods>;
-}
--keep class com.shatteredpixel.shatteredpixeldungeon.actors.blobs.ToxicGas {
-    native <methods>;
-}
--keep class com.shatteredpixel.shatteredpixeldungeon.actors.blobs.ParalyticGas {
-    native <methods>;
-}
--keep class com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Poison {
-    native <methods>;
-}
--keep class com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Burning {
+-keepclasseswithmembers class com.watabou.** {
     native <methods>;
 }
 
-# Hero.attackSkill is invoked through the Rust gameplay JNI bridge.
--keep class com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero {
-    native <methods>;
-}
-
-# JNI entry points for Rust-owned FPS simulation and GPU viewmodel mesh data.
--keep class com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge {
-    native <methods>;
-}
--keep class com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge {
-    native <methods>;
-}
-
--keep class com.shatteredpixel.shatteredpixeldungeon.levels.Patch {
-    native <methods>;
-}
 # called from Rust through JNI
 -keep class com.watabou.utils.Random {
     public static float Float();
     public static int Int(int, int);
 }
--keep class com.shatteredpixel.shatteredpixeldungeon.actors.CampaignVision {
-    native <methods>;
-}
--keep class com.shatteredpixel.shatteredpixeldungeon.levels.TerrainMasks {
-    native <methods>;
-}
--keep class com.shatteredpixel.shatteredpixeldungeon.levels.features.Maze {
-    native <methods>;
-}
--keep class com.shatteredpixel.shatteredpixeldungeon.levels.rooms.standard.PatchRoom {
-    native <methods>;
-}
--keep class com.shatteredpixel.shatteredpixeldungeon.actors.mobs.MobNavigation {
-    native <methods>;
-}
 -keepclassmembers class com.shatteredpixel.shatteredpixeldungeon.actors.Char {
     public boolean[] modifyPassable(boolean[]);
 }
 
-# Ordered room graph JNI entry points.
--keep class com.watabou.utils.Graph {
-    native <methods>;
-}
-
--keep class com.shatteredpixel.shatteredpixeldungeon.levels.painters.GrassPainter {
-    native <methods>;
-}
-
--keep class com.shatteredpixel.shatteredpixeldungeon.levels.painters.WaterPainter {
-    native <methods>;
-}
-
--keep class com.shatteredpixel.shatteredpixeldungeon.levels.painters.TrapPainter {
-    native <methods>;
-}
 -keepclassmembers class * implements com.shatteredpixel.shatteredpixeldungeon.levels.painters.TrapPainter$Bridge {
     public *;
-}
-
--keep class com.shatteredpixel.shatteredpixeldungeon.items.LootDeck {
-    native <methods>;
-}
-
--keep class com.shatteredpixel.shatteredpixeldungeon.actors.mobs.MobRotation {
-    native <methods>;
-}
-
--keep class com.shatteredpixel.shatteredpixeldungeon.levels.painters.BiomePainter {
-    native <methods>;
-}
-
--keep class com.shatteredpixel.shatteredpixeldungeon.levels.painters.MineGold {
-    native <methods>;
-}
-
--keep class com.shatteredpixel.shatteredpixeldungeon.levels.painters.CaveTerrain {
-    native <methods>;
 }
