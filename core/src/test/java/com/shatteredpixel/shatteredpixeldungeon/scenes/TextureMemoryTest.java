@@ -70,18 +70,19 @@ public final class TextureMemoryTest {
         System.out.println("Classic tilemap: 1 MiB per 128x128 layer allocated only on draw; scene handoff and remaps verified");
     }
 
-    private static void titleAssets(Path root) {
-        Path title = root.resolve("core/src/main/assets/splashes/title");
+    private static void campaignAssets(Path root) {
+        Path assets = root.resolve("core/src/main/assets");
         SmartTexture[] atlases = new SmartTexture[4];
-        String[] names = {"archs.png", "back_clusters.png", "mid_mixed.png", "front_small.png"};
-        for (int i = 0; i < names.length; i++) atlases[i] = TextureCache.get(title.resolve(names[i]).toString());
+        String[] names = {"splashes/operators.jpg", "environment/wolf_haven_gallery.png",
+                "sprites/watch_items.png", "fps_models/black_Wolf_Dzek.png"};
+        for (int i = 0; i < names.length; i++) atlases[i] = TextureCache.get(assets.resolve(names[i]).toString());
         long bytes = TextureCache.residentPixmapBytes();
-        check(bytes >= 3L * 1024 * 1024, "title atlases were decoded");
+        check(bytes >= 3L * 1024 * 1024, "campaign atlases were decoded");
         for (SmartTexture atlas : atlases) atlas.bind();
-        check(TextureCache.residentPixmapBytes() == 0, "actual title asset CPU copies released");
+        check(TextureCache.residentPixmapBytes() == 0, "actual campaign asset CPU copies released");
         TextureCache.evictFileTextures();
-        for (SmartTexture atlas : atlases) check(atlas.id == -1, "title atlas GPU allocation retired");
-        System.out.println("Actual title atlases: " + bytes + " native pixel bytes released; four GPU textures evicted");
+        for (SmartTexture atlas : atlases) check(atlas.id == -1, "campaign atlas GPU allocation retired");
+        System.out.println("Actual campaign atlases: " + bytes + " native pixel bytes released; four GPU textures evicted");
     }
 
     public static void main(String[] args) throws Exception {
@@ -140,7 +141,7 @@ public final class TextureMemoryTest {
             TextureCache.clear();
             check(TextureCache.residentPixmapBytes() == 0, "all storage released");
             System.out.println("Texture cache: 8 MiB released after upload and FPS trim; exact pixels and lazy EGL restore verified");
-            if (args.length > 0) titleAssets(Path.of(args[0]));
+            if (args.length > 0) campaignAssets(Path.of(args[0]));
         } finally {
             TextureCache.clear();
             java.nio.file.Files.deleteIfExists(path);

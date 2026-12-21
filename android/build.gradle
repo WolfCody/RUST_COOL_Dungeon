@@ -66,20 +66,8 @@ android {
     sourceSets.main.assets.srcDirs = [new File(project(':core').projectDir, "/src/main/assets")]
 
     androidResources {
-        // Keep source takes available to tools/pack_wf516.py. The APK uses
-        // the verified bodycam bank and Rust-generated casing sounds.
-        // Campaign callbacks now share the FPS score. Keep original masters outside APKs.
-        ['sewers', 'prison', 'caves', 'city', 'halls'].each { region ->
-            ['1', '2', '3', 'tense', 'boss'].each { cue ->
-                ignoreAssetsPatterns.add(region + '_' + cue + '.ogg')
-            }
-        }
-        ignoreAssetsPatterns.addAll(['theme_finale.ogg', 'caves_boss_finale.ogg',
-                                     'city_boss_finale.ogg', 'halls_boss_finale.ogg'])
-        ignoreAssetsPatterns.addAll(["archs.png", "back_clusters.png", "front_small.png", "mid_mixed.png"])
-        // Historical artwork and audio masters. No active screen loads these paths.
-        ignoreAssetsPatterns.addAll(["splice.ogg", "atk_ak102.wav", "ak102_item.png", "wolf_operator_portrait.png"])
-        // Keep original paintings in source control for future editions.
+        // Archived source takes and paintings stay outside the Android package.
+        ignoreAssetsPatterns.addAll(["splice.ogg", "ak102_item.png", "wolf_operator_portrait.png"])
         ignoreAssetsPatterns.addAll(['night_wolf.jpg', 'field_unit.jpg'])
         ignoreAssetsPatterns.add('casing_drop_*')
         ignoreAssetsPatterns.addAll(memoryWaveNames + encodedClips)
