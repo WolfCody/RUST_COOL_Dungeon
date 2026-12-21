@@ -511,18 +511,14 @@ public class Bundle {
 			}
 
 			//JSONTokenizer only has a string-based constructor on Android/iOS
-			BufferedReader reader = new BufferedReader( new InputStreamReader( stream ));
 			StringBuilder jsonBuilder = new StringBuilder();
-
-			String line;
-			while ((line = reader.readLine()) != null) {
-				jsonBuilder.append(line);
-				jsonBuilder.append("\n");
+			try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream))) {
+				String line;
+				while ((line = reader.readLine()) != null) {
+					jsonBuilder.append(line).append('\n');
+				}
 			}
-			String jsonString = jsonBuilder.toString();
-
-			Object json = new JSONTokener(jsonString).nextValue();
-			reader.close();
+			Object json = new JSONTokener(jsonBuilder.toString()).nextValue();
 
 			//if the data is an array, put it in a fresh object with the default key
 			if (json instanceof JSONArray){
@@ -530,7 +526,7 @@ public class Bundle {
 			}
 
 			if (!(json instanceof JSONObject)){
-				throw new JSONException("Malformed JSON Object: " + jsonString);
+				throw new JSONException("Malformed JSON Object");
 			}
 
 			return new Bundle( (JSONObject) json );
@@ -546,13 +542,11 @@ public class Bundle {
 
 	public static boolean write( Bundle bundle, OutputStream stream, boolean compressed ) {
 		try {
-			BufferedWriter writer;
-			if (compressed) writer = new BufferedWriter( new OutputStreamWriter( new GZIPOutputStream(stream, GZIP_BUFFER ) ) );
-			else writer = new BufferedWriter( new OutputStreamWriter( stream ) );
-
-			//JSONObject.write does not exist on Android/iOS
-			writer.write(bundle.data.toString());
-			writer.close();
+			OutputStream encoded = compressed ? new GZIPOutputStream(stream, GZIP_BUFFER) : stream;
+			try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(encoded))) {
+				// JSONObject.write does not exist on Android/iOS.
+				writer.write(bundle.data.toString());
+			}
 
 			return true;
 		} catch (IOException e) {

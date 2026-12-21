@@ -76,47 +76,54 @@ public class FileUtils {
 		return cleanTempFiles("");
 	}
 
-	public static boolean cleanTempFiles( String dirName ){
-		FileHandle dir = getFileHandle(dirName);
-		boolean foundTemp = false;
-		for (FileHandle file : dir.list()){
-			if (file.isDirectory()){
-				foundTemp = cleanTempFiles(dirName + file.name()) || foundTemp;
-			} else if (file.length() == 0) {
-				file.delete();
-			} else {
-				if (file.name().endsWith(".spdtmp")){
-					FileHandle temp = file;
-					FileHandle original = getFileHandle( defaultFileType, "", temp.path().replace(".spdtmp", "") );
+	public static boolean cleanTempFiles(String dirName) {
+		return recoverDirectory(getFileHandle(dirName));
+	}
 
-					//replace the base file with the temp one if base is invalid or temp is valid and newer
-					try {
-						bundleFromStream(temp.read());
-
-						try {
-							bundleFromStream(original.read());
-
-							if (temp.lastModified() > original.lastModified()) {
-								temp.moveTo(original);
-							} else {
-								temp.delete();
-							}
-
-						} catch (Exception e) {
-							temp.moveTo(original);
-						}
-
-					} catch (Exception e) {
-						temp.delete();
-					}
-
-					foundTemp = true;
+	private static boolean recoverDirectory(FileHandle dir) {
+		boolean found = false;
+		for (FileHandle file : dir.list()) {
+			if (file.isDirectory()) {
+				found |= recoverDirectory(file);
+			} else if (file.name().endsWith(".spdtmp")) {
+				found = true;
+				FileHandle original = file.sibling(file.nameWithoutExtension());
+				if (!readableBundle(file)) {
+					file.delete();
+				} else if (original.exists() && original.lastModified() >= file.lastModified()
+						&& (isDeletionMarker(original) || readableBundle(original))) {
+					file.delete();
+				} else {
+					// A failed rename leaves both copies intact for the next launch.
+					file.file().renameTo(original.file());
 				}
 			}
 		}
-		return foundTemp;
+		return found;
 	}
-	
+
+	private static boolean readableBundle(FileHandle file) {
+		try {
+			return bundleFromStream(file.read()) != null;
+		} catch (IOException | RuntimeException e) {
+			return false;
+		}
+	}
+
+	private static boolean isDeletionMarker(FileHandle file) {
+		if (file.length() != 1) return false;
+		try (InputStream input = file.read()) {
+			return input.read() == 1;
+		} catch (IOException | GdxRuntimeException e) {
+			return false;
+		}
+	}
+
+	public static boolean isVacantSave(String name) {
+		FileHandle file = getFileHandle(name);
+		return !getFileHandle(name + ".spdtmp").exists() && (!file.exists() || isDeletionMarker(file));
+	}
+
 	public static boolean fileExists( String name ){
 		FileHandle file = getFileHandle( name );
 		return file.exists() && !file.isDirectory() && file.length() > 0;
@@ -189,38 +196,22 @@ public class FileUtils {
 	}
 	
 	private static Bundle bundleFromStream( InputStream input ) throws IOException{
-		Bundle bundle = Bundle.read( input );
-		input.close();
-		return bundle;
+		try (InputStream stream = input) {
+			return Bundle.read(stream);
+		}
 	}
-	
-	// bundle writing
-	
-	//only works for base path
-	public static void bundleToFile( String fileName, Bundle bundle ) throws IOException{
+
+	public static void bundleToFile(String fileName, Bundle bundle) throws IOException {
+		FileHandle file = getFileHandle(fileName);
+		FileHandle temp = getFileHandle(fileName + ".spdtmp");
 		try {
-			FileHandle file = getFileHandle(fileName);
-
-			//write to a temp file, then move the files.
-			// This helps prevent save corruption if writing is interrupted
-			if (file.exists()){
-				FileHandle temp = getFileHandle(fileName + ".spdtmp");
-				bundleToStream(temp.write(false), bundle);
-				file.delete();
-				temp.moveTo(file);
-			} else {
-				bundleToStream(file.write(false), bundle);
+			try (OutputStream output = temp.write(false)) {
+				if (!Bundle.write(bundle, output)) throw new IOException("Incomplete save " + fileName);
 			}
-
-		} catch (GdxRuntimeException e){
-			//game classes expect an IO exception, so wrap the GDX exception in that
+			// Same-directory replacement on Android. Never unlink the live save first.
+			if (!temp.file().renameTo(file.file())) throw new IOException("Cannot replace " + fileName);
+		} catch (GdxRuntimeException e) {
 			throw new IOException(e);
 		}
 	}
-	
-	private static void bundleToStream( OutputStream output, Bundle bundle ) throws IOException{
-		Bundle.write( bundle, output );
-		output.close();
-	}
-
 }
