@@ -9,8 +9,8 @@ build_dir="$(mktemp -d)"
 trap 'rm -rf "$build_dir"' EXIT
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/rust/target}"
 cargo build --manifest-path rust/Cargo.toml -p dungeon-android --locked
-find core/src/main/java SPD-classes/src/main/java services -path '*/src/main/java/*' -name '*.java' |
-    grep -vE '/android/|/debugUpdates/|/debugNews/' > "$build_dir/sources"
+find core/src/main/java SPD-classes/src/main/java -path '*/src/main/java/*' -name '*.java' |
+    grep -vE '/android/' > "$build_dir/sources"
 mkdir "$build_dir/classes" "$build_dir/data"
 javac -encoding UTF-8 -cp "$HEADLESS_CLASSPATH" -d "$build_dir/classes" \
     "@$build_dir/sources" tools/FpsYogEncounterTest.java tools/FpsBossRosterTest.java tools/FpsRosePetalTest.java

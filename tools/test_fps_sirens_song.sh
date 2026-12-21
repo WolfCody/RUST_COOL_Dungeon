@@ -6,9 +6,9 @@ cd "$repo"
 : "${FPS_TEST_CLASSPATH:?Set FPS_TEST_CLASSPATH to the test JVM dependencies}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-find core/src/main/java SPD-classes/src/main/java services \
+find core/src/main/java SPD-classes/src/main/java \
   -path '*/src/main/java/*' -name '*.java' \
-  | grep -vE '/android/|/debugUpdates/|/debugNews/' > "$work/sources"
+  | grep -vE '/android/' > "$work/sources"
 mkdir -p "$work/classes" "$work/save"
 javac -encoding UTF-8 -cp "$FPS_TEST_CLASSPATH" -d "$work/classes" \
   @"$work/sources" tools/FpsCatalystPickupTest.java tools/FpsSirensSongTest.java

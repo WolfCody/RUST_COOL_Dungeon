@@ -44,25 +44,9 @@ Note that due to the GPLv3 license, any edits you make to the credits scene must
 
 **Various storefronts (such as Google Play) also have policies against external links to payment services. You should disable links to Patreon and similar websites entirely if you intend to release on storefronts.**
 
-## Update Notification
+## Offline builds
 
-Shattered Pixel Dungeon includes a github-based update notification which likely will not be useful unless it is modified.
-
-To simply disable the notification change `:services:updates:githubUpdates` to `:services:updates:debugUpdates` for the release configuration in [android/build.gradle](../android/build.gradle). The debug updates module does nothing by default and so works just fine in release builds.
-
-To modify the notification to point to your own github releases, go to [GitHubUpdates.java](../services/updates/githubUpdates/src/main/java/com/shatteredpixel/shatteredpixeldungeon/services/updates/GitHubUpdates.java) and change the line: `httpGet.setUrl("https://api.github.com/repos/00-Evan/shattered-pixel-dungeon/releases");` to match your own username and repository name. The github updater looks for a title, body of text followed by three dashes, and the phrase \` internal version number: # \` in your release.
-
-More advanced developers can change the format for releases if they like, or make entirely new update notification services.
-
-## News Feed
-
-Shattered Pixel Dungeon includes a news feed which pulls blog posts from [ShatteredPixel.com](http://ShatteredPixel.com). The articles there may not be useful to you so you may wish to remove them.
-
-To simply disable news entirely, comment out the line `add(btnNews);` in [TitleScene.java](../core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/scenes/TitleScene.java).
-
-You can also point the news checker to a different feed by modifying the URLs in [ShatteredNews.java](../services/news/shatteredNews/src/main/java/com/shatteredpixel/shatteredpixeldungeon/services/news/ShatteredNews.java). Note that the current logic expects an atom feed and is slightly customized to ShatteredPixel.com, but the logic can be modified to work with other xml feed types.
-
-More advanced developers can also write their own news checker services and use those.
+The Android game opens external links in the system browser. It ships without an in-app news feed or update checker. Local backup and restore use Android storage.
 
 ## Translations
 

@@ -75,7 +75,6 @@ public final class FpsMenuSettingsTest {
             Game.platform = new PlatformSupport() {
                 public void updateDisplaySize() {}
                 public void updateSystemUI() {}
-                public boolean connectedToUnmeteredNetwork() { return true; }
                 public boolean supportsVibration() { return false; }
                 public void setupFontGenerators(int pageSize, boolean systemFont) {}
                 protected FreeTypeFontGenerator getGeneratorForString(String input) { return null; }

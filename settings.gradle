@@ -4,10 +4,3 @@ include ':core'
 
 // Supported application platform: Android only.
 include ':android'
-
-// Shared service modules
-include ':services'
-include ':services:updates:debugUpdates'
-include ':services:updates:githubUpdates'
-include ':services:news:debugNews'
-include ':services:news:shatteredNews'

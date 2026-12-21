@@ -23,13 +23,11 @@ package com.shatteredpixel.shatteredpixeldungeon.android;
 
 import android.app.Activity;
 import android.content.ContentResolver;
-import android.content.Context;
 import android.content.Intent;
 import android.content.UriPermission;
 import android.content.pm.ActivityInfo;
 import android.database.Cursor;
 import android.graphics.Rect;
-import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.DocumentsContract;
@@ -229,12 +227,6 @@ public class AndroidPlatformSupport extends PlatformSupport {
 					| View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
 		}
 		window.getDecorView().setSystemUiVisibility(flags);
-	}
-
-	@Override
-	public boolean connectedToUnmeteredNetwork() {
-		//Returns true if using unmetered connection
-		return !((ConnectivityManager) AndroidLauncher.instance.getSystemService(Context.CONNECTIVITY_SERVICE)).isActiveNetworkMetered();
 	}
 
 	@Override

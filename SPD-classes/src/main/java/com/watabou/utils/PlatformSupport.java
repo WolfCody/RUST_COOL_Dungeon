@@ -64,7 +64,6 @@ public abstract class PlatformSupport {
 	
 	public abstract void updateSystemUI();
 
-	public abstract boolean connectedToUnmeteredNetwork();
 
 	public abstract boolean supportsVibration();
 

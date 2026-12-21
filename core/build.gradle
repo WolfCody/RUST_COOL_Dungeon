@@ -5,7 +5,6 @@ java.sourceCompatibility = java.targetCompatibility = appJavaCompatibility
 
 dependencies {
     api project(':SPD-classes')
-    implementation project(':services')
     testRuntimeOnly "com.badlogicgames.gdx:gdx-platform:$gdxVersion:natives-desktop"
 }
 

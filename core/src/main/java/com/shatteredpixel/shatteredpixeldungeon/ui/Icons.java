@@ -38,7 +38,6 @@ public enum Icons {
 	GOLD,
 	RANKINGS,
 	BADGES,
-	NEWS,
 	CHANGES,
 	PREFS,
 	SHPX,
@@ -157,9 +156,6 @@ public enum Icons {
 				break;
 			case BADGES:
 				icon.frame( icon.texture.uvRectBySize( 51, 0, 16, 16 ) );
-				break;
-			case NEWS:
-				icon.frame( icon.texture.uvRectBySize( 68, 0, 16, 15 ) );
 				break;
 			case CHANGES:
 				icon.frame( icon.texture.uvRectBySize( 85, 0, 15, 15 ) );

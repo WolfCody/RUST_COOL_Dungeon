@@ -21,7 +21,6 @@ SOURCE_ROOTS = (
     "core/src",
     "SPD-classes/src",
     "android/src",
-    "services",
 )
 EXTENSIONS = {
     ".rs": "Rust",

@@ -33,9 +33,9 @@ tests=(
     FpsCorrosiveGasPotionTest
     FpsTavernWheelTest
 )
-find core/src/main/java SPD-classes/src/main/java services \
+find core/src/main/java SPD-classes/src/main/java \
     -path '*/src/main/java/*' -name '*.java' \
-    | grep -vE '/android/|/debugUpdates/|/debugNews/' > "$work/sources"
+    | grep -vE '/android/' > "$work/sources"
 for test_class in FpsCatalystPickupTest "${tests[@]}"; do
     printf '%s\n' "tools/$test_class.java" >> "$work/sources"
 done

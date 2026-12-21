@@ -36,7 +36,7 @@ The latest fully successful PR validation is Rust workflow **#1325** (run ID `48
 
 This measurement replaces the historical 10.85% and earlier baselines for current-mainline reporting. It is tied to the exact commit above; re-run `tools/rust_migration_metrics.py` on every candidate commit before reporting a new percentage. A source-volume percentage is not evidence of runtime integration or behavior parity.
 
-The scanner counts non-empty, non-comment-only production source lines in maintained roots `rust/`, `core/src/`, `SPD-classes/src/`, `android/src/` and `services/`. It excludes tests, generated output, build folders, vendored dependencies, assets, translations, and balanced inline Rust `#[cfg(test)] mod ...` items. Keep the same roots and exclusions when comparing future reports. File counts are descriptive only; they are **not** a migration percentage.
+The scanner counts non-empty, non-comment-only production source lines in maintained roots `rust/`, `core/src/`, `SPD-classes/src/` and `android/src/`. It excludes tests, generated output, build folders, vendored dependencies, assets, translations, and balanced inline Rust `#[cfg(test)] mod ...` items. Keep the same roots and exclusions when comparing future reports. File counts are descriptive only; they are **not** a migration percentage.
 
 Reproduce the report from the repository root:
 
@@ -143,7 +143,6 @@ The scanner counts non-empty, non-comment-only production source lines and exclu
 - `core/src/`
 - `SPD-classes/src/`
 - `android/src/`
-- `services/`
 
 1. Define a versioned runtime adapter for one complete subsystem, with stable character IDs, tile positions, health state and action events.
 2. Add Java/Rust golden fixtures for movement legality, Mob target choices and HashSet tie ordering, Mob cached-path repair/retargeting, Hero attack/defense/damage calculations (including Java float order and RNG inputs), blob diffusion, fire/freezing interactions, gas damage, inventory stacking/iteration, room placement/connections, line of sight, hit resolution and damage outcomes.
