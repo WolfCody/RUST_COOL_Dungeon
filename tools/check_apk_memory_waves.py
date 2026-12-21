@@ -5,7 +5,6 @@ import base64
 import io
 import wave
 import re
-import sys
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -33,7 +32,7 @@ def check_score(names):
     print(f"Checked {len(required)} music paths against packaged assets")
 
 
-def check_apk(apk):
+def check_apk(apk, public_alpha=False):
     before = after = 0
     with ZipFile(apk) as package:
         names = package.namelist()
@@ -51,7 +50,7 @@ def check_apk(apk):
         if total >= 45000:
             raise ValueError("Signal bank over budget")
         print(f"Verified six Rust signals occupying {total} bytes")
-        check_jni(package)
+        check_jni(package, public_alpha=public_alpha)
         clips = list(SOURCE.glob("*.ogg.b64")) + [SOURCE / "saiga12_report.mp3.b64"]
         for clip in clips:
             key = "assets/fps_audio/" + clip.stem
@@ -77,7 +76,10 @@ def check_apk(apk):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        sys.exit("Usage: check_apk_memory_waves.py APK [APK ...]")
-    for path in sys.argv[1:]:
-        check_apk(path)
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--public-alpha", action="store_true")
+    parser.add_argument("apk", nargs="+")
+    args = parser.parse_args()
+    for path in args.apk:
+        check_apk(path, public_alpha=args.public_alpha)

@@ -36,17 +36,21 @@ final class WolfSettings extends Component {
         tag.setPos(w - tag.width() - 5, 4);
         add(tag);
         int columns = w >= 200 ? 2 : 1;
-        int stride = (h - 17) / (8 / columns + 1);
+        int worldRows = SPDSettings.wolfDeveloperTools() ? 8 : 7;
+        int rows = (worldRows + columns - 1) / columns;
+        int stride = (h - 17) / (rows + 1);
         int span = (w - 6) / columns;
         String[] keys = {"world", "filter", "film", "look", "lean", "stats", "size", "alpha"};
-        for (int i = 0; i < keys.length; i++) {
+        for (int i = 0, visible = 0; i < keys.length; i++) {
             final int slot = i;
+            if (slot == 5 && !SPDSettings.wolfDeveloperTools()) continue;
             Row row = new Row(msg(keys[i]), () -> value(slot), () -> change(slot));
-            row.setRect(4 + i % columns * span, 15 + i / columns * stride, span - 2, stride - 2);
+            row.setRect(4 + visible % columns * span, 15 + visible / columns * stride, span - 2, stride - 2);
+            visible++;
             add(row);
         }
         Row about = new Row(msg("about"), () -> ">", () -> Game.scene().addToFront(new About()));
-        about.setRect(4, 15 + 8 / columns * stride, w - 8, stride - 2);
+        about.setRect(4, 15 + rows * stride, w - 8, stride - 2);
         add(about);
     }
 

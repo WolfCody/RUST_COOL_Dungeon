@@ -5,6 +5,9 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Net;
 import com.badlogic.gdx.graphics.GL20;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
+import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
+import com.watabou.utils.GameSettings;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
@@ -133,7 +136,89 @@ public final class FpsTitleNavigationTest {
         }
     }
 
+    private static boolean hasLabel(Group group, String text) throws Exception {
+        for (Gizmo actor : members(group)) {
+            if (actor instanceof RenderedTextBlock && ((RenderedTextBlock) actor).text().equals(text)) return true;
+            if (actor instanceof Group && hasLabel((Group) actor, text)) return true;
+        }
+        return false;
+    }
+
+    private static void checkPublicProfile(String dir) throws Exception {
+        boot(dir, true);
+        check(!com.watabou.utils.DeviceCompat.isDebug(), "public package inherited INDEV behavior");
+        // Seed actual old preferences, bypassing the now-disabled setters.
+        GameSettings.put("wolf_live", false);
+        GameSettings.put("wolf_profiler", true);
+        GameSettings.put("wolf_dev_console", true);
+        RustFpsBridge.profileFrames = true;
+        check(SPDSettings.wolfLive() && !SPDSettings.wolfProfiler() && !SPDSettings.wolfDevConsole(),
+                "legacy debug/live preferences overrode public profile");
+        SPDSettings.wolfLive(false);
+        SPDSettings.wolfProfiler(true);
+        SPDSettings.wolfDevConsole(true);
+        check(SPDSettings.wolfLive() && !SPDSettings.wolfProfiler() && !SPDSettings.wolfDevConsole(),
+                "debug setters overrode public profile");
+
+        TitleScene title = new TitleScene();
+        scene(title);
+        field(Game.class, "sceneClass").set(null, TitleScene.class);
+        title.create();
+        WolfTitleMenu menu = members(title).stream().filter(WolfTitleMenu.class::isInstance)
+                .map(WolfTitleMenu.class::cast).findFirst().orElseThrow();
+        String play = Messages.get(TitleScene.class, "wolf_fps");
+        check(buttons(menu).keySet().equals(java.util.Set.of(play)), "unexpanded public title changed");
+        hold(menu, center(buttons(menu).get(play)));
+        var actions = buttons(menu);
+        String settings = Messages.get(TitleScene.class, "settings");
+        check(actions.keySet().equals(java.util.Set.of(play, settings, "GitHub", "YouTube",
+                Messages.get(TitleScene.class, "wolf_view"))), "long press leaked LAB or removed Settings");
+        float[] painted = (float[]) field(WolfTitleMenu.class, "packet").get(menu);
+        check(painted[7 * 4 + 2] == 0f && painted[7 * 4 + 3] == 0f, "Rust still paints the LAB tile");
+        var view = actions.get(Messages.get(TitleScene.class, "wolf_view"));
+        tap(center(view));
+        tap(center(view)); // No null hit region when restoring without LAB.
+        TitleScene.openLab();
+        RustFpsScene.enterRedMoonFromLab();
+        check(!Game.switchingScene() && members(title).stream().noneMatch(WndWolfLab.class::isInstance),
+                "direct caller bypassed public LAB gate");
+        tap(center(actions.get(settings)));
+        WndSettings prefs = titleWindow(title, WndSettings.class);
+        Class<?> console = Class.forName("com.shatteredpixel.shatteredpixeldungeon.windows.WolfSettings");
+        check(!hasLabel(prefs, Messages.get(console, "stats")), "Settings exposed performance metrics");
+        check(hasLabel(prefs, Messages.get(console, "world")), "ordinary 3D settings vanished");
+        prefs.hide();
+        title.onBackPressed();
+        tap(center(actions.get(play)));
+        check(Game.switchingScene() && field(Game.class, "sceneClass").get(null) == HeroSelectScene.class
+                && field(RustFpsScene.class, "launchNewRunOnFirstFloor").getBoolean(null),
+                "public title stopped entering the 3D campaign");
+        title.destroy();
+
+        try (RustFpsBridge arena = new RustFpsBridge(null, true)) {
+            throw new AssertionError("public bridge instantiated a standalone Red Moon arena");
+        } catch (IllegalStateException expected) { }
+        com.shatteredpixel.shatteredpixeldungeon.GamesInProgress.selectedClass =
+                com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass.ROGUE;
+        initFloor(26, 24751);
+        FpsLevelSnapshot floor = FpsLevelSnapshot.captureCurrentFloor();
+        try (RustFpsBridge bridge = new RustFpsBridge(floor)) {
+            check(bridge.renderStats() == null && bridge.profileLine() == null,
+                    "public bridge allocated FPS profiling despite stale prefs and log flag");
+            check(bridge.moonBossFrame() != null, "public build lost the campaign Red Moon encounter");
+            check(!bridge.devPreview(true, 0, 0) && !bridge.dzekInspect(0, 0f, 0f),
+                    "public bridge executed a debug command");
+            bridge.step(1f / 60f, 0f, 0f, 0f, 0f, 0f, false, false, false, false, false, 5, 1f, new float[0]);
+            check(bridge.state()[RustFpsBridge.FIXED_STEPS] > 0f, "native 3D campaign did not advance");
+        }
+        System.out.println("PASS public title, preferences, Lab gates, no FPS profiling and campaign Red Moon JNI");
+    }
+
     public static void main(String[] args) throws Exception {
+        if (args.length == 2 && args[1].equals("--public-alpha")) {
+            checkPublicProfile(args[0]);
+            return;
+        }
         boot(args[0]);
         check(SPDSettings.wolfLive() && SPDSettings.wolfProfiler() && !SPDSettings.wolfDevConsole(),
                 "first-install LAB settings");

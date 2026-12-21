@@ -62,6 +62,7 @@ public class TitleScene extends PixelScene {
     }
 
     static void openLab() {
+        if (!SPDSettings.wolfDeveloperTools()) return;
         ShatteredPixelDungeon.scene().addToFront(new WndWolfLab());
     }
 
