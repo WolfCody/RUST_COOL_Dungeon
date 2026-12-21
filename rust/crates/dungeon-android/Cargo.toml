@@ -9,6 +9,9 @@ description = "Android JNI boundary for Rust-owned dungeon gameplay logic"
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+public-alpha = []
+
 [dependencies]
 dungeon-core = { path = "../dungeon-core" }
 dungeon-audio = { path = "../dungeon-audio" }

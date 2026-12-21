@@ -240,7 +240,8 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public static volatile boolean profileFrames;
     private final boolean showProfile = SPDSettings.wolfProfiler();
-    private final FpsRenderStats renderStats = profileFrames || showProfile ? new FpsRenderStats() : null;
+    private final FpsRenderStats renderStats = SPDSettings.wolfDeveloperTools() && (profileFrames || showProfile)
+            ? new FpsRenderStats() : null;
     private final float[] profile = renderStats == null ? null : renderStats.buffer;
     private String renderLine, meshLine, memoryLine, hudLine;
 
@@ -316,6 +317,9 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     public RustFpsBridge(FpsLevelSnapshot levelSnapshot, boolean redMoon, boolean blackWolfDzek) {
+        if (!SPDSettings.wolfDeveloperTools() && (redMoon || levelSnapshot == null)) {
+            throw new IllegalStateException("Standalone FPS arenas are unavailable in the public build");
+        }
         level = levelSnapshot;
         this.blackWolfDzek = blackWolfDzek;
         RuntimeDiagnostics.mark("RustFpsBridge: ensure Rust library loaded");
@@ -607,7 +611,9 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     public boolean hasFieldOperator() { return fieldOperator != 0; }
-    public boolean canInspectOperator() { return blackWolfDzek || hasFieldOperator(); }
+    public boolean canInspectOperator() {
+        return SPDSettings.wolfDeveloperTools() && (blackWolfDzek || hasFieldOperator());
+    }
 
     public boolean dzekInspect(int action, float dx, float dy) {
         if (handle == 0L || !canInspectOperator()) return false;
@@ -819,11 +825,13 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     public boolean devPreview(boolean enabled, int label, int tint) {
+        if (!SPDSettings.wolfDeveloperTools()) return false;
         requireOpen();
         return nativeDevPreview(handle, enabled, label, tint);
     }
 
     public static int devGrant(boolean enabled, boolean alive, int family, int code, int count) {
+        if (!SPDSettings.wolfDeveloperTools()) return 0;
         return nativeDevGrant(enabled, alive, family, code, count);
     }
 

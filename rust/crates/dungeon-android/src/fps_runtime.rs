@@ -36,7 +36,9 @@ mod field_unit;
 mod moon;
 mod waygate;
 mod yog_gate;
-use dungeon_render::dzek_inspector::{self, DzekInspector};
+#[cfg(not(feature = "public-alpha"))]
+use dungeon_render::dzek_inspector;
+use dungeon_render::dzek_inspector::DzekInspector;
 use dungeon_render::fracture_debris::FractureDebris;
 use dungeon_render::raycast::{GridRaycaster, RaycastError};
 use dungeon_render::viewmodel::drink::DrinkVisual;
@@ -4762,6 +4764,7 @@ fn checked_map_area(width: usize, height: usize) -> Result<usize, &'static str> 
     Ok(area)
 }
 
+#[cfg(any(test, not(feature = "public-alpha")))]
 fn carve_room(solid: &mut [bool], width: usize, x0: usize, y0: usize, x1: usize, y1: usize) {
     for y in y0..y1 {
         for x in x0..x1 {
@@ -4772,6 +4775,7 @@ fn carve_room(solid: &mut [bool], width: usize, x0: usize, y0: usize, x1: usize,
 
 /// Build the first connected FPS floor from three rooms, two corridors and
 /// small cover obstacles. The map remains owned by Rust and feeds DDA/AI LOS.
+#[cfg(any(test, not(feature = "public-alpha")))]
 fn build_fps_floor(width: usize, height: usize) -> Result<Vec<bool>, &'static str> {
     let area = checked_map_area(width, height)?;
     if width < 20 || height < 18 {
@@ -4800,6 +4804,7 @@ fn build_fps_floor(width: usize, height: usize) -> Result<Vec<bool>, &'static st
 }
 
 /// Create a connected three-room FPS floor with one player and three Rust-controlled enemies.
+#[cfg(not(feature = "public-alpha"))]
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCreateV2(
@@ -4897,6 +4902,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     handle
 }
 
+#[cfg(any(test, not(feature = "public-alpha")))]
 fn red_moon_session() -> Result<AndroidFpsSession, String> {
     use dungeon_render::world_mesh::red_moon as court;
     let width = court::WIDTH;
@@ -4936,6 +4942,7 @@ fn red_moon_session() -> Result<AndroidFpsSession, String> {
     Ok(session)
 }
 
+#[cfg(not(feature = "public-alpha"))]
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCreateRedMoon(
@@ -5768,7 +5775,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             player_hp,
             player_max_hp,
         },
-        live != 0,
+        cfg!(feature = "public-alpha") || live != 0,
     ) {
         Ok(session) => session,
         Err(error) => {
@@ -5849,7 +5856,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     profile_output: JFloatArray<'_>,
 ) -> jlong {
     // A valid packed door version is nonnegative, including zero.
-    let started = (!profile_output.is_null()).then(std::time::Instant::now);
+    let started = (!cfg!(feature = "public-alpha") && !profile_output.is_null())
+        .then(std::time::Instant::now);
     let output_len = match env.get_array_length(&output) {
         Ok(value) => value as usize,
         Err(_) => return -1,
@@ -8029,6 +8037,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 }
 
 /// Developer-only item grant validation; no frame ABI or RNG changes.
+#[cfg(not(feature = "public-alpha"))]
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeDevGrant(
@@ -8056,6 +8065,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 }
 
 /// Preview an atlas sprite without spending an inventory item or casting magic.
+#[cfg(not(feature = "public-alpha"))]
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeDevPreview(
@@ -8094,6 +8104,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 
 /// Cold-path DEV orbit command. The player controller and gameplay snapshot
 /// are deliberately untouched; Java pauses the same way as the DEV console.
+#[cfg(not(feature = "public-alpha"))]
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeDzekInspect(
@@ -8138,6 +8149,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     write_dzek_inspection(&env, &output, session, inspector, origin, yaw)
 }
 
+#[cfg(not(feature = "public-alpha"))]
 fn dzek_inspection_origin(session: &AndroidFpsSession) -> Option<([f32; 3], f32)> {
     let controller = session.runtime.player_controller();
     if !session.live
@@ -8154,6 +8166,7 @@ fn dzek_inspection_origin(session: &AndroidFpsSession) -> Option<([f32; 3], f32)
     ))
 }
 
+#[cfg(not(feature = "public-alpha"))]
 fn write_dzek_inspection(
     env: &JNIEnv<'_>,
     output: &JFloatArray<'_>,
@@ -8190,6 +8203,7 @@ fn write_dzek_inspection(
 }
 
 /// Update all free-flight axes in a single call; never step the paused game.
+#[cfg(not(feature = "public-alpha"))]
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeDzekFly(
@@ -8227,6 +8241,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 }
 
 /// Copy the full owner-authored body once on demand, never per frame.
+#[cfg(not(feature = "public-alpha"))]
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeDzekBody(

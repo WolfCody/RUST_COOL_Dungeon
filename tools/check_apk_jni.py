@@ -37,8 +37,19 @@ def exports(path):
             if " Java_" in line and " UND " not in line}
 
 
-def check_jni(package):
+def check_jni(package, public_alpha=False):
     expected = java_names()
+    if public_alpha:
+        # Public builds deliberately leave these Java declarations unreachable
+        # and compile out their native implementation. Check all other names.
+        prefix = "Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_native"
+        disabled = {prefix + method for method in (
+            "CreateV2", "CreateRedMoon", "DevGrant", "DevPreview",
+            "DzekInspect", "DzekFly", "DzekBody",
+        )}
+        if not disabled <= expected:
+            raise ValueError("Update the explicit public alpha JNI policy")
+        expected -= disabled
     abis = {p.split("/")[1] for p in package.namelist()
             if p.startswith("lib/") and p.split("/")[-1] in LIBRARIES}
     if not abis:
