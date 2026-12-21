@@ -39,6 +39,7 @@ final class WatchArchive {
         title = text("page", page, unlocked, text("title_" + page));
         toggle = reading ? text("supply") : text("archive", unlocked);
         entry = text(page == 1 ? "call_" + operator : page == 8 && freed ? "freed" : "log_" + page);
+        if (page == 8) entry += " " + text("home_" + operator);
     }
 
     String heading(int balance) {

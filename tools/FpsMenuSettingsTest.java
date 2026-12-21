@@ -108,10 +108,15 @@ public final class FpsMenuSettingsTest {
         for (Languages lang : new Languages[]{Languages.RUSSIAN, Languages.ENGLISH}) {
             Messages.setup(lang);
             var calls = new java.util.HashSet<String>();
+            var endings = new java.util.HashSet<String>();
             for (HeroClass role : HeroClass.values()) {
                 log.tune(1, false, false, role.operatorId);
                 check(log.entry.length() > 60 && calls.add(log.entry), "operator recording");
                 check(!log.hasNext() && !log.hasPrevious() && !log.reading, "future entry leaked");
+                for (boolean freed : new boolean[]{false, true}) {
+                    log.tune(26, true, freed, role.operatorId);
+                    check(endings.add(log.entry) && !log.entry.contains(Messages.NO_TEXT_FOUND), "personal ending");
+                }
             }
             check(WatchArchive.signalAt(1) && WatchArchive.signalAt(11) && !WatchArchive.signalAt(10), "signal");
             log.tune(26, false, false, 7);
