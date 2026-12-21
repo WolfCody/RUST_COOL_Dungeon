@@ -429,18 +429,7 @@ public class Dungeon {
 	}
 
 	public static long seedForDepth(int depth, int branch){
-		int lookAhead = depth;
-		lookAhead += 30*branch; //Assumes depth is always 1-30, and branch is always 0 or higher
-
-		Random.pushGenerator( seed );
-
-			for (int i = 0; i < lookAhead; i ++) {
-				Random.Long(); //we don't care about these values, just need to go through them
-			}
-			long result = Random.Long();
-
-		Random.popGenerator();
-		return result;
+		return DungeonSeed.forDepth(seed, depth, branch);
 	}
 	
 	public static boolean shopOnLevel() {

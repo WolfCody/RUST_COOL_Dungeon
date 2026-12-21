@@ -12,7 +12,7 @@
 //! `AAA-AAA-AAA`. Text hashing intentionally uses UTF-16 code units and
 //! wrapping signed-64-bit arithmetic to match Java String/long behavior.
 
-use crate::rng::{RandomError, RandomStack};
+use crate::rng::{scramble_seed, JavaRandom, RandomError, RandomStack};
 
 /// Number of possible nine-letter A-Z seed codes: 26^9.
 pub const TOTAL_SEEDS: i64 = 5_429_503_678_976;
@@ -146,6 +146,40 @@ pub fn format_text(input: &str) -> String {
     }
 }
 
+/// A legacy branch reserves 30 floors. nextLong uses two primitive draws.
+/// Java's int arithmetic wraps and a negative loop count performs no skips.
+pub fn for_depth(seed: i64, depth: i32, branch: i32) -> i64 {
+    let skips = depth.wrapping_add(branch.wrapping_mul(30)).max(0) as u64;
+    JavaRandom::after_draws(scramble_seed(seed), 2 * skips).next_i64()
+}
+
+pub fn consonants_only(mut seed: i64) -> bool {
+    if !(0..TOTAL_SEEDS).contains(&seed) {
+        return false;
+    }
+    for _ in 0..SEED_CODE_LENGTH {
+        if VOWELS.contains(&(b'A' + (seed % 26) as u8)) {
+            return false;
+        }
+        seed /= 26;
+    }
+    true
+}
+
+/// Continue the caller's exact stream including rejected candidates. Return
+/// a Java setSeed argument only after a valid candidate has been selected.
+pub fn resume_random_seed(origin: i64, draws: u64) -> (i64, i64) {
+    let mut stream = JavaRandom::after_draws(origin, draws);
+    loop {
+        let raw = stream.next_i64();
+        let adjusted = if raw < 0 { raw + i64::MAX } else { raw };
+        let seed = adjusted.rem_euclid(TOTAL_SEEDS);
+        if consonants_only(seed) {
+            return (seed, stream.resume_seed());
+        }
+    }
+}
+
 /// Generate a random seed whose displayed code contains no A/E/I/O/U.
 ///
 /// The selected RandomStack stream remains controlled by the caller. A
@@ -156,8 +190,7 @@ pub fn random_seed(random: &mut RandomStack) -> Result<i64, SeedError> {
     loop {
         let value = random.long_below(TOTAL_SEEDS, true)?;
         let seed = value.rem_euclid(TOTAL_SEEDS);
-        let code = convert_to_code(seed)?;
-        if !code.bytes().any(|letter| VOWELS.contains(&letter)) {
+        if consonants_only(seed) {
             return Ok(seed);
         }
     }
@@ -166,6 +199,25 @@ pub fn random_seed(random: &mut RandomStack) -> Result<i64, SeedError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn depth_and_draw_continuation_match_sequential_streams() {
+        for seed in [0, 7, -37, i64::MIN, i64::MAX] {
+            let mut reference = JavaRandom::new(scramble_seed(seed));
+            for step in 0..180 {
+                assert_eq!(for_depth(seed, step % 30, step / 30), reference.next_i64());
+            }
+            assert_eq!(for_depth(seed, -1, 0), for_depth(seed, 0, 0));
+            let mut stack = RandomStack::new(seed);
+            for count in 0..64 {
+                let (code, next) = resume_random_seed(seed, count);
+                let mut expected = stack.clone();
+                assert_eq!(code, random_seed(&mut expected).unwrap());
+                assert_eq!(next, expected.active().resume_seed());
+                stack.int(true);
+            }
+        }
+    }
 
     #[test]
     fn known_base_26_values_round_trip() {

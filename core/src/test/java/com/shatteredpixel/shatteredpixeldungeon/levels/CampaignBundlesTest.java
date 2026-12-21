@@ -4,6 +4,8 @@ package com.shatteredpixel.shatteredpixeldungeon.levels;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Rat;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.watabou.utils.Bundle;
+import com.watabou.utils.Random;
+import com.shatteredpixel.shatteredpixeldungeon.utils.DungeonSeed;
 import com.watabou.utils.Bundlable;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -33,7 +35,31 @@ public final class CampaignBundlesTest {
         if (!ok) throw new AssertionError(reason);
     }
 
+    private static void seedParity() {
+        for (long seed : new long[]{0, 13, -1, Long.MIN_VALUE, Long.MAX_VALUE}) {
+            Random.pushGenerator(seed);
+            for (int step = 0; step < 150; step++) {
+                check(DungeonSeed.forDepth(seed, step % 30, step / 30) == Random.Long(), "depth seed");
+            }
+            Random.popGenerator();
+            Random.pushGenerator(seed);
+            Random.Int(19);
+            long expected;
+            do {
+                expected = Random.Long(DungeonSeed.TOTAL_SEEDS);
+            } while (DungeonSeed.convertToCode(expected).matches(".*[AEIOU].*"));
+            long tail = Random.Long();
+            Random.popGenerator();
+            Random.pushGenerator(seed);
+            Random.Int(19);
+            check(DungeonSeed.randomSeed() == expected && Random.Long() == tail, "seed RNG continuation");
+            Random.popGenerator();
+        }
+        System.out.println("PASS 750 legacy floor seeds and campaign RNG continuation");
+    }
+
     public static void main(String[] args) throws Exception {
+        seedParity();
         Bundle.addAlias(Rat.class, "legacy.Rat");
         for (boolean compressed : new boolean[]{false, true}) {
             Bundle original = new Bundle();

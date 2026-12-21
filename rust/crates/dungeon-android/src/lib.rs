@@ -15,6 +15,7 @@ mod web_jni;
 mod regular_builder_jni;
 
 mod biome_jni;
+mod campaign_jni;
 mod caves_arena_jni;
 mod electricity_jni;
 mod game_mode;

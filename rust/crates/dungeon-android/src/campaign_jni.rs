@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use dungeon_core::dungeon_seed;
+use jni::objects::{JClass, JLongArray};
+use jni::sys::{jboolean, jint, jlong};
+use jni::JNIEnv;
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_DungeonSeed_forDepth(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    seed: jlong,
+    depth: jint,
+    branch: jint,
+) -> jlong {
+    dungeon_seed::for_depth(seed, depth, branch)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_DungeonSeed_nativeAllowed(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    seed: jlong,
+) -> jboolean {
+    dungeon_seed::consonants_only(seed) as jboolean
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_DungeonSeed_nativeRandomSeed(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    origin: jlong,
+    draws: jlong,
+    result: JLongArray<'_>,
+) -> jlong {
+    if draws < 0 || result.is_null() || env.get_array_length(&result).ok() != Some(1) {
+        return -1;
+    }
+    let (seed, next) = dungeon_seed::resume_random_seed(origin, draws as u64);
+    if env.set_long_array_region(&result, 0, &[seed]).is_err() {
+        return -1;
+    }
+    next
+}

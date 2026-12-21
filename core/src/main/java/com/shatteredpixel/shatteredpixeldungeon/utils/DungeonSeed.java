@@ -26,7 +26,7 @@ import com.watabou.utils.Random;
 //This class defines the parameters for seeds in ShatteredPD and contains a few convenience methods
 public class DungeonSeed {
 
-	public static long TOTAL_SEEDS = 5429503678976L; //larges possible seed has a value of 26^9
+	public static final long TOTAL_SEEDS = 5429503678976L; //larges possible seed has a value of 26^9
 
 	static {
 		RustLibrary.ensureLoaded();
@@ -46,14 +46,22 @@ public class DungeonSeed {
 	//generates a random seed, omitting seeds that contain vowels (to minimize real words appearing randomly)
 	//This means that there are 21^9 = 794,280,046,581 unique seeds that can be randomly generated
 	public static long randomSeed(){
-		Long seed;
-		String seedText;
+		long[] result = new long[1];
+		if (Random.runNativeBatch((origin, draws) -> nativeRandomSeed(origin, draws, result))) {
+			return result[0];
+		}
+		// Some platforms do not expose the initial unseeded stream to CampaignStream.
+		long seed;
 		do {
 			seed = Random.Long(TOTAL_SEEDS);
-			seedText = convertToCode(seed);
-		} while (seedText.contains("A") || seedText.contains("E") || seedText.contains("I") || seedText.contains("O") || seedText.contains("U"));
+		} while (!nativeAllowed(seed));
 		return seed;
 	}
+
+	public static native long forDepth(long seed, int depth, int branch);
+	private static native long nativeRandomSeed(long origin, long draws, long[] result);
+	private static native boolean nativeAllowed(long seed);
+
 
 	//Takes a seed code (@@@@@@@@@) and converts it to the equivalent long value
 	public static long convertFromCode( String code ){
