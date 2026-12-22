@@ -553,12 +553,15 @@ public final class WolfJniTest {
                     false, true, false, false, false, 0, 5, 1f,
                     new float[0], state, model, profile) >= 0);
             boolean expected = live && depth > 0 && doorType == 5;
+            boolean clearedBarricade = live && depth > 0 && doorType == 13;
             int[] damage = nativeFractureSaveData(session);
             if (expected != (damage.length > 0)) {
                 throw new AssertionError("Door fracture scope: depth=" + depth + ", branch=" + branch
                         + ", tile=" + doorType + ", live=" + live);
             }
-            check((nativeFractureRevision(session) != version) == expected);
+            check((nativeFractureRevision(session) != version) == (expected || clearedBarricade));
+            int[] wood = nativeClearedWood(session);
+            check(Arrays.equals(wood, clearedBarricade ? new int[]{cell, 13, 1} : new int[0]));
             if (expected) {
                 check(damage.length == 7 && damage[0] == cell);
                 float[] mesh = nativeFractureMeshData(session);
@@ -570,7 +573,8 @@ public final class WolfJniTest {
             } else {
                 check(!nativeRestoreFractureData(session, new int[]{cell, 2, 0, 0, 0, 0, 0}));
                 check(nativeFractureSaveData(session).length == 0);
-                check(nativeCopyFractureDebris(session, new float[0]) == 0);
+                int debris = nativeCopyFractureDebris(session, new float[0]);
+                check(clearedBarricade ? debris > 0 : debris == 0);
             }
         } finally {
             nativeDestroy(session);
@@ -582,7 +586,10 @@ public final class WolfJniTest {
         fractureImpactAndRestore(12, 1, 5, true); // Mines.
         fractureImpactAndRestore(18, 1, 5, true); // Vault.
         fractureImpactAndRestore(22, 0, 5, false); // Wolf Live disabled.
-        for (int protectedDoor : new int[]{10, 13, 16, 21, 31}) {
+        fractureImpactAndRestore(22, 0, 13, true); // Breakable barricade.
+        fractureImpactAndRestore(22, 0, 13, false); // Inactive mode.
+        fractureImpactAndRestore(0, 0, 13, true); // Town remains protected.
+        for (int protectedDoor : new int[]{10, 16, 21, 31}) {
             fractureImpactAndRestore(22, 0, protectedDoor, true);
         }
         System.out.println("Wolf Fracture: live impacts, debris and exact restore at every depth, except town");
