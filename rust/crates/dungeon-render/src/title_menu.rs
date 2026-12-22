@@ -275,6 +275,58 @@ fn write(out: &mut [i8], offset: usize, rgb: [f32; 3]) {
     out[offset + 3] = -1;
 }
 
+// Convert the normalized hit rectangles to half-open pixel spans once per
+// raster. Use exactly the same sample centres and comparisons as hit(), not
+// rounded screen coordinates: a seam pixel must never change its owner.
+#[derive(Clone, Copy)]
+struct PixelSpan {
+    x: (usize, usize),
+    y: (usize, usize),
+}
+
+fn sample_centres(extent: usize) -> [f32; 256] {
+    std::array::from_fn(|i| (i as f32 + 0.5) / extent as f32)
+}
+
+fn pixel_interval(samples: &[f32], start: f32, length: f32) -> (usize, usize) {
+    (
+        samples.partition_point(|&value| value < start),
+        samples.partition_point(|&value| value < start + length),
+    )
+}
+
+fn action_spans(
+    packet: &[f32; PACKET],
+    xs: &[f32],
+    ys: &[f32],
+    hidden: bool,
+) -> [PixelSpan; ACTIONS] {
+    std::array::from_fn(|i| {
+        let r = &packet[i * 4..i * 4 + 4];
+        if (hidden && i != VIEW) || r[2] == 0.0 || r[3] == 0.0 {
+            return PixelSpan {
+                x: (0, 0),
+                y: (0, 0),
+            };
+        }
+        PixelSpan {
+            x: pixel_interval(xs, r[0], r[2]),
+            y: pixel_interval(ys, r[1], r[3]),
+        }
+    })
+}
+
+fn action_row(spans: &[PixelSpan; ACTIONS], y: usize, ids: &mut [i8]) {
+    ids.fill(-1);
+    // hit() returns the lowest matching action index even if a supplied
+    // packet overlaps. Paint the higher indices first to preserve that rule.
+    for (id, span) in spans.iter().enumerate().rev() {
+        if (span.y.0..span.y.1).contains(&y) {
+            ids[span.x.0..span.x.1].fill(id as i8);
+        }
+    }
+}
+
 /// 256x144 (or portrait transpose), ten updates/sec. A camera ray meets
 /// corridor walls/floor/ceiling or distant door. No world session, assets,
 /// allocations inside the raster loop or dependencies on platform graphics.
@@ -298,16 +350,18 @@ pub fn raster(
     let hovered = ((clock >> 28) & 15) as usize;
     let hidden = clock & (1 << 32) != 0;
     let aspect = packet[64].abs();
+    let xs = sample_centres(width);
+    let ys = sample_centres(height);
+    let spans = action_spans(packet, &xs[..width], &ys[..height], hidden);
     let sway = (time * 0.7).sin() * 0.018;
     let flicker = 0.82 + 0.12 * (time * 8.1).sin() + (hash(frame / 2) & 7) as f32 * 0.025;
-    for y in 0..height {
-        let v = (y as f32 + 0.5) / height as f32;
+    for (y, &v) in ys[..height].iter().enumerate() {
         let ry = (v - 0.48) * 1.65;
-        for x in 0..width {
-            let u = (x as f32 + 0.5) / width as f32;
+        let plane = 1.25 / ry.abs().max(0.0001);
+        let scan = if y & 1 == 0 { 0.90 } else { 1.0 };
+        for (x, &u) in xs[..width].iter().enumerate() {
             let rx = (u - 0.5 + sway) * aspect * 1.65;
             let wall = 1.8 / rx.abs().max(0.0001);
-            let plane = 1.25 / ry.abs().max(0.0001);
             let depth = wall.min(plane).min(23.0);
             let along = depth * 0.62;
             let coord = if wall < plane { ry * depth } else { rx * depth };
@@ -353,7 +407,6 @@ pub fn raster(
                 (hash((x as u32).wrapping_mul(1973) ^ (y as u32).wrapping_mul(9277) ^ frame) & 7)
                     as f32
                     - 3.0;
-            let scan = if y & 1 == 0 { 0.90 } else { 1.0 };
             let vignette = sat(1.04 - ((u - 0.5).powi(2) + (v - 0.5).powi(2)) * 1.1);
             for channel in &mut rgb {
                 *channel = ((*channel * scan * vignette + grain) / 3.0).round() * 3.0;
@@ -367,12 +420,13 @@ pub fn raster(
     // One-pixel channel separation only on the peripheral world image.
     // Fixed row scratch keeps UI crisp and the cost independent of viewport size.
     let mut row = [0_i8; 256 * 4];
-    for y in 0..height {
-        let v = (y as f32 + 0.5) / height as f32;
+    let mut ids = [-1_i8; 256];
+    for (y, &v) in ys[..height].iter().enumerate() {
+        action_row(&spans, y, &mut ids[..width]);
+        let pulse_line = pulse > 0.0 && (v - (1.0 - pulse)).abs() < 0.012;
         let start = y * width * 4;
         row[..width * 4].copy_from_slice(&out[start..start + width * 4]);
-        for x in 0..width {
-            let u = (x as f32 + 0.5) / width as f32;
+        for (x, &u) in xs[..width].iter().enumerate() {
             let shift = if u < 0.25 {
                 -1
             } else if u > 0.75 {
@@ -382,19 +436,30 @@ pub fn raster(
             };
             let red_x = (x as i32 + shift).clamp(0, width as i32 - 1) as usize;
             let blue_x = (x as i32 - shift).clamp(0, width as i32 - 1) as usize;
+            let red = row[red_x * 4];
+            let green = row[x * 4 + 1];
+            let blue = row[blue_x * 4 + 2];
+            let id = ids[x];
+            let dim = !hidden && packet[64] < 0.0 && inside(&packet[56..60], u, v);
+            let offset = (y * width + x) * 4;
+            // Most corridor pixels are outside all panels. Their already
+            // quantized channels need no byte-to-float-to-byte round trip.
+            if id < 0 && !dim && !pulse_line {
+                out[offset..offset + 4].copy_from_slice(&[red, green, blue, -1]);
+                continue;
+            }
             let mut rgb = [
-                f32::from(row[red_x * 4] as u8),
-                f32::from(row[x * 4 + 1] as u8),
-                f32::from(row[blue_x * 4 + 2] as u8),
+                f32::from(red as u8),
+                f32::from(green as u8),
+                f32::from(blue as u8),
             ];
             // Dim the briefing area only in welcome mode, keeping the corridor visible.
-            if !hidden && packet[64] < 0.0 && inside(&packet[56..60], u, v) {
+            if dim {
                 for channel in &mut rgb {
                     *channel = *channel * 0.27 + 5.0;
                 }
             }
             // The same Rust rectangles supply both visible panels and hit targets.
-            let id = hit(packet, u, v, hidden);
             if id >= 0 {
                 let i = id as usize;
                 let rect = &packet[i * 4..i * 4 + 4];
@@ -442,11 +507,11 @@ pub fn raster(
                     }
                 }
             }
-            if pulse > 0.0 && (v - (1.0 - pulse)).abs() < 0.012 {
+            if pulse_line {
                 rgb[0] += 11.0 * pulse;
                 rgb[1] += 17.0 * pulse;
             }
-            write(out, (y * width + x) * 4, rgb);
+            write(out, offset, rgb);
         }
     }
     true
@@ -615,6 +680,37 @@ mod tests {
         assert_ne!(hide & UPLOAD, 0);
         let idle = advance(hide, 10.0, -1, -1, false, true);
         assert_eq!((idle >> 16) & 255, 0);
+    }
+
+    #[test]
+    fn raster_action_spans_preserve_hit_order_and_boundaries() {
+        for (width, height) in [(256, 144), (144, 256)] {
+            let xs = sample_centres(width);
+            let ys = sample_centres(height);
+            let view = [width as f32, height as f32, 4.0, 6.0, 5.0, 3.0];
+            let mut overlap = terminal_layout(view, true).unwrap();
+            overlap[0..4].copy_from_slice(&[xs[7], ys[9], xs[34] - xs[7], ys[28] - ys[9]]);
+            overlap[VIEW * 4..VIEW * 4 + 4].copy_from_slice(&[0.0, 0.0, 0.5, 0.5]);
+            for packet in [
+                layout(view).unwrap(),
+                terminal_layout(view, false).unwrap(),
+                terminal_layout(view, true).unwrap(),
+                front_page_layout(view, false).unwrap(),
+                overlap,
+            ] {
+                assert!(valid_packet(&packet));
+                for hidden in [false, true] {
+                    let spans = action_spans(&packet, &xs[..width], &ys[..height], hidden);
+                    let mut ids = [-1; 256];
+                    for (y, &v) in ys[..height].iter().enumerate() {
+                        action_row(&spans, y, &mut ids[..width]);
+                        for (x, &u) in xs[..width].iter().enumerate() {
+                            assert_eq!(i32::from(ids[x]), hit(&packet, u, v, hidden));
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
