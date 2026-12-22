@@ -48,8 +48,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
             ? Texture.TextureFilter.Linear : Texture.TextureFilter.Nearest;
     private static final int STRIDE = RustFpsBridge.GPU_VERTEX_STRIDE;
     private static final int MAX_ENEMY_VERTICES = 16_384;
-    // 64 visible heaps can each need up to four 3D backpack prop boxes.
-    private static final int MAX_ITEM_VERTICES = 16_384;
+    // At most three cuboids (108 vertices) per 3D container.
+    private static final int MAX_ITEM_VERTICES = RustFpsBridge.MAX_ITEMS * 108;
     private static final int BEAM_SLICES = 12;
     private static final int BEAM_SEGMENTS = 24;
     private static final int BEAM_RADIAL_BANDS = 3;
@@ -898,6 +898,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private int worldVertexCount;
     private int enemyVertexCount;
     private int itemVertexCount;
+    private final float[] containerProps = new float[RustFpsBridge.MAX_ITEMS * 4];
+    private final float[] uploadedContainerProps = new float[containerProps.length];
+    private int uploadedContainerFloats;
     private int sceneWidth = -1;
     private int sceneHeight = -1;
 
@@ -1128,7 +1131,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
         yogGate = bridge.yogGateFrame();
         java.util.Arrays.fill(cuts, 0f);
         updateCamera(state, yogGate != null ? yogGate : inspection, targetWidth, targetHeight);
-        // Container billboards need the current camera-facing basis.
+        // Opaque containers use the same fixed world pose from any camera.
+        updateDynamicItems(state);
         updateItemSprites(state, itemSpriteIds);
         updateDynamicEnemies(state);
         sceneBuffer.begin();
@@ -1199,6 +1203,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 if (redMoon) drawMoonBoss(bridge, gl);
                 else if (freeDzekCell >= 0) drawFreeDzek(gl);
                 drawWorldMesh(enemyMesh, enemyVertexCount, worldCamera, worldLight, worldFlash,
+                        flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
+                drawWorldMesh(itemMesh, itemVertexCount, worldCamera, worldLight, worldFlash,
                         flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
                 if (!inCabin && bridge.sceneFxVisible() && vehicleFrame == null) {
                     drawThrowable(flashlightIntensity);
@@ -1555,6 +1561,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             int renderBase = RustFpsBridge.ITEM_RENDER_DATA_START
                     + index * RustFpsBridge.ITEM_RENDER_DATA_STRIDE;
             if (state[renderBase + 1] < 0f) continue; // Rust marks offstage cells.
+            if (isContainerKind(Math.round(state[base + 2]))) continue; // opaque mesh
             int image = spriteIds != null && index < spriteIds.length
                     ? spriteIds[index] : ItemSpriteSheet.SOMETHING;
             com.watabou.utils.RectF itemFrame = ItemSpriteSheet.film.get(image);
@@ -1581,40 +1588,32 @@ public final class FpsGpuRenderer implements AutoCloseable {
             float y = state[base + 1] + 0.5f;
             float floorZ = Float.isFinite(state[renderBase]) ? state[renderBase] : 0.0f;
             int heapType = Math.round(state[base + 2]);
-            boolean uprightContainer = heapType >= 2 && heapType <= 5;
             boolean floatingLoot = heapType == 0 || heapType == 1;
             float[] targetVertices = floatingLoot
                     ? floatingItemSpriteVertices : itemSpriteVertices;
             int offset = (floatingLoot
                     ? floatingItemSpriteVertexCount : itemSpriteVertexCount) * 5;
 
-            if (uprightContainer || floatingLoot) {
+            if (floatingLoot) {
                 float halfWidth;
                 float height;
                 float bottom;
                 float billboardRightX = rightX;
                 float billboardRightY = rightY;
 
-                if (floatingLoot) {
-                    // Ordinary dropped items hover gently above the floor and
-                    // make a tiny slow yawing motion, like a subtle loot pickup.
-                    float phase = x * 1.73f + y * 2.17f + image * 0.11f;
-                    float bob = (float)Math.sin(postTime * 2.35f + phase) * 0.055f;
-                    float dance = (float)Math.sin(postTime * 1.45f + phase * 0.73f) * 0.085f;
-                    float cosDance = (float)Math.cos(dance);
-                    float sinDance = (float)Math.sin(dance);
-                    billboardRightX = rightX * cosDance - rightY * sinDance;
-                    billboardRightY = rightX * sinDance + rightY * cosDance;
-                    float pixelScale = 0.58f / 16.0f;
-                    halfWidth = spriteWidth * pixelScale * 0.5f;
-                    height = spriteHeight * pixelScale;
-                    bottom = floorZ + 0.22f + bob;
-                } else {
-                    float pixelScale = 0.80f / 16.0f;
-                    halfWidth = spriteWidth * pixelScale * 0.5f;
-                    height = spriteHeight * pixelScale;
-                    bottom = floorZ + 0.012f;
-                }
+                // Ordinary dropped items hover gently above the floor and
+                // make a tiny slow yawing motion, like a subtle loot pickup.
+                float phase = x * 1.73f + y * 2.17f + image * 0.11f;
+                float bob = (float)Math.sin(postTime * 2.35f + phase) * 0.055f;
+                float dance = (float)Math.sin(postTime * 1.45f + phase * 0.73f) * 0.085f;
+                float cosDance = (float)Math.cos(dance);
+                float sinDance = (float)Math.sin(dance);
+                billboardRightX = rightX * cosDance - rightY * sinDance;
+                billboardRightY = rightX * sinDance + rightY * cosDance;
+                float pixelScale = 0.58f / 16.0f;
+                halfWidth = spriteWidth * pixelScale * 0.5f;
+                height = spriteHeight * pixelScale;
+                bottom = floorZ + 0.22f + bob;
 
                 float top = bottom + height;
                 float leftX = x - billboardRightX * halfWidth;
@@ -3565,41 +3564,45 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
     }
 
-    /** Restore the original Shattered Pixel Dungeon floor heaps as world-space props. */
-    private void updateDynamicItems(float[] state) {
-        FloatBuilder builder = itemBuilder;
-        builder.clear();
+    private static boolean isContainerKind(int kind) {
+        // Heap.Type CHEST, LOCKED_CHEST, CRYSTAL_CHEST, TOMB.
+        return kind >= 2 && kind <= 5;
+    }
+
+    // Copy only fields that affect container geometry; camera/loot animation
+    // never invalidates these opaque, world-space vertices.
+    private static int collectContainerProps(float[] state, float[] props) {
         int count = Math.max(0, Math.min(RustFpsBridge.MAX_ITEMS,
                 (int)state[RustFpsBridge.ITEM_COUNT]));
+        int at = 0;
         for (int index = 0; index < count; index++) {
             int base = RustFpsBridge.ITEM_DATA_START + index * RustFpsBridge.ITEM_DATA_STRIDE;
-            float x = state[base] + 0.5f;
-            float y = state[base + 1] + 0.5f;
-            int kind = Math.max(0, Math.min(7, (int)state[base + 2]));
-            int stack = Math.max(1, (int)state[base + 3]);
             int renderBase = RustFpsBridge.ITEM_RENDER_DATA_START
                     + index * RustFpsBridge.ITEM_RENDER_DATA_STRIDE;
-            if (state[renderBase + 1] < 0f) continue;
-            float floorZ = Float.isFinite(state[renderBase]) ? state[renderBase] : 0.0f;
-            int visual = Math.max(0, Math.min(13, (int)state[renderBase + 1]));
-            // The Java renderer emits prop vertices relative to local Z=0.
-            // Apply Rust's per-cell floor sample to every primitive so loot and
-            // containers remain attached on stair landings and raised rooms.
-            builder.zOffset = floorZ;
-            float fx = 0.0f;
-            float fy = 1.0f;
-            float rx = 1.0f;
-            float ry = 0.0f;
+            int kind = Math.round(state[base + 2]);
+            if (!isContainerKind(kind) || state[renderBase + 1] < 0f) continue;
+            props[at++] = state[base] + 0.5f;
+            props[at++] = state[base + 1] + 0.5f;
+            props[at++] = kind;
+            props[at++] = Float.isFinite(state[renderBase]) ? state[renderBase] : 0.0f;
+        }
+        return at;
+    }
 
+    /** Generate the original heap's fixed 3D container without changing its interaction. */
+    private static void buildContainerMesh(float[] props, int floats, FloatBuilder builder) {
+        builder.clear();
+        for (int at = 0; at < floats; at += 4) {
+            float x = props[at];
+            float y = props[at + 1];
+            int kind = (int)props[at + 2];
+            builder.zOffset = props[at + 3];
+            // Right-handed horizontal basis: outward signs in BOX_FACES
+            // must not flip when GL back-face culling is enabled.
+            float fx = 0.0f, fy = 1.0f, rx = -1.0f, ry = 0.0f;
             switch (kind) {
-                case 1: // FOR_SALE: a normal heap with a small brass sale marker.
-                    appendEnemyOctahedron(builder, x, y, 0.18f, 0.12f, 0.14f,
-                            fx, fy, rx, ry, 0.27f, 0.22f, 0.12f);
-                    appendEnemyBox(builder, x, y, 0.29f, 0.045f, 0.045f, 0.045f,
-                            fx, fy, rx, ry, 0.62f, 0.47f, 0.16f);
-                    break;
                 case 2: // CHEST.
-                    appendEnemyBox(builder, x, y, 0.26f, 0.24f, 0.23f, 0.20f,
+                    appendEnemyBox(builder, x, y, 0.231f, 0.24f, 0.23f, 0.219f,
                             fx, fy, rx, ry, 0.30f, 0.17f, 0.075f);
                     appendEnemyBox(builder, x, y, 0.49f, 0.24f, 0.23f, 0.065f,
                             fx, fy, rx, ry, 0.40f, 0.23f, 0.095f);
@@ -3608,7 +3611,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                             fx, fy, rx, ry, 0.60f, 0.42f, 0.15f);
                     break;
                 case 3: // LOCKED_CHEST: reinforced bands and a visible lock plate.
-                    appendEnemyBox(builder, x, y, 0.26f, 0.24f, 0.23f, 0.20f,
+                    appendEnemyBox(builder, x, y, 0.231f, 0.24f, 0.23f, 0.219f,
                             fx, fy, rx, ry, 0.18f, 0.15f, 0.13f);
                     appendEnemyBox(builder, x, y, 0.49f, 0.24f, 0.23f, 0.065f,
                             fx, fy, rx, ry, 0.25f, 0.20f, 0.16f);
@@ -3617,7 +3620,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                             fx, fy, rx, ry, 0.72f, 0.55f, 0.18f);
                     break;
                 case 4: // CRYSTAL_CHEST.
-                    appendEnemyBox(builder, x, y, 0.25f, 0.22f, 0.22f, 0.18f,
+                    appendEnemyBox(builder, x, y, 0.205f, 0.22f, 0.22f, 0.193f,
                             fx, fy, rx, ry, 0.10f, 0.20f, 0.24f);
                     appendEnemyOctahedron(builder, x, y, 0.51f, 0.22f, 0.24f,
                             fx, fy, rx, ry, 0.25f, 0.47f, 0.54f);
@@ -3625,131 +3628,33 @@ public final class FpsGpuRenderer implements AutoCloseable {
                             fx, fy, rx, ry, 0.39f, 0.66f, 0.72f);
                     break;
                 case 5: // TOMB: long stone sarcophagus.
-                    appendEnemyBox(builder, x, y, 0.22f, 0.38f, 0.24f, 0.18f,
+                    appendEnemyBox(builder, x, y, 0.210f, 0.38f, 0.24f, 0.198f,
                             fx, fy, rx, ry, 0.30f, 0.29f, 0.26f);
                     appendEnemyBox(builder, x, y, 0.43f, 0.39f, 0.25f, 0.055f,
                             fx, fy, rx, ry, 0.43f, 0.42f, 0.37f);
                     break;
-                case 6: // SKELETON: scattered pale bones.
-                    appendEnemyBox(builder, x, y, 0.07f, 0.24f, 0.045f, 0.035f,
-                            fx, fy, rx, ry, 0.64f, 0.58f, 0.43f);
-                    appendEnemyBox(builder, x, y, 0.08f, 0.045f, 0.23f, 0.035f,
-                            fx, fy, rx, ry, 0.64f, 0.58f, 0.43f);
-                    appendEnemyOctahedron(builder, x + 0.10f, y - 0.10f,
-                            0.09f, 0.08f, 0.09f, fx, fy, rx, ry,
-                            0.72f, 0.65f, 0.49f);
-                    break;
-                case 7: // REMAINS: a small heap of bones and scraps.
-                    appendEnemyOctahedron(builder, x, y, 0.12f, 0.11f, 0.17f,
-                            fx, fy, rx, ry, 0.43f, 0.37f, 0.28f);
-                    appendEnemyBox(builder, x - 0.10f, y + 0.06f, 0.08f,
-                            0.16f, 0.025f, 0.025f,
-                            fx, fy, rx, ry, 0.69f, 0.62f, 0.48f);
-                    break;
-                default: // HEAP: 3D model is selected from the actual top item's family.
-                    switch (visual) {
-                        case 1: // Lost backpack.
-                        case 2: // Bag.
-                            appendEnemyBox(builder, x, y, 0.22f, 0.17f, 0.15f, 0.19f,
-                                    fx, fy, rx, ry, 0.19f, 0.16f, 0.12f);
-                            appendEnemyBox(builder, x, y - 0.015f, 0.40f, 0.12f, 0.14f, 0.055f,
-                                    fx, fy, rx, ry, 0.29f, 0.23f, 0.16f);
-                            appendEnemyBox(builder, x, y + 0.155f, 0.25f, 0.045f, 0.018f, 0.16f,
-                                    fx, fy, rx, ry, 0.50f, 0.40f, 0.25f);
-                            appendEnemyBox(builder, x, y - 0.155f, 0.25f, 0.045f, 0.018f, 0.16f,
-                                    fx, fy, rx, ry, 0.50f, 0.40f, 0.25f);
-                            break;
-                        case 3: // Weapon.
-                            appendEnemyBox(builder, x, y, 0.16f, 0.34f, 0.035f, 0.035f,
-                                    fx, fy, rx, ry, 0.20f, 0.21f, 0.20f);
-                            appendEnemyBox(builder, x, y + 0.035f, 0.21f, 0.13f, 0.055f, 0.055f,
-                                    fx, fy, rx, ry, 0.33f, 0.34f, 0.32f);
-                            appendEnemyBox(builder, x, y - 0.13f, 0.13f, 0.11f, 0.045f, 0.035f,
-                                    fx, fy, rx, ry, 0.16f, 0.17f, 0.16f);
-                            break;
-                        case 4: // Armour.
-                            appendEnemyBox(builder, x, y, 0.22f, 0.18f, 0.18f, 0.20f,
-                                    fx, fy, rx, ry, 0.31f, 0.32f, 0.29f);
-                            appendEnemyBox(builder, x, y + 0.17f, 0.23f, 0.035f, 0.13f, 0.16f,
-                                    fx, fy, rx, ry, 0.51f, 0.45f, 0.29f);
-                            break;
-                        case 5: // Potion.
-                            appendEnemyOctahedron(builder, x, y, 0.17f, 0.13f, 0.10f,
-                                    fx, fy, rx, ry, 0.16f, 0.38f, 0.52f);
-                            appendEnemyBox(builder, x, y - 0.015f, 0.31f, 0.055f, 0.055f, 0.045f,
-                                    fx, fy, rx, ry, 0.60f, 0.56f, 0.42f);
-                            break;
-                        case 6: // Scroll.
-                            appendEnemyBox(builder, x, y, 0.13f, 0.19f, 0.13f, 0.045f,
-                                    fx, fy, rx, ry, 0.70f, 0.61f, 0.39f);
-                            appendEnemyBox(builder, x, y + 0.13f, 0.15f, 0.035f, 0.14f, 0.06f,
-                                    fx, fy, rx, ry, 0.84f, 0.76f, 0.52f);
-                            break;
-                        case 7: // Bomb.
-                            appendEnemyOctahedron(builder, x, y, 0.17f, 0.14f, 0.13f,
-                                    fx, fy, rx, ry, 0.23f, 0.20f, 0.16f);
-                            appendEnemyBox(builder, x, y, 0.32f, 0.035f, 0.035f, 0.065f,
-                                    fx, fy, rx, ry, 0.58f, 0.42f, 0.18f);
-                            break;
-                        case 8: // Key.
-                            appendEnemyBox(builder, x, y, 0.10f, 0.23f, 0.025f, 0.025f,
-                                    fx, fy, rx, ry, 0.68f, 0.56f, 0.22f);
-                            appendEnemyBox(builder, x, y + 0.18f, 0.10f, 0.08f, 0.035f, 0.035f,
-                                    fx, fy, rx, ry, 0.83f, 0.72f, 0.34f);
-                            break;
-                        case 9: // Food.
-                            appendEnemyOctahedron(builder, x, y, 0.16f, 0.13f, 0.12f,
-                                    fx, fy, rx, ry, 0.54f, 0.34f, 0.14f);
-                            break;
-                        case 10: // Wand.
-                            appendEnemyBox(builder, x, y, 0.21f, 0.27f, 0.025f, 0.025f,
-                                    fx, fy, rx, ry, 0.26f, 0.19f, 0.12f);
-                            appendEnemyOctahedron(builder, x, y + 0.22f, 0.24f, 0.055f, 0.045f,
-                                    fx, fy, rx, ry, 0.36f, 0.55f, 0.64f);
-                            break;
-                        case 11: // Ring.
-                            appendEnemyOctahedron(builder, x, y, 0.11f, 0.075f, 0.075f,
-                                    fx, fy, rx, ry, 0.75f, 0.65f, 0.28f);
-                            break;
-                        case 12: // Artifact.
-                            appendEnemyOctahedron(builder, x, y, 0.20f, 0.15f, 0.13f,
-                                    fx, fy, rx, ry, 0.37f, 0.47f, 0.40f);
-                            appendEnemyOctahedron(builder, x, y, 0.36f, 0.075f, 0.07f,
-                                    fx, fy, rx, ry, 0.68f, 0.55f, 0.24f);
-                            break;
-                        case 13: // Gold.
-                            appendEnemyBox(builder, x, y, 0.09f, 0.18f, 0.13f, 0.045f,
-                                    fx, fy, rx, ry, 0.70f, 0.53f, 0.13f);
-                            appendEnemyBox(builder, x + 0.03f, y - 0.025f, 0.17f, 0.13f, 0.12f, 0.035f,
-                                    fx, fy, rx, ry, 0.88f, 0.72f, 0.22f);
-                            break;
-                        default:
-                            appendEnemyOctahedron(builder, x, y, 0.15f, 0.12f, 0.14f,
-                                    fx, fy, rx, ry, 0.32f, 0.25f, 0.16f);
-                            if (stack > 1) {
-                                appendEnemyOctahedron(builder, x + 0.10f, y - 0.06f,
-                                        0.21f, 0.10f, 0.11f, fx, fy, rx, ry,
-                                        0.43f, 0.34f, 0.19f);
-                            }
-                            if (stack > 4) {
-                                appendEnemyOctahedron(builder, x - 0.10f, y + 0.06f,
-                                        0.19f, 0.09f, 0.10f, fx, fy, rx, ry,
-                                        0.38f, 0.30f, 0.17f);
-                            }
-                            break;
-                    }
-                    break;
+                default: break;
             }
         }
-
         builder.zOffset = 0.0f;
-        itemVertexCount = builder.size / STRIDE;
+    }
+
+    private void updateDynamicItems(float[] state) {
+        int floats = collectContainerProps(state, containerProps);
+        boolean unchanged = floats == uploadedContainerFloats;
+        for (int i = 0; unchanged && i < floats; i++) {
+            unchanged = Float.floatToIntBits(containerProps[i])
+                    == Float.floatToIntBits(uploadedContainerProps[i]);
+        }
+        if (unchanged) return;
+        buildContainerMesh(containerProps, floats, itemBuilder);
+        itemVertexCount = itemBuilder.size / STRIDE;
         if (itemVertexCount > MAX_ITEM_VERTICES) {
-            throw new IllegalStateException("FPS item mesh exceeded its bounded vertex budget");
+            throw new IllegalStateException("FPS container mesh exceeded its bounded vertex budget");
         }
-        if (itemVertexCount > 0) {
-            uploadVertices(itemMesh, builder.data, builder.size);
-        }
+        if (itemVertexCount > 0) uploadVertices(itemMesh, itemBuilder.data, itemBuilder.size);
+        System.arraycopy(containerProps, 0, uploadedContainerProps, 0, floats);
+        uploadedContainerFloats = floats;
     }
 
     // Immutable topology and builder-owned scratch: no short-lived arrays

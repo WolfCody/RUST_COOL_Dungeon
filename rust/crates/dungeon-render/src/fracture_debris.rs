@@ -83,6 +83,93 @@ impl FractureDebris {
         }
     }
 
+    /// A destroyed prop releases actual detached Voronoi prisms from the
+    /// same seeded layout as wooden doors. Repose them around its surface;
+    /// the existing capped debris batch owns all movement and lifetimes.
+    pub fn emit_wood_prop(
+        &mut self,
+        source: usize,
+        center: [f32; 3],
+        prop: crate::wood_props::WoodenProp,
+        seed: u64,
+        direction: [f32; 3],
+    ) {
+        use crate::wood_props::{WoodenProp, BARREL_PROFILE, BARRICADE_HEIGHT, BARRICADE_INSET};
+        let fracture = DoorFracture::new(seed);
+        let tau = core::f32::consts::TAU;
+        // Four evenly spaced columns and rows across the shell, rather
+        // than pouring all 96 cells into the mobile debris budget.
+        for row in [1, 4, 7, 10] {
+            for col in [0, 2, 4, 6] {
+                let piece = Piece { col, row };
+                let Some(cell) = fracture.cell(piece) else {
+                    continue;
+                };
+                let [sx, sz] = cell.site.map(|v| v as f32);
+                let (height, span, radius, angle) = match prop {
+                    WoodenProp::Barrel => {
+                        let z = sz * BARREL_PROFILE[6].0;
+                        let radius = BARREL_PROFILE
+                            .windows(2)
+                            .find_map(|p| {
+                                (z >= p[0].0 && z <= p[1].0).then(|| {
+                                    p[0].1 + (p[1].1 - p[0].1) * (z - p[0].0) / (p[1].0 - p[0].0)
+                                })
+                            })
+                            .unwrap_or(BARREL_PROFILE[6].1);
+                        (BARREL_PROFILE[6].0, tau * radius, radius, (sx + 0.5) * tau)
+                    }
+                    WoodenProp::Barricade => {
+                        let radius = 0.5 - BARRICADE_INSET;
+                        (
+                            BARRICADE_HEIGHT,
+                            8.0 * radius,
+                            radius,
+                            (col / 2) as f32 * tau / 4.0,
+                        )
+                    }
+                };
+                let (sin, cos) = angle.sin_cos();
+                let pos = [
+                    center[0] + sin * radius,
+                    center[1] + cos * radius,
+                    center[2] + sz * height,
+                ];
+                let mut vertices = if self.shards.len() == SHARD_CAPACITY {
+                    self.shards.remove(0).vertices
+                } else {
+                    self.free.pop().unwrap_or_default()
+                };
+                write_detached_piece_vertices(&fracture, piece, &mut vertices);
+                if vertices.is_empty() {
+                    self.free.push(vertices);
+                    continue;
+                }
+                let mut bound = 0.0_f32;
+                for vertex in vertices.chunks_exact_mut(WORLD_VERTEX_STRIDE) {
+                    let x = (vertex[0] - sx) * span;
+                    let y = vertex[1] * 0.25;
+                    let z = (vertex[2] - sz) * height;
+                    vertex[..3].copy_from_slice(&[cos * x + sin * y, -sin * x + cos * y, z]);
+                    bound = bound.max(x.hypot(y).hypot(z));
+                    let nx = vertex[3] / span;
+                    let ny = vertex[4] / 0.25;
+                    let nz = vertex[5] / height;
+                    let norm = nx.hypot(ny).hypot(nz).max(1e-6);
+                    vertex[3..6].copy_from_slice(&[
+                        (cos * nx + sin * ny) / norm,
+                        (-sin * nx + cos * ny) / norm,
+                        nz / norm,
+                    ]);
+                }
+                self.shards.push(Shard {
+                    motion: ShardMotion::new(source, pos, direction, bound, col + row * 8),
+                    vertices,
+                });
+            }
+        }
+    }
+
     /// Restoring an authoritative snapshot discards transient debris while
     /// retaining the pool's backing allocations.
     pub fn clear(&mut self) {
@@ -158,6 +245,30 @@ impl FractureDebris {
 mod tests {
     use super::*;
     use crate::{door_fracture_mesh::detached_piece_vertices, world_mesh::DoorPanel};
+
+    #[test]
+    fn wooden_props_emit_exact_bounded_voronoi_prisms() {
+        use crate::wood_props::WoodenProp;
+        for prop in [WoodenProp::Barrel, WoodenProp::Barricade] {
+            let mut a = FractureDebris::default();
+            let mut b = FractureDebris::default();
+            a.emit_wood_prop(12, [3., 4., 0.2], prop, 42, [1., 0., 0.]);
+            b.emit_wood_prop(12, [3., 4., 0.2], prop, 42, [1., 0., 0.]);
+            assert_eq!(a.shards.len(), SHARD_CAPACITY);
+            let mut av = Vec::new();
+            let mut bv = Vec::new();
+            a.write_vertices(&mut av, 0.);
+            b.write_vertices(&mut bv, 0.);
+            assert_eq!(av, bv);
+            assert!(!av.is_empty() && av.len() <= MAX_SHARD_FLOATS);
+            assert!(av.iter().all(|v| v.is_finite()));
+            assert_eq!(av.len() % (3 * WORLD_VERTEX_STRIDE), 0);
+            for _ in 0..1200 {
+                a.tick(|_, _, _| Some(0.2));
+            }
+            assert_eq!(a.float_count(), 0);
+        }
+    }
 
     #[test]
     fn clearing_transient_debris_preserves_reusable_buffers() {

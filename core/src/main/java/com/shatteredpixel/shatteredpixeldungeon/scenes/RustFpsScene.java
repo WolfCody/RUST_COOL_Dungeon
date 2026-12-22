@@ -3086,6 +3086,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private int[] lastFractureSaveData;
+    private int[] lastClearedWood;
     private boolean fractureRestoreFailed;
 
     // Mirrors the scope of the native door-fracture session. Depth zero is
@@ -3105,13 +3106,31 @@ public final class RustFpsScene extends PixelScene {
     // Called after simulation and before legacy floor transitions. Full
     // destruction opens the original tile; partial holes remain an FPS overlay.
     private boolean syncFractureToCampaign() {
-        if (fractureRestoreFailed || !campaignFracturesAvailable()) return false;
-        int[] data = bridge.fractureSaveData();
-        if (data == lastFractureSaveData) return false;
-        lastFractureSaveData = data;
+        if (!campaignFracturesAvailable()) return false;
         Level level = Dungeon.level;
-        level.fpsFractureData(data);
         boolean changed = false;
+        int[] wood = bridge.clearedWood();
+        if (wood != lastClearedWood) {
+            lastClearedWood = wood;
+            for (int i = 0; i + 2 < wood.length; i += 3) {
+                int cell = wood[i], original = wood[i + 1], replacement = wood[i + 2];
+                // Validate the native terrain transition before touching a
+                // legacy campaign cell. Regional barrel IDs are sewer-only.
+                boolean valid = (original == Terrain.BARRICADE && replacement == Terrain.EMPTY)
+                        || (Dungeon.branch == 0 && Dungeon.depth >= 1 && Dungeon.depth <= 5
+                        && ((original == Terrain.REGION_DECO && replacement == Terrain.WATER)
+                        || (original == Terrain.REGION_DECO_ALT && replacement == Terrain.EMPTY_SP)));
+                if (valid && cell >= 0 && cell < level.length() && level.map[cell] == original) {
+                    Level.set(cell, replacement, level);
+                    changed = true;
+                }
+            }
+        }
+        if (fractureRestoreFailed) return changed;
+        int[] data = bridge.fractureSaveData();
+        if (data == lastFractureSaveData) return changed;
+        lastFractureSaveData = data;
+        level.fpsFractureData(data);
         for (int i = 0; i < data.length; i += 7) {
             int cell = data[i];
             if (cell >= 0 && cell < level.length() && level.map[cell] == Terrain.DOOR
