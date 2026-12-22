@@ -842,15 +842,15 @@ fn is_full_height_wall(tile: i32) -> bool {
 
 fn prop_height(tile: i32) -> f32 {
     match tile {
-        11 => 0.52,                // pedestal
-        13 => 0.88,                // barricade
-        24 => 0.62,                // well
-        27 => 1.82,                // bookshelf
-        23 | 39 => 0.95,           // custom solid decoration
-        25 | 26 | 33 | 34 => 1.35, // statues and region decorations
-        28 => 0.92,                // alchemy station
-        35 => 1.22,                // mine crystal
-        36 => 0.78,                // mine boulder
+        11 => 0.52,                                // pedestal
+        13 => crate::wood_props::BARRICADE_HEIGHT, // barricade
+        24 => 0.62,                                // well
+        27 => 1.82,                                // bookshelf
+        23 | 39 => 0.95,                           // custom solid decoration
+        25 | 26 | 33 | 34 => 1.35,                 // statues and region decorations
+        28 => 0.92,                                // alchemy station
+        35 => 1.22,                                // mine crystal
+        36 => 0.78,                                // mine boulder
         _ => 0.72,
     }
 }
@@ -1429,13 +1429,41 @@ fn append_environment_prop(
             y,
             floor,
             &[
-                ring(0.0, 0.29, WOOD),
-                ring(0.13, 0.34, IRON),
-                ring(0.22, 0.36, WOOD),
-                ring(0.56, 0.40, IRON),
-                ring(0.65, 0.40, WOOD),
-                ring(1.03, 0.34, IRON),
-                ring(1.12, 0.30, WOOD),
+                ring(
+                    crate::wood_props::BARREL_PROFILE[0].0,
+                    crate::wood_props::BARREL_PROFILE[0].1,
+                    WOOD,
+                ),
+                ring(
+                    crate::wood_props::BARREL_PROFILE[1].0,
+                    crate::wood_props::BARREL_PROFILE[1].1,
+                    IRON,
+                ),
+                ring(
+                    crate::wood_props::BARREL_PROFILE[2].0,
+                    crate::wood_props::BARREL_PROFILE[2].1,
+                    WOOD,
+                ),
+                ring(
+                    crate::wood_props::BARREL_PROFILE[3].0,
+                    crate::wood_props::BARREL_PROFILE[3].1,
+                    IRON,
+                ),
+                ring(
+                    crate::wood_props::BARREL_PROFILE[4].0,
+                    crate::wood_props::BARREL_PROFILE[4].1,
+                    WOOD,
+                ),
+                ring(
+                    crate::wood_props::BARREL_PROFILE[5].0,
+                    crate::wood_props::BARREL_PROFILE[5].1,
+                    IRON,
+                ),
+                ring(
+                    crate::wood_props::BARREL_PROFILE[6].0,
+                    crate::wood_props::BARREL_PROFILE[6].1,
+                    WOOD,
+                ),
                 ring(1.12, 0.0, WOOD),
             ],
             8,
@@ -1533,7 +1561,7 @@ fn append_obstacle_box(
 ) -> Result<(), WorldMeshError> {
     let inset = match tile {
         27 => 0.12,
-        13 => 0.08,
+        13 => crate::wood_props::BARRICADE_INSET,
         35 | 36 => 0.20,
         _ => 0.18,
     };

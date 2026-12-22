@@ -48,6 +48,7 @@ use dungeon_render::viewmodel::{
     ViewmodelLagOffsets, ViewmodelPose, GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE,
     MAX_VIEWMODEL_TRIANGLES,
 };
+use dungeon_render::wood_props::WoodenProp;
 use dungeon_render::world_mesh::{build_campaign_grid_mesh_for_storey, DoorPanel, WorldMesh};
 use jni::objects::{
     JBooleanArray, JByteBuffer, JClass, JFloatArray, JIntArray, JLongArray, JString,
@@ -898,6 +899,8 @@ struct AndroidFpsSession {
     opening_panels: Vec<usize>,
     door_panel_revision: u32,
     fractured_doors: HashMap<usize, FracturedPanel>,
+    // Cleared terrain events awaiting acknowledgement from the Java campaign.
+    cleared_wood: Vec<[i32; 3]>,
     fracture_enabled: bool,
     fracture_revision: u32,
     fracture_debris: FractureDebris,
@@ -1497,6 +1500,7 @@ impl AndroidFpsSession {
             opening_panels: Vec::new(),
             door_panel_revision: 0,
             fractured_doors: HashMap::new(),
+            cleared_wood: Vec::new(),
             fracture_enabled: true,
             fracture_revision: 0,
             fracture_debris: FractureDebris::default(),
@@ -1968,12 +1972,75 @@ impl AndroidFpsSession {
         self.live && self.depth > 0
     }
 
+    fn wood_scope(&self) -> Option<(i32, i32)> {
+        (self.live && self.depth > 0 && !self.moon_court).then_some((self.depth, self.branch))
+    }
+
+    fn wooden_contact(&self, ray: AimRay, distance: f32) -> Option<(usize, WoodenProp)> {
+        let (depth, branch) = self.wood_scope()?;
+        let d = distance + 0.0001;
+        let x = (ray.origin.x + d * ray.direction.x).floor();
+        let y = (ray.origin.y + d * ray.direction.y).floor();
+        if !(0.0..self.width as f32).contains(&x) || !(0.0..self.height as f32).contains(&y) {
+            return None;
+        }
+        let cell = x as usize + y as usize * self.width;
+        if !self.solid[cell] || self.static_occupied_cells.contains(&cell) {
+            return None;
+        }
+        let prop = WoodenProp::campaign(self.tile_types[cell], depth, branch)?;
+        let contact = prop.distance(
+            [x + 0.5, y + 0.5, self.height_field.floor_heights()[cell]],
+            [ray.origin.x, ray.origin.y, ray.origin.z],
+            [ray.direction.x, ray.direction.y, ray.direction.z],
+            distance + 0.01,
+        )?;
+        ((contact - distance).abs() <= 0.01).then_some((cell, prop))
+    }
+
+    fn break_wood_at_contact(&mut self, ray: AimRay, distance: f32) -> Result<bool, String> {
+        let Some((cell, prop)) = self.wooden_contact(ray, distance) else {
+            return Ok(false);
+        };
+        let old = self.tile_types[cell];
+        let replacement = prop.replacement(old);
+        self.tile_types[cell] = replacement;
+        self.solid[cell] = false;
+        // The static model really disappears, including on scene reloads.
+        // Build first; if mesh rebuilding fails retain the original terrain.
+        if let Err(error) = self.rebuild_world_mesh() {
+            self.tile_types[cell] = old;
+            self.solid[cell] = true;
+            return Err(error);
+        }
+        self.ballistica_solid[cell] = false;
+        self.ballistica_passable[cell] = true;
+        self.ballistica_avoid[cell] = false;
+        self.cleared_wood.push([cell as i32, old, replacement]);
+        self.fracture_debris.emit_wood_prop(
+            cell,
+            [
+                (cell % self.width) as f32 + 0.5,
+                (cell / self.width) as f32 + 0.5,
+                self.height_field.floor_heights()[cell],
+            ],
+            prop,
+            (self.world_seed as u64) ^ (cell as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15),
+            [ray.direction.x, ray.direction.y, ray.direction.z],
+        );
+        self.fracture_revision = self.fracture_revision.wrapping_add(1);
+        // The bridge refreshes fracture snapshots when this revision changes,
+        // even if the floor had no doors at all.
+        self.door_panel_revision = self.door_panel_revision.wrapping_add(1);
+        Ok(true)
+    }
+
     /// Only an unclaimed heavy impact can hit scenery. Use the existing
     /// campaign rules for eligible shelves, door panels and blocked rays.
     fn blade_surface_impact(&mut self, ray: AimRay) -> Result<(), String> {
         let can_hit_shelf = self.live && self.branch == 0 && self.depth == 0;
         let can_hit_door = self.supports_door_fracture() && self.fracture_enabled;
-        if !(can_hit_shelf || can_hit_door) {
+        if !(can_hit_shelf || can_hit_door || self.wood_scope().is_some()) {
             return Ok(());
         }
         let Some(distance) = world_surface_distance_with_fractures(
@@ -1988,6 +2055,7 @@ impl AndroidFpsSession {
                 panels: &self.world_mesh.door_panels,
                 progress: &self.door_progress,
                 damaged: &self.fractured_doors,
+                wood_scope: self.wood_scope(),
             }),
         )?
         else {
@@ -1995,7 +2063,7 @@ impl AndroidFpsSession {
         };
         if let Some(cell) = self.shelf_contact(ray, distance) {
             self.damage_shelf(cell);
-        } else {
+        } else if !self.break_wood_at_contact(ray, distance)? {
             self.damage_door_in_range(ray, distance, BERSERK_HEAVY_REACH);
         }
         Ok(())
@@ -2376,6 +2444,30 @@ impl AndroidFpsSession {
                 }
             }
         }
+        // A legacy snapshot may race the just-completed destruction. Replay
+        // the known old→new terrain transform, never erase a different tile.
+        let mut acknowledged = Vec::new();
+        for &[cell, old, replacement] in &self.cleared_wood {
+            let index = cell as usize;
+            match next.tile_types.get(index) {
+                Some(&tile) if tile == old => {
+                    if let (Some(solid), Some(ballistic), Some(passable), Some(avoid)) = (
+                        next.solid.get_mut(index),
+                        self.sync_buffers.ballistica_solid.get_mut(index),
+                        self.sync_buffers.ballistica_passable.get_mut(index),
+                        self.sync_buffers.ballistica_avoid.get_mut(index),
+                    ) {
+                        next.tile_types[index] = replacement;
+                        *solid = false;
+                        *ballistic = false;
+                        *passable = true;
+                        *avoid = false;
+                    }
+                }
+                Some(_) => acknowledged.push(cell),
+                None => (),
+            }
+        }
         for (&cell, panel) in &self.fractured_doors {
             if panel.fracture().cleared()
                 && next
@@ -2394,6 +2486,8 @@ impl AndroidFpsSession {
         let result = self.sync_campaign_snapshot(&mut next);
         self.sync_buffers.next = next;
         result?;
+        self.cleared_wood
+            .retain(|record| !acknowledged.contains(&record[0]));
 
         let buffers = &mut self.sync_buffers;
         mem::swap(&mut self.ballistica_solid, &mut buffers.ballistica_solid);
@@ -3240,6 +3334,7 @@ impl AndroidFpsSession {
                         panels: &self.world_mesh.door_panels,
                         progress: &self.door_progress,
                         damaged: &self.fractured_doors,
+                        wood_scope: self.wood_scope(),
                     }),
                 )?;
                 (Some(shot_ray), wall_distance, Some(muzzle_position))
@@ -3255,6 +3350,7 @@ impl AndroidFpsSession {
                 .runtime
                 .red_moon_boss()
                 .map(|b| (b.action, b.progress(), b.weapon_stage_progress()));
+            let wood_scope = self.wood_scope();
             let frame = self
                 .runtime
                 .step_with_pellet_query(
@@ -3288,6 +3384,7 @@ impl AndroidFpsSession {
                                 panels: &self.world_mesh.door_panels,
                                 progress: &self.door_progress,
                                 damaged: &self.fractured_doors,
+                                wood_scope,
                             }),
                         )
                         .map_err(|_| HitscanError::InvalidOcclusionDistance)
@@ -3327,7 +3424,9 @@ impl AndroidFpsSession {
                     self.damage_shelf(cell);
                 }
             }
-            if self.fracture_enabled && self.supports_door_fracture() && frame.weapon.shot.is_some()
+            if ((self.fracture_enabled && self.supports_door_fracture())
+                || self.wood_scope().is_some())
+                && frame.weapon.shot.is_some()
             {
                 // Use the actual world contact, not the muzzle tracer origin.
                 // A volley uses one confirmed panel contact for this first slice.
@@ -3359,6 +3458,7 @@ impl AndroidFpsSession {
                                     panels: &self.world_mesh.door_panels,
                                     progress: &self.door_progress,
                                     damaged: &self.fractured_doors,
+                                    wood_scope: self.wood_scope(),
                                 }),
                             )
                             .ok()??;
@@ -3370,8 +3470,12 @@ impl AndroidFpsSession {
                             let y = (origin.y + p * ray.direction.y).floor();
                             if !(0.0..self.width as f32).contains(&x)
                                 || !(0.0..self.height as f32).contains(&y)
-                                || self.tile_types[y as usize * self.width + x as usize]
-                                    != DOOR_TILE
+                            {
+                                return None;
+                            }
+                            let cell = y as usize * self.width + x as usize;
+                            if self.tile_types[cell] != DOOR_TILE
+                                && self.wooden_contact(ray, distance).is_none()
                             {
                                 return None;
                             }
@@ -3383,7 +3487,9 @@ impl AndroidFpsSession {
                     None
                 };
                 if let Some((ray, distance)) = contact {
-                    self.damage_door_at_contact(ray, distance);
+                    if !self.break_wood_at_contact(ray, distance)? {
+                        self.damage_door_at_contact(ray, distance);
+                    }
                 }
             }
             if blade {
@@ -4343,9 +4449,27 @@ struct FractureRayContext<'a> {
     panels: &'a [DoorPanel],
     progress: &'a [f32],
     damaged: &'a HashMap<usize, FracturedPanel>,
+    wood_scope: Option<(i32, i32)>,
 }
 
 impl FractureRayContext<'_> {
+    fn wooden_distance(
+        &self,
+        tile: i32,
+        center: [f32; 3],
+        ray: AimRay,
+        max_t: f32,
+    ) -> Option<Option<f32>> {
+        let (depth, branch) = self.wood_scope?;
+        let prop = WoodenProp::campaign(tile, depth, branch)?;
+        Some(prop.distance(
+            center,
+            [ray.origin.x, ray.origin.y, ray.origin.z],
+            [ray.direction.x, ray.direction.y, ray.direction.z],
+            max_t,
+        ))
+    }
+
     fn cleared_frame(&self, cell: usize, ray: AimRay, max_t: f32) -> Option<f32> {
         if !self.damaged.get(&cell)?.fracture().cleared() {
             return None;
@@ -4540,6 +4664,19 @@ fn vertical_wall_distance(
 ) -> Result<Option<f32>, String> {
     let horizontal = ray.direction.x.hypot(ray.direction.y);
     if horizontal <= f32::EPSILON {
+        let x = ray.origin.x.floor();
+        let y = ray.origin.y.floor();
+        if (0.0..width as f32).contains(&x) && (0.0..height as f32).contains(&y) {
+            let cell = x as usize + y as usize * width;
+            if solid[cell] {
+                let center = [x + 0.5, y + 0.5, height_field.floor_heights()[cell]];
+                if let Some(distance) = fractures
+                    .and_then(|f| f.wooden_distance(tile_types[cell], center, ray, max_distance))
+                {
+                    return Ok(distance);
+                }
+            }
+        }
         return Ok(None);
     }
     // Validate the supplied grid once, then traverse it directly so a ray
@@ -4562,7 +4699,18 @@ fn vertical_wall_distance(
         }
     }
     if solid[start_index] && tile_types[start_index] != 0 {
-        if tile_types[start_index] == DOOR_TILE {
+        let center = [
+            cell_x as f32 + 0.5,
+            cell_y as f32 + 0.5,
+            height_field.floor_heights()[start_index],
+        ];
+        if let Some(distance) = fractures
+            .and_then(|f| f.wooden_distance(tile_types[start_index], center, ray, max_distance))
+        {
+            if distance.is_some() {
+                return Ok(distance);
+            }
+        } else if tile_types[start_index] == DOOR_TILE {
             if let Some(distance) =
                 fractures.and_then(|f| f.distance(start_index, ray, max_distance))
             {
@@ -4634,6 +4782,19 @@ fn vertical_wall_distance(
         // The collision mask also marks CHASM as solid to prevent falling.
         // Preserve original 2D Ballistica behavior: shots pass across pits.
         if !solid[cell] || tile_types[cell] == 0 {
+            continue;
+        }
+        let center = [
+            cell_x as f32 + 0.5,
+            cell_y as f32 + 0.5,
+            height_field.floor_heights()[cell],
+        ];
+        if let Some(distance) =
+            fractures.and_then(|f| f.wooden_distance(tile_types[cell], center, ray, max_distance))
+        {
+            if distance.is_some() {
+                return Ok(distance);
+            }
             continue;
         }
         if tile_types[cell] == DOOR_TILE {
@@ -6632,6 +6793,28 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     output.into_raw()
 }
 
+/// The campaign persists destroyed wood via its existing terrain map.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeClearedWood(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jintArray {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return std::ptr::null_mut();
+    };
+    let data: Vec<_> = session.cleared_wood.iter().flatten().copied().collect();
+    let Ok(output) = env.new_int_array(data.len() as jint) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_int_array_region(&output, 0, &data).is_err() {
+        return std::ptr::null_mut();
+    }
+    output.into_raw()
+}
+
 /// Compact session state for the original campaign floor's optional save key.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -7397,6 +7580,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             panels: &s.world_mesh.door_panels,
             progress: &s.door_progress,
             damaged: &s.fractured_doors,
+            wood_scope: s.wood_scope(),
         }),
     ) else {
         return -1;
@@ -10007,6 +10191,7 @@ mod tests {
             panels: &session.world_mesh.door_panels,
             progress: &session.door_progress,
             damaged: &session.fractured_doors,
+            wood_scope: None,
         };
         let query = |ray| {
             world_surface_distance_with_fractures(
@@ -10026,6 +10211,123 @@ mod tests {
         assert!(query(make_ray(nx as f32, nz as f32)) < 1.1);
         assert!(query(make_ray(0.48, 0.5)) < 1.0);
         assert!(session.solid[cell]);
+    }
+
+    #[test]
+    fn campaign_wood_breaks_on_real_shot_and_preserves_passability_until_java_ack() {
+        for (tile, replacement) in [(33, 29), (34, 14), (13, 1)] {
+            let mut session = test_session();
+            session.live = true;
+            session.depth = 1;
+            let cell = 4 * session.width + 2;
+            session.solid[cell] = true;
+            session.tile_types[cell] = tile;
+            session.ballistica_solid[cell] = true;
+            session.ballistica_passable[cell] = false;
+            session.rebuild_world_mesh().unwrap();
+            let before = session.world_mesh_revision;
+            let ray = AimRay {
+                origin: Vec3::new(2.5, 2.5, 0.55),
+                direction: Vec3::new(0., 1., 0.),
+            };
+            let distance = world_surface_distance_with_fractures(
+                &session.height_field,
+                session.width,
+                session.height,
+                &session.solid,
+                &session.tile_types,
+                ray,
+                8.,
+                Some(&FractureRayContext {
+                    panels: &session.world_mesh.door_panels,
+                    progress: &session.door_progress,
+                    damaged: &session.fractured_doors,
+                    wood_scope: session.wood_scope(),
+                }),
+            )
+            .unwrap()
+            .unwrap();
+            assert!(distance > 1.5 && distance < 2.0);
+            session
+                .step(
+                    1. / 60.,
+                    FrameControls {
+                        move_forward: 0.,
+                        move_right: 0.,
+                        look_x: 0.,
+                        look_y: 0.,
+                        sprint: false,
+                        trigger_held: true,
+                    },
+                    false,
+                    false,
+                )
+                .unwrap();
+            assert_eq!(session.tile_types[cell], replacement);
+            assert!(!session.solid[cell] && !session.ballistica_solid[cell]);
+            assert!(session.ballistica_passable[cell]);
+            assert!(session.world_mesh_revision > before);
+            assert_eq!(session.cleared_wood, vec![[cell as i32, tile, replacement]]);
+            assert!(session.fracture_debris.float_count() > 0);
+            assert!(session.fracture_save_data().is_empty()); // wood is not a door record
+            assert!(!session.break_wood_at_contact(ray, distance).unwrap());
+
+            // Simulate a stale campaign echo followed by authoritative Java
+            // terrain acknowledgement, with the player in the new opening.
+            for echoed in [tile, replacement] {
+                let mut tiles = session.tile_types.clone();
+                let mut solid = session.solid.clone();
+                tiles[cell] = echoed;
+                solid[cell] = echoed == tile;
+                let pos = Vec2::new(2.5, 4.5);
+                session.sync_buffers.next = CampaignSyncSnapshot {
+                    player_position: pos,
+                    player_hp: 100,
+                    player_alive: true,
+                    tile_types: tiles,
+                    solid,
+                    enemy_states: vec![(Vec2::new(2.5, 7.5), 60, true)],
+                    enemy_profiles: vec![],
+                    enemy_visual_kinds: vec![0],
+                    item_snapshots: vec![],
+                };
+                session.sync_buffers.ballistica_solid = session.ballistica_solid.clone();
+                session.sync_buffers.ballistica_passable = session.ballistica_passable.clone();
+                session.sync_buffers.ballistica_avoid = session.ballistica_avoid.clone();
+                session.sync_buffers.ballistica_solid[cell] = echoed == tile;
+                session.sync_buffers.ballistica_passable[cell] = echoed != tile;
+                session.commit_campaign_sync().unwrap();
+                assert_eq!(session.tile_types[cell], replacement);
+                assert!(session.ballistica_passable[cell] && !session.solid[cell]);
+                assert_eq!(session.runtime.player_controller().position(), pos);
+            }
+            assert!(session.cleared_wood.is_empty());
+        }
+    }
+
+    #[test]
+    fn wood_contact_never_breaks_town_furniture_or_protected_stone() {
+        for (tile, depth, branch, live) in [
+            (13, 0, 0, true),
+            (33, 6, 0, true),
+            (34, 3, 1, true),
+            (13, 2, 0, false),
+            (10, 2, 0, true),
+        ] {
+            let mut session = test_session();
+            session.live = live;
+            session.depth = depth;
+            session.branch = branch;
+            let cell = 4 * session.width + 2;
+            session.solid[cell] = true;
+            session.tile_types[cell] = tile;
+            let ray = AimRay {
+                origin: Vec3::new(2.5, 2.5, 0.55),
+                direction: Vec3::new(0., 1., 0.),
+            };
+            assert!(!session.break_wood_at_contact(ray, 1.6).unwrap());
+            assert_eq!(session.tile_types[cell], tile);
+        }
     }
 
     #[test]
@@ -10176,6 +10478,7 @@ mod tests {
             panels: &session.world_mesh.door_panels,
             progress: &session.door_progress,
             damaged: &session.fractured_doors,
+            wood_scope: None,
         };
         let direction = if panel.along_y {
             Vec3::new(1.0, 0.0, 0.0)

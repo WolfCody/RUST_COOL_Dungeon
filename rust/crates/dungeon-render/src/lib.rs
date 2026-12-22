@@ -28,4 +28,5 @@ pub mod title_menu;
 pub mod viewmodel;
 pub mod wall_blocking;
 pub mod window_skin;
+pub mod wood_props;
 pub mod world_mesh;

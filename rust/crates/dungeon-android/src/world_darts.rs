@@ -346,6 +346,7 @@ impl AndroidFpsSession {
                         panels: &self.world_mesh.door_panels,
                         progress: &self.door_progress,
                         damaged: &self.fractured_doors,
+                        wood_scope: None,
                     }),
                 )
                 .unwrap_or(Some(0.0))

@@ -274,6 +274,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private long fractureRevision = -1L;
     private float[] fractureMeshData = new float[0];
     private int[] fractureSaveData = new int[0];
+    private int[] clearedWood = new int[0];
     private float[] fractureDebris = new float[0];
     private int fractureDebrisFloats;
     private boolean fractureDebrisActive;
@@ -1234,6 +1235,8 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public int[] fractureSaveData() { return fractureSaveData; }
 
+    public int[] clearedWood() { return clearedWood; }
+
     public static final int FRACTURE_PROJECTION_WIDTH = 12;
     public static final int FRACTURE_PROJECTION_HEIGHT = 14;
 
@@ -1406,9 +1409,14 @@ public final class RustFpsBridge implements AutoCloseable {
         if (data == null) throw new IllegalStateException("Rust fracture mesh copy failed");
         int[] saved = nativeFractureSaveData(handle);
         if (saved == null) throw new IllegalStateException("Rust fracture state copy failed");
+        int[] wood = nativeClearedWood(handle);
+        if (wood == null || wood.length % 3 != 0 || wood.length > 65_536 * 3) {
+            throw new IllegalStateException("Invalid cleared wooden props snapshot");
+        }
         fractureSaveData = saved;
         fractureMeshData = data;
-        fractureDebrisActive |= data.length > 0;
+        clearedWood = wood;
+        fractureDebrisActive |= data.length > 0 || wood.length > 0;
         fractureRevision = revision;
     }
 
@@ -1814,6 +1822,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native int nativeCopyFractureDebris(long handle, float[] output);
     private static native int[] nativeFractureProjection(long worldSeed, int[] data);
     private static native int[] nativeFractureSaveData(long handle);
+    private static native int[] nativeClearedWood(long handle);
     private static native boolean nativeRestoreFractureData(long handle, int[] data);
     private static native long nativeFractureRevision(long handle);
     private static native float[] nativeFractureMeshData(long handle);

@@ -89,12 +89,53 @@ public final class FpsDoorFractureCampaignTest {
         }
     }
 
+    private static void wood(int original, int replacement) throws Exception {
+        Dungeon.depth = 2;
+        Dungeon.branch = 0;
+        SPDSettings.wolfLive(true);
+        Level level = Dungeon.newLevel();
+        Dungeon.level = level;
+        level.mobs.clear();
+        level.heaps.clear();
+        int cell = (level.height() / 2) * level.width() + level.width() / 2;
+        int adjacent = cell - level.width();
+        Level.set(adjacent, Terrain.EMPTY, level);
+        Level.set(cell, original, level);
+        Dungeon.hero.pos = adjacent;
+        Actor.init();
+        FpsLevelSnapshot snapshot = FpsLevelSnapshot.captureCurrentFloor();
+        RustFpsScene fps = new RustFpsScene();
+        field("activeLevelSnapshot").set(fps, snapshot);
+        field("live").setBoolean(fps, true);
+        try (RustFpsBridge bridge = new RustFpsBridge(snapshot)) {
+            field("bridge").set(fps, bridge);
+            bridge.step(1f/60f, 0, 0, 0, 0, 0, false, true, false, false, false,
+                    5, 1f, new float[0]);
+            check(Arrays.equals(bridge.clearedWood(), new int[]{cell, original, replacement}),
+                    "wood hit did not reach campaign bridge");
+            check(bridge.fractureDebrisFloats() > 0, "Voronoi fragments not copied");
+            check((boolean)method("syncFractureToCampaign").invoke(fps), "wood was not committed");
+            check(level.map[cell] == replacement && !level.solid[cell] && level.passable[cell],
+                    "destroyed wood blocks movement");
+            check(!(boolean)method("syncFractureToCampaign").invoke(fps), "wood committed twice");
+            Bundle save = new Bundle();
+            level.storeInBundle(save);
+            Level restored = level.getClass().getConstructor().newInstance();
+            restored.restoreFromBundle(save);
+            check(restored.map[cell] == replacement && !restored.solid[cell],
+                    "saved floor recreated wooden obstacle");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         FpsCatalystPickupTest.initialize(args[0]);
         for (int depth : new int[]{2, 8, 12, 18, 23}) floor(depth, 0, true);
         floor(17, 1, true);
         floor(0, 0, true);
         floor(8, 0, false);
+        wood(Terrain.BARRICADE, Terrain.EMPTY);
+        wood(Terrain.REGION_DECO, Terrain.WATER);
+        wood(Terrain.REGION_DECO_ALT, Terrain.EMPTY_SP);
         System.out.println("PASS campaign door fracture playback, protected doors, saved floors and surface opt-out");
     }
 }
