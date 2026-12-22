@@ -47,28 +47,36 @@ public class SPDSettings extends GameSettings {
 		return getInt( KEY_VERSION, 0 );
 	}
 	
-	public static boolean wolfLive() {
-		return getBoolean("wolf_live", true);
+    public static boolean wolfPublicAlpha() {
+        return Game.platform != null && Game.platform.isWolfPublicAlpha();
+    }
+
+    public static boolean wolfDeveloperTools() {
+        return !wolfPublicAlpha();
+    }
+
+    public static boolean wolfLive() {
+        return wolfPublicAlpha() || getBoolean("wolf_live", true);
 	}
 
 	public static void wolfLive(boolean enabled) {
-		put("wolf_live", enabled);
+		if (wolfDeveloperTools()) put("wolf_live", enabled);
 	}
 
 	public static boolean wolfProfiler() {
-		return getBoolean("wolf_profiler", true);
+		return wolfDeveloperTools() && getBoolean("wolf_profiler", true);
 	}
 
 	public static void wolfProfiler(boolean enabled) {
-		put("wolf_profiler", enabled);
+		if (wolfDeveloperTools()) put("wolf_profiler", enabled);
 	}
 
 	public static boolean wolfDevConsole() {
-		return getBoolean("wolf_dev_console", false);
+		return wolfDeveloperTools() && getBoolean("wolf_dev_console", false);
 	}
 
 	public static void wolfDevConsole(boolean enabled) {
-		put("wolf_dev_console", enabled);
+		if (wolfDeveloperTools()) put("wolf_dev_console", enabled);
 	}
 
 	private static final int[] WORLD_SIZES = {480, 720, 960, 1280};

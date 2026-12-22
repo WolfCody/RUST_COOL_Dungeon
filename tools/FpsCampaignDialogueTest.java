@@ -58,6 +58,9 @@ public final class FpsCampaignDialogueTest {
     }
     static void drain(){while(!queued.isEmpty())queued.removeFirst().run();}
     static void boot(String data)throws Exception{
+        boot(data, false);
+    }
+    static void boot(String data, boolean publicAlpha)throws Exception{
         Path dir=Path.of(data).toAbsolutePath();
         GdxNativesLoader.load();
         Files files=new HeadlessFiles();
@@ -104,6 +107,7 @@ public final class FpsCampaignDialogueTest {
             return null;
         });
         new Game(null,new PlatformSupport(){
+            @Override public boolean isWolfPublicAlpha(){ return publicAlpha; }
             BitmapFont font;
             public void updateDisplaySize(){}
             public void updateSystemUI(){}

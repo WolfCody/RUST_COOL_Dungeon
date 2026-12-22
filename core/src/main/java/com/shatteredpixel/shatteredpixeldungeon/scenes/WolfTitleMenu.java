@@ -17,6 +17,7 @@ import com.watabou.noosa.Group;
 import com.watabou.noosa.Image;
 import com.watabou.utils.DeviceCompat;
 import com.watabou.utils.RectF;
+import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 
 /** The front page is static. Long-pressing its sole entry reveals the animated tools. */
 final class WolfTitleMenu extends Group {
@@ -92,6 +93,8 @@ final class WolfTitleMenu extends Group {
     private WolfTitleMenu(float[] packet, float[] frontPage, int w, int h, String message, Runnable enter) {
         this.frontPage = frontPage;
         this.packet = packet;
+        // Both Java hit targets and the Rust-painted panel use this packet.
+        if (!SPDSettings.wolfDeveloperTools()) java.util.Arrays.fill(packet, LAB * 4, LAB * 4 + 4, 0f);
         width = w;
         height = h;
         rasterWidth = w >= h ? 256 : 144;
@@ -113,9 +116,11 @@ final class WolfTitleMenu extends Group {
 
     private void toggleTools() {
         expanded = !expanded;
-        if (actions[LAB] == null) {
+        if (actions[SETTINGS] == null) {
             boolean painted = texture != null;
-            addAction(LAB, "LAB", TitleScene::openLab, painted);
+            if (SPDSettings.wolfDeveloperTools()) {
+                addAction(LAB, "LAB", TitleScene::openLab, painted);
+            }
             addAction(BADGES, msg("wolf_badges"), JournalScene::openBadgesFromTitle, painted);
             addAction(SETTINGS, msg("settings"), TitleScene::openSettings, painted);
             addAction(GITHUB, "GitHub", TitleScene::openProject, painted);
@@ -123,7 +128,7 @@ final class WolfTitleMenu extends Group {
             addAction(VIEW, msg("wolf_view"), this::toggleView, painted);
         }
         for (int id : ACTIONS) {
-            if (id == ENTER) continue;
+            if (id == ENTER || actions[id] == null) continue;
             actions[id].visible = expanded;
             actions[id].enable(expanded);
         }
@@ -186,7 +191,7 @@ final class WolfTitleMenu extends Group {
     private void toggleView() {
         hidden = !hidden;
         controls.visible = !hidden;
-        for (int id : ACTIONS) if (id != VIEW) actions[id].enable(!hidden);
+        for (int id : ACTIONS) if (id != VIEW && actions[id] != null) actions[id].enable(!hidden);
         actions[VIEW].text(msg(hidden ? "wolf_menu" : "wolf_view"));
     }
 

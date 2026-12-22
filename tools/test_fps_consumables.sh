@@ -42,6 +42,23 @@ for test_class in FpsCatalystPickupTest "${tests[@]}"; do
 done
 mkdir -p "$work/classes"
 javac -encoding UTF-8 -cp "$FPS_TEST_CLASSPATH" -d "$work/classes" @"$work/sources"
+if [[ "${FPS_TEST_PUBLIC_ALPHA_ONLY:-}" == "1" ]]; then
+    cargo build --locked --manifest-path rust/Cargo.toml -p dungeon-android --features public-alpha --lib
+    native="$(realpath "${CARGO_TARGET_DIR:-rust/target}/debug")"
+    # Exact host JNI binary must not export test arenas, DEV/inspection or training entry points.
+    nm -D --defined-only "$native/libdungeon_android.so" > "$work/symbols"
+    if grep -Eq 'RustFpsBridge_native(CreateV2|CreateRedMoon|CreateGunTest|GunTestFrame|DevGrant|DevPreview|DzekInspect|DzekFly|DzekBody)$' "$work/symbols"; then
+        echo "Public JNI exports a developer entry point" >&2
+        exit 1
+    fi
+    mkdir -p "$work/publicAlpha"
+    java -Xcheck:jni -Djava.library.path="$native" -cp "$work/classes:$FPS_TEST_CLASSPATH" \
+        com.shatteredpixel.shatteredpixeldungeon.scenes.FpsTitleNavigationTest "$work/publicAlpha" --public-alpha
+    mkdir -p "$work/publicWood"
+    java -Xcheck:jni -Djava.library.path="$native" -cp "$work/classes:$FPS_TEST_CLASSPATH" \
+        com.shatteredpixel.shatteredpixeldungeon.scenes.FpsDoorFractureCampaignTest "$work/publicWood" --public-alpha
+    exit
+fi
 cargo build --locked --manifest-path rust/Cargo.toml -p dungeon-android --lib
 native="$(realpath "${CARGO_TARGET_DIR:-rust/target}/debug")"
 for test_class in "${tests[@]}"; do

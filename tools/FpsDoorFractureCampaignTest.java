@@ -128,14 +128,21 @@ public final class FpsDoorFractureCampaignTest {
     }
 
     public static void main(String[] args) throws Exception {
-        FpsCatalystPickupTest.initialize(args[0]);
+        boolean publicAlpha = args.length == 2 && args[1].equals("--public-alpha");
+        if (publicAlpha) {
+            FpsCampaignDialogueTest.boot(args[0], true);
+            FpsCampaignDialogueTest.initFloor(2, 311);
+            check(SPDSettings.wolfPublicAlpha() && SPDSettings.wolfLive(), "public profile not in 3D");
+        } else {
+            FpsCatalystPickupTest.initialize(args[0]);
+        }
         for (int depth : new int[]{2, 8, 12, 18, 23}) floor(depth, 0, true);
         floor(17, 1, true);
         floor(0, 0, true);
-        floor(8, 0, false);
+        if (!publicAlpha) floor(8, 0, false);
         wood(Terrain.BARRICADE, Terrain.EMPTY);
         wood(Terrain.REGION_DECO, Terrain.WATER);
         wood(Terrain.REGION_DECO_ALT, Terrain.EMPTY_SP);
-        System.out.println("PASS campaign door fracture playback, protected doors, saved floors and surface opt-out");
+        System.out.println("PASS campaign door and wood fracture, protected doors, saved floors and surface opt-out");
     }
 }
