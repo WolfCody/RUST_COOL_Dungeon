@@ -4,7 +4,9 @@ mod clips;
 
 use super::*;
 use clips::*;
-use dungeon_core::klyki_cast::{FAR, QUICK, TWIN};
+use dungeon_core::klyki_cast::{
+    DEFLECT_RATE, FAR, GUARD_RECOVERY_RATE, MOON_RATE, QUICK, RIPOSTE_RATE, TWIN,
+};
 
 pub const BERSERK_HEAVY_REACH: f32 = 2.45;
 // Game-only clip keys beyond the legacy single-blade skin.
@@ -369,16 +371,32 @@ impl FpsRuntime {
             3 => (1.98, 16, 35, 1.67, 1.92, 80), // Close-in dagger
             4 => (1.12, 20, 62, 1.96, 2.78, 64), // Estoc
             6 => (1.08, 27, 63, 1.95, 2.14, 66), // Ice axe
-            7 => (1.22, 25, 51, 2.07, 2.39, 70), // Klyki (Wolf personal blade; existing balanced profile)
+            7 => (1.22, 25, 51, 2.07, 2.39, 70), // Klyki (Wolf personal blade; personal cast timing above)
             _ => (1., 26, 55, 2.15, BERSERK_HEAVY_REACH, 64),
         };
-        let rate = match (self.katana, blade.action) {
-            (false, Sweep | Heavy) => tempo,
-            (true, Sweep) => 2.4,
-            (true, Heavy) => 1.85,
-            (true, Riposte) if self.training == FieldTraining::Riposte => 1.8,
-            (true, Deflect | Riposte) => 1.5,
-            _ => 1.,
+        // Speed up Klyki's actual clock, not just its visual presentation.
+        // The guard raise/active window remains unmodified; only recovery
+        // after the authored window has elapsed can run at the faster rate.
+        let rate = if wolf {
+            match blade.action {
+                FangQuick => QUICK.rate,
+                FangChain => FAR.rate,
+                FangTwin => TWIN.rate,
+                FangMoon => MOON_RATE,
+                Guard if old > PARRY_WINDOW_END => GUARD_RECOVERY_RATE,
+                Deflect => DEFLECT_RATE,
+                Riposte => RIPOSTE_RATE,
+                _ => 1.,
+            }
+        } else {
+            match (self.katana, blade.action) {
+                (false, Sweep | Heavy) => tempo,
+                (true, Sweep) => 2.4,
+                (true, Heavy) => 1.85,
+                (true, Riposte) if self.training == FieldTraining::Riposte => 1.8,
+                (true, Deflect | Riposte) => 1.5,
+                _ => 1.,
+            }
         };
         let sweep_damage = if self.katana { 19 } else { light };
         let sweep_damage = self

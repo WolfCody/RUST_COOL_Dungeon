@@ -50,6 +50,16 @@ public final class FpsRedMoonTest {
             }
             court.syncBossState(opening, false);
         }
+        // The Wolf may refuse the loan and bring the personal twin sickles
+        // into the campaign encounter, without enabling any LAB-only mode.
+        try (RustFpsBridge personal = new RustFpsBridge(floor)) {
+            opening = court.bossState();
+            personal.bindOperator(7, null);
+            check(personal.moonBossFrame()[MOON_LINE] == 34 && personal.bladeProfile() == 7, "Wolf personal blade audience");
+            personal.chooseMoonReply(2);
+            check(personal.bladeProfile() == 7 && personal.moonBossFrame()[MOON_LINE] == 1, "Klyki should remain equipped");
+        }
+        court.syncBossState(opening, false);
         int vertices;
         try (RustFpsBridge b = new RustFpsBridge(floor)) {
             vertices = b.worldMeshVertexCount();

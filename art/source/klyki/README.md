@@ -34,3 +34,17 @@ bone palette, geometry upload or JNI packet is needed. The counter has a
 mirrored two-hand follow-through aligned to the existing contact frame.
 The mobile HUD displays sickle/chain glyphs and reveals TWIN/MOON labels
 while QUICK is held, without changing the four-finger touch layout.
+
+## Campaign cast tuning
+
+The same authored 30 Hz keys drive the attack contact, visible chain extension
+and return to the paw. The quick cast takes about 0.23 s (3.8 game units),
+the long cast 0.53 s (7.5 units), the simultaneous twin cast 0.38 s (5 units),
+and Blood Moon 1.94 s. Only the animation tempo and cast envelope changed;
+the base damage per contact is unchanged. A cast can hit on extension but
+cannot hit again on recall, and walls still stop contact. The active guard
+window retains its duration; recovery is faster.
+
+The red crescent trail is drawn from the recent blade matrices, with a soft
+105 ms fade and a peak opacity of 0.54. It is separate from gameplay contact,
+and the two blades have independent ribbons.

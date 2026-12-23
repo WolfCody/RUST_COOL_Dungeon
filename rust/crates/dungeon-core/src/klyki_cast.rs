@@ -5,6 +5,8 @@
 pub struct CastClip {
     pub key: usize,
     pub frames: f32,
+    /// Playback multiplier for the shared authored 30 Hz clock.
+    pub rate: f64,
     pub launch: f32,
     pub apex: f32,
     pub catch: f32,
@@ -16,36 +18,46 @@ pub struct CastClip {
 pub const QUICK: CastClip = CastClip {
     key: 460,
     frames: 14.,
+    rate: 2.0,
     launch: 1.,
     apex: 5.,
     catch: 12.,
-    reach: 3.0,
-    travel: 1.28,
+    reach: 3.8,
+    // Extend the visible throw proportionally to the larger contact envelope.
+    travel: 1.28 * ((3.8 - 0.9) / (3.0 - 0.9)),
     damage: 25,
     arc: 0.46,
 };
 pub const FAR: CastClip = CastClip {
     key: 300,
     frames: 30.,
+    rate: 1.90,
     launch: 2.,
     apex: 11.,
     catch: 27.,
-    reach: 6.0,
-    travel: 3.35,
+    reach: 7.5,
+    travel: 3.35 * ((7.5 - 0.9) / (6.0 - 0.9)),
     damage: 51,
     arc: 0.26,
 };
 pub const TWIN: CastClip = CastClip {
     key: 480,
     frames: 22.,
+    rate: 1.95,
     launch: 2.,
     apex: 8.,
     catch: 19.,
-    reach: 4.0,
-    travel: 2.05,
+    reach: 5.0,
+    travel: 2.05 * ((5.0 - 0.9) / (4.0 - 0.9)),
     damage: 35,
     arc: 0.88,
 };
+/// The owner-authored moon ritual keeps all 91 poses, played faster in-game.
+pub const MOON_RATE: f64 = 1.55;
+pub const GUARD_RECOVERY_RATE: f64 = 1.85;
+pub const DEFLECT_RATE: f64 = 1.5;
+pub const RIPOSTE_RATE: f64 = 1.65;
+
 const _: () = assert!(QUICK.frames < FAR.frames && QUICK.reach < FAR.reach);
 fn smooth(t: f32) -> f32 {
     let t = t.clamp(0., 1.);
@@ -76,6 +88,18 @@ pub fn at_key(key: f32) -> Option<CastClip> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn accelerated_clips_keep_authored_keys_and_extended_envelopes() {
+        for (clip, range, seconds, travel_per_cell) in [
+            (QUICK, 3.8, 0.233333333, 1.28 / 2.1),
+            (FAR, 7.5, 0.526315789, 3.35 / 5.1),
+            (TWIN, 5., 0.376068376, 2.05 / 3.1),
+        ] {
+            assert_eq!(clip.reach, range);
+            assert!((f64::from(clip.frames) / (30. * clip.rate) - seconds).abs() < 1e-6);
+            assert!((clip.travel / (clip.reach - 0.9) - travel_per_cell).abs() < 1e-6);
+        }
+    }
     #[test]
     fn both_clips_release_peak_and_catch_without_overlap() {
         for c in [QUICK, FAR, TWIN] {

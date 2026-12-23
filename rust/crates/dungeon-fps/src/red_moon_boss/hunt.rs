@@ -31,7 +31,17 @@ impl RedMoonBoss {
         } else {
             0.
         };
-        s.warning + delay - 0.06 * (self.combat_tier() - 1) as f32
+        // Different late-phase cadences are expressed using the persisted
+        // windup duration, never by moving a contact outside its pose.
+        let cadence = if self.phase >= 3
+            && matches!(s.wind, WIND_SLAM | WIND_CRESCENT | WIND_FALL | WIND_REAP)
+            && self.read.weighted(DuelRead::PARRIED) >= 1.25
+        {
+            0.13 + 0.08 * (self.decisions & 1) as f32
+        } else {
+            0.
+        };
+        s.warning + delay + cadence - 0.06 * (self.combat_tier() - 1) as f32
     }
 
     pub(super) fn feint_sign(&self) -> f32 {
@@ -62,7 +72,11 @@ impl RedMoonBoss {
         // The wolf can recommit only after recovery. Consider a close sweep,
         // an area denial spin and two gap closers, never a second spell.
         let reset = self.cut_duration(previous) * (1. - previous.contact);
-        for s in [MOVES[0], MOVES[3], MOVES[2], MOVES[7]] {
+        let candidates = [
+            MOVES[0], MOVES[3], MOVES[2], MOVES[7], MOVES[9], MOVES[11], MOVES[12], MOVES[14],
+        ];
+        let count = if self.phase >= 3 { candidates.len() } else { 4 };
+        for s in candidates.into_iter().take(count) {
             if s.wind == previous.wind {
                 continue;
             }

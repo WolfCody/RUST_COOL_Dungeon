@@ -1020,6 +1020,50 @@ pub fn write(frame: &[f32], camera: V, target: V, out: &mut [f32]) -> usize {
             };
             let grip = anchor(frame, 9, [0.; 3]);
             fx.strip(grip, tip, mul(right, 0.066), fade(HOT, power));
+            if frame[161] >= 3. {
+                use dungeon_core::red_moon_floor::{DUAL_CRESCENT_HALF_ANGLE, DUAL_CRESCENT_REACH};
+                // A dual blade reaps both sides of the same, finite sector.
+                // Ground markings follow the current normalised pose/yaw.
+                // They announce the contact envelope, not an extra hitbox.
+                let plane = Plane {
+                    center: floor.center,
+                    x: front,
+                    y: side,
+                };
+                let tell = if action == 34 {
+                    0.35 + 0.65 * progress
+                } else {
+                    power
+                };
+                for i in 0..32 {
+                    let arc = |j: usize, radius| {
+                        plane.radial(DUAL_CRESCENT_HALF_ANGLE * (j as f32 / 16. - 1.), radius)
+                    };
+                    let a = arc(i, DUAL_CRESCENT_REACH);
+                    let b = arc(i + 1, DUAL_CRESCENT_REACH);
+                    fx.quad(
+                        [a, b, arc(i + 1, 0.24), arc(i, 0.24)],
+                        fade(RED, tell * 0.18),
+                        fade(RED, tell * 0.05),
+                    );
+                    fx.strip(a, b, mul(sub(plane.center, a), 0.012), fade(HOT, tell));
+                }
+                if frame.len() >= 196 && frame[180..196].iter().all(|v| v.is_finite()) {
+                    // The native packet contains the actual katana matrix.
+                    let katana_grip = anchor(&frame[180..], 0, [0.; 3]);
+                    let katana_tip = anchor(
+                        &frame[180..],
+                        0,
+                        [0., dungeon_core::red_moon_floor::DUEL_TIP, 0.],
+                    );
+                    fx.strip(
+                        katana_grip,
+                        katana_tip,
+                        mul(right, 0.042),
+                        fade(RED, power * 0.8),
+                    );
+                }
+            }
             for i in 0..48 {
                 let q = i as f32 / 48.;
                 let p = mix(grip, tip, q);
@@ -1139,6 +1183,49 @@ mod tests {
                 assert_eq!(a[MAX_FLOATS], -9.);
             }
         }
+    }
+
+    #[test]
+    fn third_phase_dual_crescent_marks_the_shared_frontal_sector_and_stays_bounded() {
+        use crate::moon_avatar::{self, CombatPose};
+        use dungeon_core::red_moon_floor::{CRESCENT_CONTACT, DUAL_CRESCENT_REACH};
+        let root = [16., 18., 0.];
+        let mut single = [0.; 212];
+        let mut dual = [0.; 212];
+        let mut output = vec![0.; MAX_FLOATS];
+        for (phase, packet) in [(2, &mut single), (3, &mut dual)] {
+            let mut weapon = [0.; moon_avatar::WEAPON_PALETTE_FLOATS];
+            assert!(moon_avatar::write_combat_palette(
+                CombatPose {
+                    position: root,
+                    yaw: 0.,
+                    action: 35,
+                    progress: CRESCENT_CONTACT,
+                    time: 1.,
+                    phase,
+                    stage_progress: CRESCENT_CONTACT,
+                },
+                &mut packet[..160],
+                &mut weapon
+            ));
+            packet[161] = phase as f32;
+            packet[163] = 35.;
+            packet[164] = CRESCENT_CONTACT;
+            packet[169..172].copy_from_slice(&root);
+            packet[180..212].copy_from_slice(&weapon);
+        }
+        let a = write(&single, [16., 12., 1.5], root, &mut output);
+        let b = write(&dual, [16., 12., 1.5], root, &mut output);
+        assert!(b > a && b < MAX_FLOATS && b % 42 == 0);
+        assert!(output[..b].iter().all(|v| v.is_finite()));
+        let ground: Vec<_> = output[..b]
+            .chunks_exact(7)
+            .filter(|v| (v[2] - 0.027).abs() < 0.001)
+            .collect();
+        assert!(ground.iter().any(|v| {
+            ((v[0] - root[0]).hypot(v[1] - root[1]) - DUAL_CRESCENT_REACH).abs() < 0.075
+        }));
+        assert!(ground.iter().all(|v| v[0] >= root[0] - 0.075));
     }
 
     #[test]

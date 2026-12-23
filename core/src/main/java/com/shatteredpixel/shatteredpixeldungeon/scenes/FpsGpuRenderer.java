@@ -94,7 +94,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "    vec3 side = normalize(cross(axis,refAxis));",
             "    vec3 normal = cross(axis,side);",
             "    if (a_normal.z > 0.5) { vec3 tmp=side; side=normal; normal=-tmp; }",
-            "    float stretch = clamp((length(b-a)+length(bend)*0.45)/0.92,0.68,4.8);",
+            "    float stretch = clamp((length(b-a)+length(bend)*0.45)/0.92,0.68,5.9);",
             "    local = vec4(center + axis*a_position.x*stretch + (side*a_position.y+normal*a_position.z)*0.68,1.0);",
             "  } else if (a_normal.y < -0.5 && a_texCoord0.x < -2.5 && u_pairFx.x < -0.5) {",
             // Only the original low-poly wolf digit vertices carry this marker.

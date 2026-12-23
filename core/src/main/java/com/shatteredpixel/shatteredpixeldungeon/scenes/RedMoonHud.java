@@ -40,6 +40,8 @@ final class RedMoonHud extends Group {
     private final String[] phases = new String[5], shortPhases = new String[5];
     private final String[] lines = new String[36], cues = new String[59], replies = new String[10];
     private final String stepHint = msg("step");
+    private final String breakerWind = msg("breaker_wind"), breakerImpact = msg("breaker_impact"), breakerFall = msg("breaker_fall"), dualCrescent = msg("dual_crescent");
+    private boolean lastBreaker;
     private final String returnHint = msg("lab"), descendHint = msg("descend"), withAmulet = msg("return_amulet"), noScroll = msg("no_scroll");
     private int width, height, lastHp = -1, lastLine = -1, lastPhase = -1, lastCue = -1;
     private FpsHudLayout.Controls lastControls;
@@ -174,18 +176,21 @@ final class RedMoonHud extends Group {
             blood.visible = !ritual && current > 0;
             place(blood, x, y + h * .81f, w * current / MAX_HP, h * .19f);
         }
-        int signal = !offer && (ending || action < 36 || (action >= 43 && action <= 46) || (action >= 50 && action <= 58)) && action >= 0 && action < cues.length && cues[action] != null ? action : 0;
-        if (resized || signal != lastCue) {
+        boolean guardBreaker = stage >= 3 && (action == 10 || action == 11 || action == 34 || action == 35 || action == 45 || action == 46 || action == 55 || action == 56);
+        int signal = !offer && (ending || action < 36 || (action >= 43 && action <= 46) || (action >= 50 && action <= 58)) && action >= 0 && action < cues.length && (cues[action] != null || guardBreaker) ? action : 0;
+        if (resized || signal != lastCue || guardBreaker != lastBreaker) {
             lastCue = signal;
+            lastBreaker = guardBreaker;
             cue.visible = cuePlate.visible = signal > 0;
             cueBar.visible = signal > 0 && !ritual;
             if (signal > 0) {
                 // Mint denotes openings, red warns of a counter to a committed swing.
-                int color = signal == 15 ? 0x86EFE2
+                int color = guardBreaker ? 0xFF514F : signal == 15 ? 0x86EFE2
                         : signal == 27 || signal == 28 || signal == 33 || signal == 35 || signal == 53 || signal == 54 || signal == 57 ? 0xFF726B : 0xFFD179;
                 cue.hardlight(color);
                 cueBar.hardlight(color);
-                caption(cue, cues[signal], .338f, ritual ? .730f : .318f, .324f, .050f);
+                String text = guardBreaker ? (signal == 45 ? breakerFall : signal == 34 ? dualCrescent : (signal == 10 || signal == 55) ? breakerWind : breakerImpact) : cues[signal];
+                caption(cue, text, .338f, ritual ? .730f : .318f, .324f, .050f);
             }
         }
         if (cueBar.visible) place(cueBar, .338f, .368f, .324f * Math.max(0f, Math.min(1f, progress)), .010f);

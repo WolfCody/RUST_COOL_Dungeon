@@ -564,6 +564,29 @@ mod tests {
         }
     }
     #[test]
+    fn extended_casts_fit_the_gpu_chain_stretch_envelope() {
+        use dungeon_core::klyki_cast::{FAR, QUICK};
+        let mut out = vec![0.; 7208 * 36 + META];
+        let start = out.len() - META;
+        // Same expression as the first-person shader. The larger cast travel
+        // must not stretch beyond what its 34 original links can span.
+        for clip in [QUICK, FAR, TWIN] {
+            for rising in [false, true] {
+                for frame in 0..=(clip.frames * 8.) as u32 {
+                    let key = clip.key as f32 + frame as f32 / 8.;
+                    let poses = [chain_cast(0, key, rising).1, chain_cast(1, key, rising).1];
+                    let ends = endpoints(&poses);
+                    let d = sub(ends[1], ends[0]);
+                    palette(key, rising, &mut out).unwrap();
+                    let bend = [0.12, out[start + 1], out[start + 2]];
+                    let stretch = (dot(d, d).sqrt() + dot(bend, bend).sqrt() * 0.45) / 0.92;
+                    assert!(stretch <= 5.9, "{stretch} at clip {}, key {key}", clip.key);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn trail_only_during_deployed_cast_matches_the_active_blade() {
         use dungeon_core::klyki_cast::{FAR, QUICK};
         let mut out = vec![0.; 7208 * 36 + META];

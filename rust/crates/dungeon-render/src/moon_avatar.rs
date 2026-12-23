@@ -1636,6 +1636,27 @@ fn write_rig(
                     0.
                 };
                 p.free = blend([-0.44, 0.07, 1.01], [-0.18, 0.50, 1.20], swing);
+                if matches!(action, 34 | 35) {
+                    // The third bell's Crescent is a dual cut. Move the
+                    // left blade through an independent mirrored arc and
+                    // meet the authored right-hand contact together.
+                    let relaxed = [-0.44, 0.07, 1.01];
+                    let coil = [-0.58, -0.12, 1.27];
+                    let cross = [-0.12, 0.58, 1.26];
+                    let finish = [-0.48, 0.24, 1.48];
+                    let mark = dungeon_core::red_moon_floor::CRESCENT_CONTACT;
+                    p.free = if action == 34 {
+                        blend(relaxed, coil, smooth(phase / 0.8))
+                    } else if phase < mark {
+                        blend(coil, cross, smooth(phase / mark))
+                    } else {
+                        blend(
+                            blend(cross, finish, smooth((phase - mark) / 0.18)),
+                            relaxed,
+                            smooth((phase - 0.8) / 0.2),
+                        )
+                    };
+                }
                 if !dungeon_core::red_moon_floor::leads_with_katana(*boss_phase, action) {
                     let w = if matches!(action, 10 | 18 | 45 | 55) {
                         smooth(phase * 3.)
@@ -1844,6 +1865,35 @@ mod tests {
         assert_ne!(katana, scabbard);
         assert!(len(sub(second, katana)) > 0.1);
         assert_eq!(sample(3, 57, 0.4, 24.).0, planted);
+    }
+
+    #[test]
+    fn dual_crescent_moves_both_authored_blades_and_preserves_the_handoff_boundary() {
+        let sample = |phase, action, progress| {
+            let mut p = [0.; PALETTE_FLOATS];
+            let mut w = [0.; WEAPON_PALETTE_FLOATS];
+            assert!(write_combat_palette(
+                CombatPose {
+                    position: [15., 15., 0.],
+                    yaw: 0.2,
+                    action,
+                    progress,
+                    time: 1.,
+                    phase,
+                    stage_progress: progress,
+                },
+                &mut p,
+                &mut w
+            ));
+            (world(&p, 9, [0., 0., 0.]), world(&w, 0, [0., 0., 0.]))
+        };
+        let wound = sample(3, 34, 1.);
+        let start = sample(3, 35, 0.);
+        assert!(len(sub(wound.0, start.0)) < 0.02);
+        assert!(len(sub(wound.1, start.1)) < 0.02);
+        let contact = sample(3, 35, dungeon_core::red_moon_floor::CRESCENT_CONTACT);
+        assert!(len(sub(contact.0, start.0)) > 0.12);
+        assert!(len(sub(contact.1, start.1)) > 0.12);
     }
 
     #[test]

@@ -20,6 +20,10 @@ pub const CROWN_INNER_RADIUS: f32 = 2.1;
 pub const CROWN_OUTER_RADIUS: f32 = 5.6;
 pub const CROWN_CONTACT: f32 = 0.55;
 pub const CRESCENT_CONTACT: f32 = 0.62;
+/// Phase III's dual crescent sweeps a distinct wider frontal sector.
+/// The warning floor and the actual contact use precisely this geometry.
+pub const DUAL_CRESCENT_REACH: f32 = 3.45;
+pub const DUAL_CRESCENT_HALF_ANGLE: f32 = 1.55;
 /// Radial blade-and-magic reprisal, shared by combat and its red ground tell.
 pub const CLAW_REACH: f32 = 13.;
 pub const CLAW_LANES: [f32; 3] = [-1.8, 0., 1.8];
