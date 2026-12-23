@@ -205,6 +205,50 @@ public final class WolfJniTest {
                 packed.length * Float.BYTES + " bytes); car vertices: " + car);
     }
 
+    private static void campaignRegionProps(int depth) {
+        int w = 12, n = w*w, start = w*2+2, prop = w*5+5;
+        int[] tiles = new int[n], directions = new int[n], empty = new int[0];
+        Arrays.fill(tiles, 1);
+        Arrays.fill(directions, -1);
+        float[] floors = new float[n], ceilings = new float[n];
+        Arrays.fill(floors, .6f);
+        Arrays.fill(ceilings, 3.4f);
+        boolean[] solid = new boolean[n], passable = new boolean[n], no = new boolean[n];
+        Arrays.fill(passable, true);
+        tiles[prop] = 33; tiles[prop+2] = 34;
+        solid[prop] = solid[prop+2] = true;
+        passable[prop] = passable[prop+2] = false;
+        long session = nativeCreateFromLevelV2(w,w,start,-1,1L,depth,0,2.5f,2.5f,0f,
+                20,20,floors,ceilings,directions,new int[n],new float[n],solid,solid,passable,
+                no,empty,tiles,empty,empty,empty,"",new float[5],true);
+        check(session != 0);
+        try {
+            int count = nativeWorldMeshVertexCount(session);
+            float[] packed = new float[count * GPU_VERTEX_STRIDE];
+            float[] bounds = new float[64*7];
+            check(nativeCopyWorldUpload(session,packed,bounds,tiles,tiles) == 0);
+            int model = 0, flame = 0;
+            for (int i = 0; i < packed.length; i += GPU_VERTEX_STRIDE) {
+                if (packed[i+1] > 5f && packed[i+1] < 6f &&
+                        ((packed[i] > 5f && packed[i] < 6f) || (packed[i] > 7f && packed[i] < 8f))) {
+                    check(packed[i+2] >= .6f && packed[i+2] <= 1.951f);
+                    if (packed[i+11] == .77f) {
+                        check(packed[i+6] >= 0f && packed[i+6] <= 1f);
+                        flame++;
+                    } else {
+                        check(packed[i+11] == 1f);
+                        model++;
+                    }
+                }
+            }
+            check(model > 200 && flame == (depth == 16 ? 108 : 0));
+            compareDirect(session,packed,bounds,tiles,0);
+            System.out.println("Campaign regional props JNI depth " + depth + ": " + model + " opaque and " + flame + " flame vertices");
+        } finally {
+            nativeDestroy(session);
+        }
+    }
+
     private static void campaignBookshelf() {
         int w = 12, n = w*w, start = w*2+2, shelf = w*5+5;
         int[] tiles = new int[n], directions = new int[n], empty = new int[0];
@@ -854,6 +898,7 @@ public final class WolfJniTest {
             campaignRide(2,true,hz);
         }
         campaignBookshelf();
+        for (int depth : new int[]{6,11,16}) campaignRegionProps(depth);
         fractureRoundTrip();
         fractureAcrossDungeonDepths();
         town(19, true, new int[0], "", 20);
