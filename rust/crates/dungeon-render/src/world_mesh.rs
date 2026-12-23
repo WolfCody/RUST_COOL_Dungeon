@@ -22,6 +22,7 @@ mod gallery;
 mod highlands;
 mod owner_art;
 pub mod red_moon;
+mod regional_props;
 mod rooftop;
 mod stairs;
 mod statue;
@@ -1474,6 +1475,15 @@ fn append_environment_prop(
             ],
             8,
         ),
+        // Region decorations retain their original blocked cells and heights,
+        // but stop sharing the same featureless proxy.
+        33 | 34 if (6..=10).contains(&depth) => {
+            regional_props::cage(vertices, x, y, floor, tile == 34)
+        }
+        33 | 34 if (11..=15).contains(&depth) => {
+            regional_props::rail_frame(vertices, x, y, floor, tile == 34)
+        }
+        33 | 34 if (16..=20).contains(&depth) => regional_props::brazier(vertices, x, y, floor),
         // Stone pedestal with a stepped base and top.
         11 => append_profile(
             vertices,
@@ -2487,7 +2497,12 @@ mod tests {
 
         let mut prison = Vec::new();
         append_environment_prop(&mut prison, 1, 2, 0.0, 33, 6).unwrap();
-        assert_eq!(prison.len(), 30 * WORLD_VERTEX_STRIDE);
+        // Same terrain ID in the prison must produce the region's cage,
+        // never a sewer barrel or the old generic solid proxy.
+        let mut expected = Vec::new();
+        regional_props::cage(&mut expected, 1, 2, 0.0, false).unwrap();
+        assert_eq!(prison, expected);
+        assert_ne!(prison, vertices);
     }
 
     #[test]
@@ -2500,6 +2515,62 @@ mod tests {
         assert!(vertices
             .chunks_exact(WORLD_VERTEX_STRIDE)
             .any(|v| { v[2] == 0.12 && v[5] > 0.99 && v[0] == 0.5 && v[1] == 0.5 }));
+    }
+
+    #[test]
+    fn campaign_region_props_render_on_existing_cells_and_survive_atlas_upload() {
+        let solid = [true, true, true, true, true, true, true, false, true];
+        let floors = [0.5; 9];
+        let ceilings = [3.3; 9];
+        let stairs = [None; 9];
+        for (depth, tile, expected_flame) in [
+            (6, 33, 0),
+            (6, 34, 0),
+            (11, 33, 0),
+            (11, 34, 0),
+            (16, 33, 54),
+            (16, 34, 54),
+        ] {
+            let tiles = [4, 4, 4, 4, tile, 4, 4, 1, 4];
+            let mesh =
+                build_campaign_grid_mesh(3, 3, &solid, &tiles, &floors, &ceilings, &stairs, depth)
+                    .unwrap();
+            let mut upload = Vec::new();
+            assert_eq!(
+                mesh.write_upload(3, &tiles, &tiles, |_, page| {
+                    upload.extend_from_slice(page);
+                    true
+                }),
+                Some(0)
+            );
+            let mut props = 0;
+            let mut flame = 0;
+            for (source, dest) in mesh
+                .vertices
+                .chunks_exact(WORLD_VERTEX_STRIDE)
+                .zip(upload.chunks_exact(WORLD_VERTEX_STRIDE))
+            {
+                if source[11] == regional_props::FLAME {
+                    flame += 1;
+                    assert_eq!(source, dest);
+                } else if source[11] == PROP_MATERIAL {
+                    props += 1;
+                    assert_eq!(&source[..11], &dest[..11]);
+                    assert_eq!(dest[11], 1.);
+                } else {
+                    continue;
+                }
+                assert!(source[0] > 1. && source[0] < 2. && source[1] > 1. && source[1] < 2.);
+            }
+            assert_eq!(flame, expected_flame);
+            assert!(props > 100);
+            let mut direct = vec![0.; upload.len()];
+            assert_eq!(
+                mesh.write_upload_into(3, &tiles, &tiles, &mut direct, &mut []),
+                Some(())
+            );
+            assert_eq!(direct, upload);
+        }
     }
 
     #[test]

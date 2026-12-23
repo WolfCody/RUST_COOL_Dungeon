@@ -43,6 +43,15 @@ impl WorldMesh {
                 if matches!(v[11], PLATFORM | RAILS | GATE) {
                     hi[2] = hi[2].max(v[2] + TRAVEL);
                 }
+                if v[11] == super::regional_props::FLAME {
+                    // Existing vertex shader moves flames by these amplitudes.
+                    // Include both extrema even if a range splits a flame.
+                    for (axis, amplitude) in [0.045, 0.032, 0.055].into_iter().enumerate() {
+                        let displacement = v[6].abs() * amplitude;
+                        lo[axis] = lo[axis].min(v[axis] - displacement);
+                        hi[axis] = hi[axis].max(v[axis] + displacement);
+                    }
+                }
                 if v[11] == GATE {
                     lo[1] = lo[1].min(73.1);
                     hi[1] = hi[1].max(74.9);
@@ -86,6 +95,20 @@ mod tests {
                 assert_eq!(bounds[5], 74.);
             }
         }
+    }
+
+    #[test]
+    fn static_flame_bounds_cover_shader_displacement() {
+        let mut mesh = WorldMesh {
+            vertices: vec![0.; (CHUNK_VERTICES + 3) * WORLD_VERTEX_STRIDE],
+            door_panels: Vec::new(),
+        };
+        let v = &mut mesh.vertices[..WORLD_VERTEX_STRIDE];
+        v[6] = 1.;
+        v[11] = super::super::regional_props::FLAME;
+        let b = mesh.draw_bounds();
+        assert_eq!(&b[1..7], &[-0.045, -0.032, -0.055, 0.045, 0.032, 0.055]);
+        assert_eq!(&b[8..14], &[0.; 6]);
     }
 
     #[test]
