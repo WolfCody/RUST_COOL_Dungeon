@@ -81,6 +81,19 @@ public final class FpsRedMoonHudTest {
                 check(cue.bottom() < .4f * 180, "combat cue covered center");
             }
         }
+        // The same crescent gains a distinctly localized guard-break warning
+        // in phases III/IV, never in phase II. Check the cache on a phase change.
+        hud.present(50_000, 2, 34, .25f, 0, lab, controls, true);
+        check(!(boolean)field(RedMoonHud.class, "lastBreaker").get(hud), "phase II unexpectedly breaks guard");
+        for (int phase : new int[]{3,4}) {
+            for (int id : new int[]{10,11,34,35,45,46,55,56}) {
+                hud.present(phase == 3 ? 25_000 : 10_000, phase, id, .25f, 0, lab, controls, true);
+                check((boolean)field(RedMoonHud.class, "lastBreaker").get(hud) && cue.visible,
+                        "phase III/IV breaker warning missing");
+                localized(cue, language);
+                check(cue.bottom() < .4f * 180, "guard breaker warning covered center");
+            }
+        }
         hud.present(0, 3, 17, 1f, 0, lab, controls, true);
         localized(line, language);
         check(!blood.visible && !cue.visible, "stale warning after victory");

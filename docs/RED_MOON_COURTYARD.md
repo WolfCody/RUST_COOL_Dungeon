@@ -8,7 +8,7 @@ Open **LAB → Red Moon** from the title screen to practice the same duel with t
 
 - **100,000 HP**, four escalating phases (66,000, 30,000 and 15,000 HP thresholds). Regeneration starts after 2.75 seconds without damage in phases I–III: 43, 58 and 73 HP/s. The final bell disables regeneration; phase IV improves decisions, not damage or armor.
 - A mandatory 4.6-second disarm ritual after the opening dialogue: camera dolly, letterbox, rising red sigils, firearms/grenades/throwing weapons/wands drawn into the wolf's spell and reduced to ash. The player cannot attack or move during the ritual.
-- The duel lends the player Berserk and Eclipse Fang. Swap cycles between these two blades while idle. Rust seals all firearm slots, reloads and thrown payloads from the opening dialogue until victory. Actual campaign firearms, grenades, bombs, missile weapons and wands (including wands embedded in a mage staff; the melee staff itself survives) in carried gear and quickslots are removed at the cast. The separate fixed FPS arsenal is sealed rather than deleted from the game's hardcoded roster; its stowed ammo snapshot survives for the return journey. Melee items, quest items and drinkable potions are preserved. Healing outside the cinematic remains possible.
+- The duel offers a borrowed Berserk blade, or the operator may keep their own personal blade at the opening audience (the Wolf can keep the paired Klyki). Eclipse Fang is the katana option for its specialist. The original weapon choice remains checkpointed. Rust seals all firearm slots, reloads and thrown payloads from the opening dialogue until victory. Actual campaign firearms, grenades, bombs, missile weapons and wands (including wands embedded in a mage staff; the melee staff itself survives) in carried gear and quickslots are removed at the cast. The separate fixed FPS arsenal is sealed rather than deleted from the game's hardcoded roster; its stowed ammo snapshot survives for the return journey. Melee items, quest items and drinkable potions are preserved. Healing outside the cinematic remains possible.
 - Explicit immunity to all generic status effects and non-blade damage. Close circle-strafing triggers a fast, 3.15 m radial reprisal, while directional windups track until late commitment. Faster aim-triggered evasion (0.27 s lateral burst, cooldowns 1.55/1.325/1.1 s), movement prediction, rapid chain attacks, and an immediate guard against slow or stationary swings when the wolf has a ready defense. A committed attack or successful player parry still leaves an opening.
 - Red curse (narrow directional line, Weakness), expanding red wave (area, Vulnerable), reactive counter and fast dash slash join the original four attacks. These attacks reuse existing Rust status/armor/parry resolution. Phase II also introduces the Scarlet Crown: a dangerous annulus from 2.1 to 5.6 metres that inflicts Cripple, with a safe inner zone and a safe outer zone. In phase III, the Phantom Crescent answers repeated parries and circle-strafing with a lateral feint followed by a committed, parryable blade cut. The warning and the contact geometry are deterministic.
 - Original black_Wolf_Dzek body with fitted black meteorite armor and crimson trim, and Berserk sword textures; ten-matrix GPU palette, procedural animations for the ritual, attacks and endings and bounded red-magic geometry in the existing additive GLES pass. The open 32×30 arena is unchanged.
@@ -36,6 +36,18 @@ movement projects onto a legal point outside the player's separation circle
 instead of pushing away and then clamping back into the player. Both the actual
 movement and the forecast use the same bounded geometry. No additional save
 words, HP, damage, regeneration, faster attacks or hidden invulnerability.
+
+## Dual-blade pressure in phases III–IV
+
+Dzek now evaluates recent resolved guards, wards, retreats and movement while
+selecting a combo. Repeated early guards draw delayed overheads or the new
+**Double Crescent**: a two-blade frontal sweep with a 3.45-unit warning sector.
+The same sector is used by the simulation and the ground effect. A held or
+mistimed guard can break on contact, while a precisely timed deflection or
+leaving the marked area remains a valid response. The red warning text changes
+with the phase. Pursuit, cross-seals and radial sweeps can follow different
+openings instead of repeating the same clockwise pattern. The phase thresholds,
+maximum HP and existing saves are preserved.
 
 ## Verification
 

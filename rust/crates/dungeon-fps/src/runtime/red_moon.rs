@@ -482,6 +482,59 @@ mod tests {
     }
 
     #[test]
+    fn dual_blade_crescent_breaks_early_guard_but_precise_deflect_remains() {
+        let grid = GridCollision::new(32, 30, &[false; 32 * 30]).unwrap();
+        // Restoring into the windup provides the same contact clock as a
+        // live dual-blade fight. The player only uses the actual parry input.
+        for (phase, hp) in [(2, 50000), (3, 24000), (4, 12000)] {
+            for (action, cut, contact) in [
+                (34, 0.54_f32, dungeon_core::red_moon_floor::CRESCENT_CONTACT),
+                (10, 0.64_f32, 0.45),
+                (45, 0.62_f32, dungeon_core::red_moon_floor::FALL_CONTACT),
+                (55, 0.62_f32, dungeon_core::red_moon_floor::REAP_CONTACT),
+            ] {
+                for (lead, early) in [(0.43_f32, true), (0.235, false)] {
+                    let mut game = duel(16.);
+                    let mut save = game.red_moon_boss().unwrap().save();
+                    let warning = 0.8_f32;
+                    save[1] = hp;
+                    save[5] = action;
+                    save[6] = (warning + cut * contact - lead).to_bits() as i32;
+                    save[7] = warning.to_bits() as i32;
+                    save[9] = 15.5_f32.to_bits() as i32;
+                    save[10] = 16_f32.to_bits() as i32;
+                    save[13] = phase;
+                    save[14] = 0;
+                    // If lead cuts into the contact phase, use its exact
+                    // persisted normalized frame rather than an invalid save.
+                    if f32::from_bits(save[6] as u32) > warning {
+                        save[5] = action + 1;
+                        save[6] = (cut * contact - lead).to_bits() as i32;
+                        save[7] = cut.to_bits() as i32;
+                    }
+                    assert!(game.restore_red_moon(&save));
+                    game.press_parry();
+                    let mut saw_guard = false;
+                    let mut lost = 0;
+                    for _ in 0..60 {
+                        let frame = game.step(input(false), grid).unwrap();
+                        saw_guard |= game.parry_event() == Some(ParryEvent::Guard);
+                        for event in frame.damage {
+                            lost += i32::from(event.event.damage);
+                        }
+                    }
+                    if early && phase >= 3 {
+                        assert!(lost > 0 && !saw_guard, "phase={phase} action={action}");
+                    } else {
+                        assert_eq!(lost, 0, "phase={phase} action={action}");
+                        assert!(saw_guard, "phase={phase} action={action}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn timed_guards_and_leaving_waves_can_win_the_complete_duel_and_unlock_firearms() {
         // The loaned sword and all seven personal blades must finish a full
         // campaign duel with the same timing and no invulnerability.

@@ -278,17 +278,17 @@ fn late_guard_breaks_only_against_heavy_steel() {
 
 #[test]
 fn wolf_chain_cast_reaches_a_single_distant_target_and_preserves_ammo() {
-    let (mut game, senses) = arena(&[(0., 5.3), (0.1, 5.6), (0., 6.2)]);
+    let (mut game, senses) = arena(&[(0., 6.5), (0.1, 7.0), (0., 7.7)]);
     game.personal_blade = 7;
     let stowed = game.weapon();
-    let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
+    let grid = GridCollision::new(16, 16, &[false; 256]).unwrap();
     game.press_heavy_strike();
     let mut hits = Vec::new();
-    for step in 0..123 {
+    for step in 0..80 {
         let frame = game.step(tick(&senses, false), grid).unwrap();
         assert!(frame.weapon.shot.is_none());
         for hit in frame.damage {
-            assert!((8..44).contains(&step));
+            assert!((5..25).contains(&step));
             hits.push(hit.event.target_id);
         }
     }
@@ -304,14 +304,14 @@ fn wolf_blood_moon_chord_hits_once_per_visible_target_and_updates_clock() {
     let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
     game.press_heavy_strike();
     let mut hits = Vec::new();
-    for step in 0..365 {
+    for step in 0..240 {
         let frame = game.step(tick(&senses, step == 0), grid).unwrap();
         assert!(frame.weapon.shot.is_none());
         for hit in frame.damage {
-            assert!((238..=242).contains(&step));
+            assert!((153..=156).contains(&step));
             hits.push(hit.event.target_id);
         }
-        if (1..350).contains(&step) {
+        if (1..232).contains(&step) {
             assert!(game.blade_frame() >= 360.);
         }
     }
@@ -339,7 +339,7 @@ fn wolf_chain_cast_does_not_pass_through_wall() {
 
 #[test]
 fn wolf_quick_cast_alternates_sickles_catches_early_and_rejects_far_body() {
-    let (mut game, senses) = arena(&[(0., 2.5), (0., 3.6)]);
+    let (mut game, senses) = arena(&[(0., 3.4), (0., 4.1)]);
     game.personal_blade = 7;
     let stowed = game.weapon();
     let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
@@ -353,7 +353,7 @@ fn wolf_quick_cast_alternates_sickles_catches_early_and_rejects_far_body() {
             }
             assert!(frame.weapon.shot.is_none());
             for hit in frame.damage {
-                assert!((4..20).contains(&step));
+                assert!((4..=10).contains(&step));
                 assert_eq!(hit.event.damage, 25);
                 hits.push(hit.event.target_id);
             }
@@ -390,7 +390,7 @@ fn wolf_buffers_one_follow_up_during_recall() {
 
 #[test]
 fn wolf_twin_cast_hits_distinct_sides_once_and_preserves_moon_and_ammo() {
-    let (mut game, senses) = arena(&[(-1., 2.8), (1., 2.8), (0., 4.5)]);
+    let (mut game, senses) = arena(&[(-1., 4.1), (1., 4.1), (0., 5.2)]);
     game.personal_blade = 7;
     let stowed = game.weapon();
     let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
@@ -398,7 +398,7 @@ fn wolf_twin_cast_hits_distinct_sides_once_and_preserves_moon_and_ammo() {
     let mut hits = Vec::new();
     for step in 0..93 {
         let frame = game.step(tick(&senses, step == 0), grid).unwrap();
-        if step < 87 {
+        if step < 45 {
             assert!((480. ..502.).contains(&game.blade_frame()));
         }
         assert!(frame.weapon.shot.is_none());
@@ -418,14 +418,14 @@ fn wolf_guard_queued_during_recall_without_triggering_twin() {
     let (mut game, senses) = arena(&[]);
     game.personal_blade = 7;
     let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
-    for step in 0..100 {
+    for step in 0..90 {
         if step == 16 {
             game.press_parry();
         }
         game.step(tick(&senses, step == 0), grid).unwrap();
-        if step < 55 {
+        if step < 27 {
             assert!((460. ..474.).contains(&game.blade_frame()));
-        } else if step > 57 {
+        } else if step > 29 {
             assert!((195. ..221.).contains(&game.blade_frame()));
         }
     }
@@ -456,4 +456,78 @@ fn wolf_crossed_guard_deflects_and_counters_only_the_attacker() {
     assert!(guard && counter);
     assert_eq!(game.player_health().vitals().hp(), 100);
     assert_eq!(game.enemies()[1].health().vitals().hp(), 50);
+}
+
+/// The public runtime and authored clip keys must stay in sync at 120Hz.
+/// Targets between the old and new envelopes distinguish an actual range
+/// increase from a presentation-only change.
+#[test]
+fn wolf_accelerated_casts_keep_contact_and_recall_on_one_clock() {
+    for (action, range, rate, frames) in [
+        (Action::FangQuick, 3.5, QUICK.rate, QUICK.frames),
+        (Action::FangChain, 7.0, FAR.rate, FAR.frames),
+        (Action::FangTwin, 4.7, TWIN.rate, TWIN.frames),
+        (Action::FangMoon, 2.2, MOON_RATE, 90.),
+    ] {
+        for wall in [false, true] {
+            let (mut game, senses) = arena(&[(0., range)]);
+            game.personal_blade = 7;
+            let mut map = [false; 256];
+            map[6 * 16 + 5] = wall;
+            let grid = GridCollision::new(16, 16, &map).unwrap();
+            let mut blade = game.berserk.unwrap();
+            blade.start(action);
+            game.berserk = Some(blade);
+            let mut hits = vec![];
+            let mut ticks = 0;
+            let mut last = 0.;
+            while game.blade_action_busy() && ticks < 500 {
+                let blade = game.berserk.unwrap();
+                game.advance_berserk(blade, tick(&senses, false), grid, false, &mut hits)
+                    .unwrap();
+                let key = game.blade_frame();
+                if key != 0. {
+                    assert!(key >= last);
+                    last = key;
+                }
+                ticks += 1;
+            }
+            let expected = (f64::from(frames) / (30. * f64::from(STEP) * rate)).ceil() as i32;
+            assert!(
+                (ticks - expected).abs() <= 1,
+                "{action:?} ticks={ticks}, expected={expected}"
+            );
+            assert_eq!(hits.len(), usize::from(!wall), "{action:?}, wall={wall}");
+            assert!(!game.blade_action_busy());
+        }
+    }
+}
+
+#[test]
+fn wolf_guard_keeps_same_raise_and_active_window_with_faster_recovery() {
+    let mut first = None;
+    for species in [0, 7] {
+        let (mut game, senses) = arena(&[]);
+        game.personal_blade = species;
+        let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
+        let mut blade = game.berserk.unwrap();
+        blade.start(Action::Guard);
+        game.berserk = Some(blade);
+        let mut counts = [0; 8];
+        while game.blade_action_busy() {
+            let status = game.parry_status() as usize;
+            counts[status] += 1;
+            let blade = game.berserk.unwrap();
+            game.advance_berserk(blade, tick(&senses, false), grid, false, &mut Vec::new())
+                .unwrap();
+        }
+        if let Some(normal) = first {
+            let normal: [i32; 8] = normal;
+            assert_eq!(counts[1], normal[1]);
+            assert_eq!(counts[2], normal[2]);
+            assert!(counts[5] < normal[5]);
+        } else {
+            first = Some(counts);
+        }
+    }
 }

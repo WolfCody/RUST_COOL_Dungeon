@@ -1207,6 +1207,106 @@ impl RedMoonBoss {
         }
     }
 
+    // Phase III adds a separate pressure policy to the existing clips. Every
+    // member of a combo has its own windup, reachable contact and response
+    // window; the animation, warning and save IDs remain the same.
+    fn late_exchange_score(&self, attack: Strike, range: f32, forward: f32) -> f32 {
+        if self.phase < 3 {
+            return 0.;
+        }
+        let wind = attack.wind;
+        let guard = self.read.weighted(DuelRead::PARRIED);
+        let retreat = self.read.weighted(DuelRead::RETREAT);
+        let last_outcome = self.read.0[0] & 15;
+        let mut score = 0.;
+        // The dual-blade phase can no longer be trivialized by repeatedly
+        // raising an early guard. Heavy tells still permit a precise parry.
+        if guard >= 1.25 {
+            score += guard.min(2.5)
+                * match wind {
+                    WIND_SLAM if range <= 2.75 => 8.,
+                    WIND_CRESCENT if range <= 3.25 => 7.,
+                    WIND_FALL if range <= FALL_RADIUS => 6.,
+                    WIND_REAP if range <= REAP_REACH => 7.5,
+                    _ => 0.,
+                };
+        }
+        // Do not cast into a reliable ward just because it is available.
+        if self.read.weighted(DuelRead::WARDED) >= 1.25 {
+            score += match wind {
+                WIND_DASH | WIND_FANG | WIND_REAP => 5.,
+                WIND_CURSE | WIND_WAVE | WIND_CLAWS | WIND_CROSS | WIND_CROWN => -7.,
+                _ => 0.,
+            };
+        }
+        // A stationary opponent who repeatedly deflects the long cuts
+        // should not keep the knight orbiting outside counter range forever.
+        // Close the distance with the original dodgeable tell; a successful
+        // precise parry still earns an opening.
+        if guard >= 1.25
+            && (2.85..=7.8).contains(&range)
+            && self.velocity.length() < 1.2
+            && self.last_move != WIND_DASH
+            && wind == WIND_DASH
+        {
+            score += 24. * guard.min(2.5);
+        }
+        if retreat >= 1.25 && (3.5..=9.).contains(&range) && forward >= -0.5 {
+            score += match wind {
+                WIND_FANG => 10.,
+                WIND_DASH => 6.,
+                _ => 0.,
+            };
+        }
+        if self.combo > 0 {
+            // New two- and three-part variations in phases III–IV:
+            // opposite blades -> delayed breaker, pursuit -> close sweep,
+            // ring escape -> crossing seal. The geometry/range gate in
+            // decide() is still authoritative; these are preferences only.
+            score += match (self.last_move, wind) {
+                (WIND_SLASH, WIND_CRESCENT) if range <= 2.65 => 16.,
+                (WIND_CRESCENT, WIND_FALL | WIND_SLAM) if range <= FALL_RADIUS => 15.,
+                (WIND_CRESCENT, WIND_REAP) if range <= REAP_REACH && self.orbit.abs() > 0.8 => 15.,
+                (WIND_DASH | WIND_FANG, WIND_SPIN | WIND_REAP)
+                    if range <= SPIN_RADIUS && self.orbit.abs() > 0.8 =>
+                {
+                    13.
+                }
+                (WIND_DASH | WIND_FANG, WIND_THRUST) if (2.25..=5.8).contains(&range) => 12.,
+                (WIND_FALL, WIND_CROSS | WIND_CROWN) if last_outcome == DuelRead::RETREAT => 20.,
+                (WIND_REAP | WIND_FALL, WIND_DASH | WIND_FANG)
+                    if last_outcome == DuelRead::RETREAT && range > 3.2 =>
+                {
+                    12.
+                }
+                (WIND_CROSS | WIND_CROWN, WIND_REAP)
+                    if range <= REAP_REACH
+                        && matches!(
+                            last_outcome,
+                            DuelRead::WARDED | DuelRead::LEFT | DuelRead::RIGHT
+                        ) =>
+                {
+                    13.
+                }
+                _ => 0.,
+            };
+        }
+        // Keep a varied repertoire even when one successful move has high
+        // base utility. Repetition across all six reads is not a new state.
+        let recent = self
+            .read
+            .0
+            .into_iter()
+            .chain(self.read.1)
+            .filter(|&v| v >> 4 != 0 && MOVES[usize::from(v >> 4) - 1].wind == wind)
+            .count();
+        score -= (recent.saturating_sub(1) as f32) * 3.5;
+        if wind == self.last_move {
+            score -= 5.;
+        }
+        score
+    }
+
     fn decide(&mut self) {
         self.decisions = self.decisions.wrapping_add(1);
         let delta = direction(self.pos, self.player);
@@ -1225,7 +1325,9 @@ impl RedMoonBoss {
         if distance <= SPIN_RADIUS
             && self.orbit.abs() >= 1.15
             && self.last_move != WIND_SPIN
-            && !(self.phase >= 3 && self.last_move != WIND_REAP && self.read_side() != 0.)
+            && !(self.phase >= 3
+                && self.last_move != WIND_REAP
+                && (self.read_side() != 0. || self.read.weighted(DuelRead::PARRIED) >= 1.25))
         {
             self.last_move = WIND_SPIN;
             self.yaw = delta.y.atan2(delta.x);
@@ -1247,7 +1349,7 @@ impl RedMoonBoss {
         }
         // Two opposite diagonals. A successful parry replaces the strike
         // with STAGGER before the follow-up can be scheduled.
-        if self.phase >= 2 && self.combo == 1 && self.last_move == WIND_SLASH && distance <= 2.65 {
+        if self.phase == 2 && self.combo == 1 && self.last_move == WIND_SLASH && distance <= 2.65 {
             self.last_move = WIND_CRESCENT;
             self.start(WIND_CRESCENT, 0.28);
             return;
@@ -1261,7 +1363,7 @@ impl RedMoonBoss {
         // If the target keeps retreating after a spell, cut off the escape
         // lane. Never chain Fangs, or punish the first lateral dodge.
         let pursuit = self.phase >= 2
-            && !cast
+            && (!cast || self.phase >= 3 && self.read.weighted(DuelRead::RETREAT) >= 1.25)
             && self.last_move != WIND_FANG
             && (3.5..=9.).contains(&distance)
             && (forward > 1.1 || self.practiced(DuelRead::RETREAT) && forward >= 0.)
@@ -1270,7 +1372,12 @@ impl RedMoonBoss {
             self.start(RUN, 0.32);
             return;
         }
-        if self.combo == 0 && distance < 2.7 && self.orbit.abs() < 1.15 && self.decisions % 4 == 0 {
+        if self.combo == 0
+            && distance < 2.7
+            && self.orbit.abs() < 1.15
+            && self.decisions % 4 == 0
+            && (self.phase < 3 || self.read.weighted(DuelRead::PARRIED) < 1.25)
+        {
             self.start(if left { LEFT } else { RIGHT }, 0.32);
             return;
         }
@@ -1351,7 +1458,10 @@ impl RedMoonBoss {
             if self.phase >= 3
                 && distance <= FALL_RADIUS
                 && self.last_move != WIND_FALL
-                && (self.last_move == WIND_CRESCENT || self.combo >= 1 || self.pressure >= 0.8)
+                && (self.last_move == WIND_CRESCENT
+                    || self.combo >= 1
+                    || self.pressure >= 0.8
+                    || self.read.weighted(DuelRead::PARRIED) >= 1.25)
             {
                 14. + self.counters
             } else {
@@ -1385,7 +1495,8 @@ impl RedMoonBoss {
                 && (self.combo > 0
                     || self.orbit.abs() > 0.85
                     || self.read.0[0] & 15 == DuelRead::WARDED
-                    || self.last_move == WIND_SPIN)
+                    || self.last_move == WIND_SPIN
+                    || self.read.weighted(DuelRead::PARRIED) >= 1.25)
             {
                 if self.read.0[0] & 15 == DuelRead::WARDED || self.read_side() != 0. {
                     25.
@@ -1425,6 +1536,7 @@ impl RedMoonBoss {
                 0.
             };
             let score = scores[index] + variety - repeat
+                + self.late_exchange_score(*attack, distance, forward)
                 + if self.phase == 4 {
                     self.read
                         .terminal_adjustment(index, distance, self.last_move)
@@ -1467,13 +1579,29 @@ impl RedMoonBoss {
     }
 
     pub(crate) fn breaks_guard(&self) -> bool {
+        // The Crescent becomes a dual-blade guard breaker in phase III.
+        // Early/held guards buckle; the normal precise deflect stays intact.
+        // Keep the legacy phase-I overhead and phase-II parry rules.
         self.phase != 2 && matches!(self.action, 11 | 46 | 56)
+            || self.phase >= 3 && self.action == WIND_CRESCENT + 1
     }
 
     fn contact(&self, s: Strike) -> u16 {
         let delta = direction(self.pos, self.player);
         let d = delta.length();
         let (sin, cos) = self.yaw.sin_cos();
+        if self.phase >= 3 && s.wind == WIND_CRESCENT {
+            use dungeon_core::red_moon_floor::{DUAL_CRESCENT_HALF_ANGLE, DUAL_CRESCENT_REACH};
+            // The second blade sweeps with the first, so crossing either
+            // side of the widened frontal arc still creates one receipt.
+            return if d <= DUAL_CRESCENT_REACH
+                && delta.x * cos + delta.y * sin >= DUAL_CRESCENT_HALF_ANGLE.cos() * d
+            {
+                s.damage + 5 * (self.combat_tier() - 1) as u16
+            } else {
+                0
+            };
+        }
         if matches!(s.wind, WIND_CROSS | WIND_REAP) {
             let along = delta.x * cos + delta.y * sin;
             let across = delta.y * cos - delta.x * sin;
@@ -1530,7 +1658,14 @@ impl RedMoonBoss {
         let across = delta.y * cos - delta.x * sin;
         let outcome = if damage > 0 {
             DuelRead::HIT
-        } else if along > s.reach && along > across.abs() {
+        } else if along
+            > if self.phase >= 3 && s.wind == WIND_CRESCENT {
+                dungeon_core::red_moon_floor::DUAL_CRESCENT_REACH
+            } else {
+                s.reach
+            }
+            && along > across.abs()
+        {
             DuelRead::RETREAT
         } else if across > 0.5 {
             DuelRead::LEFT
@@ -1989,7 +2124,12 @@ impl RedMoonBoss {
                     | WIND_CROSS
                     | WIND_REAP
             )
-            && (0..=2).contains(&b.combo)
+            && (0..=if b.phase == 4 && words[0] >= SAVE_TAG {
+                3
+            } else {
+                2
+            })
+                .contains(&b.combo)
             && b.orbit.abs() <= 9.;
         if !valid {
             return None;
@@ -2170,6 +2310,76 @@ mod tests {
         let yaw = b.yaw;
         b.track(Vec2::new(11., 12.), DT);
         assert_eq!(b.yaw, yaw);
+    }
+
+    #[test]
+    fn third_bell_dual_crescent_widens_contact_and_guard_pressure_reaches_stationary_player() {
+        use dungeon_core::red_moon_floor::{DUAL_CRESCENT_HALF_ANGLE, DUAL_CRESCENT_REACH};
+        let mut b = RedMoonBoss::new();
+        b.line = 0;
+        b.pos = Vec2::new(10., 10.);
+        b.yaw = 0.;
+        let crescent = strike(WIND_CRESCENT).unwrap();
+        for phase in [2, 3, 4] {
+            b.phase = phase;
+            b.hp = [100_000, 50_000, 24_000, 12_000][phase as usize - 1];
+            b.start(WIND_CRESCENT + 1, crescent.duration);
+            for sign in [-1., 1.] {
+                let a = sign * (DUAL_CRESCENT_HALF_ANGLE - 0.02);
+                b.player = Vec2::new(10. + 3.2 * a.cos(), 10. + 3.2 * a.sin());
+                assert_eq!(b.contact(crescent) > 0, phase >= 3);
+                let a = sign * (DUAL_CRESCENT_HALF_ANGLE + 0.05);
+                b.player = Vec2::new(10. + 2.4 * a.cos(), 10. + 2.4 * a.sin());
+                assert_eq!(b.contact(crescent), 0);
+            }
+            b.player = Vec2::new(10. + DUAL_CRESCENT_REACH + 0.01, 10.);
+            assert_eq!(b.contact(crescent), 0);
+            assert_eq!(b.breaks_guard(), phase >= 3);
+        }
+        b.phase = 3;
+        b.hp = 24000;
+        b.player = Vec2::new(13.78, 10.);
+        b.last_move = WIND_REAP;
+        b.read.observe(WIND_REAP, DuelRead::PARRIED);
+        b.read.observe(WIND_CROSS, DuelRead::HIT);
+        b.read.observe(WIND_REAP, DuelRead::PARRIED);
+        b.read.observe(WIND_CROSS, DuelRead::HIT);
+        b.read.observe(WIND_REAP, DuelRead::PARRIED);
+        b.read.observe(WIND_CROSS, DuelRead::HIT);
+        b.decide();
+        assert_eq!(b.action, WIND_DASH);
+        let lead = b.attack_lead().unwrap();
+        assert!(lead > 0.4);
+        let copy = RedMoonBoss::restore(&b.save()).unwrap();
+        assert_eq!(copy, b);
+    }
+
+    #[test]
+    fn third_bell_expands_followup_routes_and_retains_the_fourth_combo_checkpoint() {
+        let mut b = RedMoonBoss::new();
+        b.phase = 3;
+        b.hp = 24_000;
+        b.line = 0;
+        b.combo = 1;
+        b.last_move = WIND_SLASH;
+        let crescent = strike(WIND_CRESCENT).unwrap();
+        let slam = strike(WIND_SLAM).unwrap();
+        assert!(b.late_exchange_score(crescent, 2., 0.) > b.late_exchange_score(slam, 2., 0.));
+        b.last_move = WIND_CRESCENT;
+        let fall = strike(WIND_FALL).unwrap();
+        assert!(b.late_exchange_score(fall, 2., 0.) > b.late_exchange_score(crescent, 2., 0.));
+        b.last_move = WIND_FANG;
+        let thrust = strike(WIND_THRUST).unwrap();
+        assert!(b.late_exchange_score(thrust, 4., 1.) > b.late_exchange_score(slam, 4., 1.));
+        b.last_move = WIND_FALL;
+        b.read.observe(WIND_FALL, DuelRead::RETREAT);
+        let cross = strike(WIND_CROSS).unwrap();
+        assert!(b.late_exchange_score(cross, 4., 0.) > b.late_exchange_score(slam, 4., 0.));
+        b.phase = 4;
+        b.hp = 12000;
+        b.combo = 3;
+        b.start(WIND_DASH, 0.4);
+        assert_eq!(RedMoonBoss::restore(&b.save()), Some(b));
     }
 
     #[test]
@@ -2701,8 +2911,8 @@ mod tests {
             }
         }
         assert!(sidesteps > 1);
-        assert_eq!(phases, [true; 4]);
-        assert!(b.defeated());
+        assert_eq!(phases, [true; 4], "{b:?}");
+        assert!(b.defeated(), "{b:?}");
     }
 
     #[test]

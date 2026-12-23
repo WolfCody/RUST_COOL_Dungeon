@@ -688,21 +688,26 @@ public final class WolfJniTest {
         for (int i = 0; i < 16; i += 5) model[i] = 1f;
         for (int hz : new int[]{30, 60, 120, 240}) {
             trail.clear();
+            boolean brighter = false;
             check(trail.update(-1f,1f/hz,pose,0,model,vertices)==0);
             for (int i=1;i<=hz/4;i++) {
                 pose[5*16+12] += 5f/hz;
                 int n = trail.update(-1f,1f/hz,pose,0,model,vertices);
                 check(n > 0 && n <= vertices.length && n % 42 == 0);
                 for (int k=0;k<n;k++) check(Float.isFinite(vertices[k]));
-                for (int k=6;k<n;k+=7) check(vertices[k]>=0f && vertices[k]<=.19f);
+                for (int k=6;k<n;k+=7) {
+                    check(vertices[k]>=0f && vertices[k]<=KlykiTrail.MAX_ALPHA);
+                    brighter |= vertices[k] > .24f;
+                }
             }
+            check(brighter);
             for (int i=0;i<=hz/8;i++) trail.update(-1f,1f/hz,pose,0,model,vertices);
             check(trail.update(-1f,1f/hz,pose,0,model,vertices)==0);
             check(trail.update(-2f,1f/hz,pose,0,model,vertices)==0);
             check(trail.update(0f,1f/hz,pose,0,model,vertices)==0);
             check(trail.update(1f,1f/hz,pose,0,model,vertices)==0);
         }
-        System.out.println("Klyki trail: 30/60/120/240Hz, bounded alpha, idle and hand-switch reset OK");
+        System.out.println("Klyki trail: 30/60/120/240Hz, brighter bounded alpha, idle and hand-switch reset OK");
     }
 
     private static void wolfTwinFangs() {
@@ -741,7 +746,7 @@ public final class WolfJniTest {
             check(state[ACTIVE_WEAPON] == BERSERK);
             check(Arrays.equals(saved,nativeCampaignLoadout(session)));
             // Finish the light cut, then press both pads for the authored
-            // three-second moon clip. Observe real mesh packet metadata.
+            // accelerated moon clip. Observe real mesh packet metadata.
             for (int j=0;j<100;j++) {
                 check(nativeStepV2(session,1f/60f,0f,0f,0f,0f,0f,false,false,false,false,false,
                         0,5,1f,new float[0],state,model,report)>=0);
@@ -775,7 +780,7 @@ public final class WolfJniTest {
             check(guard);
             check(Arrays.equals(saved,nativeCampaignLoadout(session)));
 
-            System.out.println("Wolf Klyki JNI: original sickles, 34 links, twin cast, crossed guard, three-second moon clip and save slot OK");
+            System.out.println("Wolf Klyki JNI: original sickles, 34 links, twin cast, crossed guard, accelerated moon clip and save slot OK");
         } finally {
             nativeDestroy(session);
         }
