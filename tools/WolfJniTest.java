@@ -205,6 +205,46 @@ public final class WolfJniTest {
                 packed.length * Float.BYTES + " bytes); car vertices: " + car);
     }
 
+    private static void campaignBookshelf() {
+        int w = 12, n = w*w, start = w*2+2, shelf = w*5+5;
+        int[] tiles = new int[n], directions = new int[n], empty = new int[0];
+        Arrays.fill(tiles, 1);
+        Arrays.fill(directions, -1);
+        float[] floors = new float[n], ceilings = new float[n];
+        Arrays.fill(floors, .6f);
+        Arrays.fill(ceilings, 3.4f);
+        boolean[] solid = new boolean[n], passable = new boolean[n], no = new boolean[n];
+        Arrays.fill(passable, true);
+        tiles[shelf] = 27;
+        tiles[shelf-w] = 4;
+        solid[shelf] = solid[shelf-w] = true;
+        passable[shelf] = passable[shelf-w] = false;
+        long session = nativeCreateFromLevelV2(w,w,start,-1,1L,6,0,2.5f,2.5f,0f,
+                20,20,floors,ceilings,directions,new int[n],new float[n],solid,solid,passable,
+                no,empty,tiles,empty,empty,empty,"",new float[5],true);
+        check(session != 0);
+        try {
+            int count = nativeWorldMeshVertexCount(session);
+            check(count > 432 && count % 3 == 0);
+            float[] packed = new float[count * GPU_VERTEX_STRIDE];
+            float[] bounds = new float[64*7];
+            check(nativeCopyWorldUpload(session, packed, bounds, tiles, tiles) == 0);
+            int props = 0;
+            for (int i = 0; i < packed.length; i += GPU_VERTEX_STRIDE) {
+                if (packed[i] > 5f && packed[i] < 6f && packed[i+1] > 5f && packed[i+1] < 6f) {
+                    check(packed[i+2] >= .6f && packed[i+2] <= 2.421f);
+                    check(packed[i+11] == 1f);
+                    props++;
+                }
+            }
+            check(props == 432);
+            compareDirect(session, packed, bounds, tiles, 0);
+            System.out.println("Campaign bookshelf JNI: 432 opaque Rust vertices, direct upload matches");
+        } finally {
+            nativeDestroy(session);
+        }
+    }
+
     private static void world(long session) {
         int count = nativeWorldMeshVertexCount(session);
         check(count > 0 && count % 3 == 0);
@@ -813,6 +853,7 @@ public final class WolfJniTest {
             campaignRide(1,true,hz);
             campaignRide(2,true,hz);
         }
+        campaignBookshelf();
         fractureRoundTrip();
         fractureAcrossDungeonDepths();
         town(19, true, new int[0], "", 20);

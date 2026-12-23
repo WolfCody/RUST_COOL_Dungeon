@@ -165,6 +165,15 @@ fn visible(tiles: &[i32], width: usize, start: [f32; 3], dx: f32, dy: f32) -> bo
 /// RGBA: light strength, unused, intensity-weighted fixture height / 8, opaque alpha.
 /// Baked once per scene; the shader animates the warm pool without CPU work.
 pub fn lightmap(width: usize, height: usize, tiles: &[i32], fixtures: &[Torch]) -> Option<Vec<u8>> {
+    bake::<true>(width, height, tiles, fixtures)
+}
+
+fn bake<const SKIP_WEAKER: bool>(
+    width: usize,
+    height: usize,
+    tiles: &[i32],
+    fixtures: &[Torch],
+) -> Option<Vec<u8>> {
     if !valid(width, height, tiles) {
         return None;
     }
@@ -190,11 +199,20 @@ pub fn lightmap(width: usize, height: usize, tiles: &[i32], fixtures: &[Torch]) 
                 let dx = (px as f32 + 0.5) / scale - x;
                 let dy = (py as f32 + 0.5) / scale - y;
                 let fade = 1.0 - (dx * dx + dy * dy) / (radius * radius);
-                if fade <= 0.0 || !visible(tiles, width, fixture.position, dx, dy) {
+                if fade <= 0.0 || (!SKIP_WEAKER && !visible(tiles, width, fixture.position, dx, dy))
+                {
                     continue;
                 }
                 let i = (py * w + px) * 4;
                 let brightness = (fade * fade * 255.0) as u8;
+                // Only a strictly brighter sample can replace the encoded
+                // RGB/height. Do not traverse the grid for losing samples;
+                // ties must keep the first fixture just as before.
+                if SKIP_WEAKER
+                    && (brightness <= rgba[i] || !visible(tiles, width, fixture.position, dx, dy))
+                {
+                    continue;
+                }
                 if brightness > rgba[i] {
                     rgba[i] = brightness;
                     rgba[i + 2] = (z.clamp(0.0, 8.0) * (f32::from(brightness) / 8.0)).round() as u8;
@@ -211,6 +229,95 @@ pub fn lightmap(width: usize, height: usize, tiles: &[i32], fixtures: &[Torch]) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn weaker_samples_are_skipped_without_changing_any_lightmap_bytes() {
+        // Fixed pseudo-random room mixes, walls, doors, varying heights,
+        // overlapping and identical fixtures, and map edges.
+        let mut state = 0x1234_5678_u32;
+        let mut next = || {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            state >> 16
+        };
+        for case in 0..32 {
+            let (w, h) = (8 + case % 9, 9 + case % 6);
+            let tiles: Vec<i32> = (0..w * h)
+                .map(|_| [1, 1, 1, 1, 4, 5, 6, 27][next() as usize % 8])
+                .collect();
+            let mut fixtures: Vec<Torch> = (0..20)
+                .map(|_| Torch {
+                    cell: 0,
+                    wall: [0, 1],
+                    position: [
+                        (next() as usize % (w * 4)) as f32 / 4.0,
+                        (next() as usize % (h * 4)) as f32 / 4.0,
+                        next() as f32 % 80.0 / 10.0,
+                    ],
+                })
+                .collect();
+            let mut tie = fixtures[0];
+            tie.position[2] = 7.5;
+            fixtures.push(tie);
+            tie.position[0] = f32::NAN;
+            fixtures.push(tie);
+            assert_eq!(
+                lightmap(w, h, &tiles, &fixtures),
+                bake::<false>(w, h, &tiles, &fixtures)
+            );
+            fixtures.reverse();
+            assert_eq!(
+                lightmap(w, h, &tiles, &fixtures),
+                bake::<false>(w, h, &tiles, &fixtures)
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "host release-mode benchmark; no Android FPS claim"]
+    fn lightmap_overlap_bench() {
+        use std::hint::black_box;
+        use std::time::Instant;
+        let (w, h) = (40, 40);
+        let tiles = vec![1; w * h];
+        // Real placement keeps fixtures at least four cells apart.
+        let fixtures: Vec<_> = (0..24)
+            .map(|i| Torch {
+                cell: 0,
+                wall: [0, 1],
+                position: [4.5 + (i % 6) as f32 * 4.0, 4.5 + (i / 6) as f32 * 4.0, 1.65],
+            })
+            .collect();
+        assert_eq!(
+            lightmap(w, h, &tiles, &fixtures),
+            bake::<false>(w, h, &tiles, &fixtures)
+        );
+        for _ in 0..3 {
+            let start = Instant::now();
+            for _ in 0..100 {
+                black_box(bake::<false>(
+                    black_box(w),
+                    h,
+                    black_box(&tiles),
+                    black_box(&fixtures),
+                ));
+            }
+            let old = start.elapsed() / 100;
+            let start = Instant::now();
+            for _ in 0..100 {
+                black_box(lightmap(
+                    black_box(w),
+                    h,
+                    black_box(&tiles),
+                    black_box(&fixtures),
+                ));
+            }
+            eprintln!(
+                "lightmap 24 fixtures: old {:?}, new {:?}",
+                old,
+                start.elapsed() / 100
+            );
+        }
+    }
 
     #[test]
     fn placement_is_stable_sparse_and_wall_mounted() {

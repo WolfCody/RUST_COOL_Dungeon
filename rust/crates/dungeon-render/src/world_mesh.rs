@@ -13,6 +13,7 @@ use dungeon_core::terrain_height::StairDirection;
 
 use dungeon_core::surface_town::{is_upper_inn_cell, surface_car_row};
 
+mod bookshelf;
 mod chunks;
 pub mod throwable;
 pub mod transit;
@@ -428,7 +429,12 @@ pub fn build_campaign_grid_mesh_for_storey(
                     || (surface_inn
                         && surface_inn::append_furniture(&mut vertices, x, y, floor, tile)?));
             if prop_candidate && !town_furniture {
-                append_environment_prop(&mut vertices, x, y, floor, tile, depth)?;
+                if tile == 27 && depth > 0 {
+                    let front = bookshelf::front(width, height, x, y, solid, tile_types);
+                    bookshelf::append(&mut vertices, x, y, floor, front)?;
+                } else {
+                    append_environment_prop(&mut vertices, x, y, floor, tile, depth)?;
+                }
             }
 
             if surface_inn && !solid[index] {
@@ -2494,6 +2500,51 @@ mod tests {
         assert!(vertices
             .chunks_exact(WORLD_VERTEX_STRIDE)
             .any(|v| { v[2] == 0.12 && v[5] > 0.99 && v[0] == 0.5 && v[1] == 0.5 }));
+    }
+
+    #[test]
+    fn campaign_bookshelf_replaces_proxy_and_keeps_opaque_material_in_upload() {
+        let solid = [true, true, true, true, true, true, true, false, true];
+        let tiles = [4, 4, 4, 4, 27, 4, 4, 1, 4];
+        let floors = [0.6; 9];
+        let ceilings = [3.4; 9];
+        let stairs = [None; 9];
+        let mesh =
+            build_campaign_grid_mesh(3, 3, &solid, &tiles, &floors, &ceilings, &stairs, 6).unwrap();
+        let props: Vec<_> = mesh
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .filter(|v| v[11] == PROP_MATERIAL)
+            .collect();
+        assert_eq!(props.len(), 12 * 36);
+        assert!(props.iter().all(|v| v[0] > 1.0
+            && v[0] < 2.0
+            && v[1] > 1.0
+            && v[1] < 2.0
+            && v[2] >= 0.6
+            && v[2] <= 2.421));
+        let mut uploaded = Vec::new();
+        assert_eq!(
+            mesh.write_upload(3, &tiles, &tiles, |_, page| {
+                uploaded.extend_from_slice(page);
+                true
+            }),
+            Some(0)
+        );
+        for (source, dest) in mesh
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .zip(uploaded.chunks_exact(WORLD_VERTEX_STRIDE))
+        {
+            if source[11] == PROP_MATERIAL {
+                assert_eq!(&source[..11], &dest[..11]);
+                assert_eq!(dest[11], 1.0);
+            }
+        }
+        // Legacy town fallback is not silently replaced.
+        let legacy =
+            build_campaign_grid_mesh(3, 3, &solid, &tiles, &floors, &ceilings, &stairs, 0).unwrap();
+        assert!(mesh.vertex_count() > legacy.vertex_count());
     }
 
     #[test]
