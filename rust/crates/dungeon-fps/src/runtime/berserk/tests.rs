@@ -275,3 +275,64 @@ fn late_guard_breaks_only_against_heavy_steel() {
         assert_ne!(blade.status(), 2);
     }
 }
+
+#[test]
+fn wolf_chain_cast_reaches_a_single_distant_target_and_preserves_ammo() {
+    let (mut game, senses) = arena(&[(0., 3.5), (0.1, 3.8), (0., 4.4)]);
+    game.personal_blade = 7;
+    let stowed = game.weapon();
+    let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
+    game.press_heavy_strike();
+    let mut hits = Vec::new();
+    for step in 0..240 {
+        let frame = game.step(tick(&senses, false), grid).unwrap();
+        assert!(frame.weapon.shot.is_none());
+        for hit in frame.damage {
+            assert!((102..=106).contains(&step));
+            hits.push(hit.event.target_id);
+        }
+    }
+    assert_eq!(hits, [2]);
+    assert_eq!(game.weapon(), stowed);
+    assert!(!game.blade_action_busy());
+}
+
+#[test]
+fn wolf_blood_moon_chord_hits_once_per_visible_target_and_updates_clock() {
+    let (mut game, senses) = arena(&[(-1., 1.5), (1., 1.5), (0., 2.6), (0., -1.4), (0., 3.6)]);
+    game.personal_blade = 7;
+    let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
+    game.press_heavy_strike();
+    let mut hits = Vec::new();
+    for step in 0..365 {
+        let frame = game.step(tick(&senses, step == 0), grid).unwrap();
+        assert!(frame.weapon.shot.is_none());
+        for hit in frame.damage {
+            assert!((238..=242).contains(&step));
+            hits.push(hit.event.target_id);
+        }
+        if (1..350).contains(&step) {
+            assert!(game.blade_frame() >= 360.);
+        }
+    }
+    hits.sort_unstable();
+    assert_eq!(hits, [2, 3, 4]);
+    assert!(!game.blade_action_busy());
+}
+
+#[test]
+fn wolf_chain_cast_does_not_pass_through_wall() {
+    let (mut game, senses) = arena(&[(0., 3.5)]);
+    game.personal_blade = 7;
+    let mut solid = [false; 144];
+    solid[7 * 12 + 5] = true;
+    let grid = GridCollision::new(12, 12, &solid).unwrap();
+    game.press_heavy_strike();
+    for _ in 0..230 {
+        assert!(game
+            .step(tick(&senses, false), grid)
+            .unwrap()
+            .damage
+            .is_empty());
+    }
+}

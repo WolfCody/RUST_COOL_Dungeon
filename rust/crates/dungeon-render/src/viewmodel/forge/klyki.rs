@@ -1,13 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Owner-authored Hati and Skoll. Separate rigid sickles, source UVs and all
-//! 34 links; the chain is a four-anchor visual skin, not a gameplay constraint.
+//! 34 source links follow a moving curve on the GPU. Jaw and hilt matrices are
+//! independent; the owner’s blood_moon clip is sampled on the gameplay clock.
 //! Reuse the existing ten-joint/JNI frame and the Wolf's melee event clock.
 use super::{
     add, cross, dot, scale, sleeve_matrix, sub, unit, wrist, Smith, ViewmodelError, Wolf, DARK,
     IRON, META, P, SILVER,
 };
 const SOURCE: &[u8; 138856] = include_bytes!("../../../assets/models/klyki/parts.bin");
+const MOON: &[u8; 24584] = include_bytes!("../../../assets/models/klyki/moon.bin");
+const MOON_MESH_END: usize = 12 + 270 * 60;
 const S: usize = 12;
+const BLADES: [usize; 2] = [5, 6];
+const JAWS: [usize; 2] = [7, 8];
+const ORIGIN: P = [0.92, 0.02, -0.20];
+const JAW_PIVOT: P = [0.0378 - GRIP[0], -0.222 - GRIP[1], 0.];
+
 const HANDS: [usize; 2] = [0, 4];
 const WRISTS: [usize; 2] = [1, 2];
 const ELBOWS: [usize; 2] = [9, 3];
@@ -41,7 +49,7 @@ fn blade_pose(i: usize, key: f32, rising: bool) -> Matrix {
     let clash = pulse(key, 225., 7.);
     let counter = pulse(key, 252., 9.);
     let cut = if active { sweep } else { 0.23 * sweep };
-    let inward = 0.23 * cut + 0.10 * guard + 0.08 * clash + 0.10 * counter;
+    let inward = 0.39 * cut + 0.18 * guard + 0.12 * clash + 0.21 * counter;
     let center = [
         0.57 + 0.22 * cut + 0.20 * heavy + 0.13 * counter - 0.10 * wind,
         -0.25 + 0.17 * guard + 0.12 * clash + 0.14 * cut - 0.11 * heavy + 0.07 * counter,
@@ -57,23 +65,132 @@ fn blade_pose(i: usize, key: f32, rising: bool) -> Matrix {
     let across0 = [0.12 * wind, 0.08 * heavy, -side];
     let across = unit(sub(across0, scale(along, dot(across0, along))));
     let normal = cross(across, along);
+    // Turn the cutting plane into the diagonal cross-cut and roll a riposte.
+    let spin = if (243. ..271.).contains(&key) {
+        let t = ((key - 243.) / 28.).clamp(0., 1.);
+        std::f32::consts::TAU * t * t * (3. - 2. * t)
+    } else {
+        side * (0.92 * cut + 0.32 * guard - 0.36 * wind)
+    };
+    let (sn, cs) = spin.sin_cos();
+    let across = add(scale(across, cs), scale(normal, sn));
+    let normal = cross(across, along);
     let mut m = [0.; 16];
     sleeve_matrix(&mut m, across, along, normal, center);
     m
 }
 
-fn chain_point(ends: [P; 2], t: f32, sway: f32) -> P {
-    let sag = (std::f32::consts::PI * t).sin();
-    add(
-        lerp(ends[0], ends[1], t),
-        [0.12 * sag, (-0.10 + sway) * sag, 0.],
-    )
+fn smooth(t: f32) -> f32 {
+    let t = t.clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+fn qrot(q: [f32; 4], v: P) -> P {
+    let u = [q[0], q[1], q[2]];
+    let t = scale(cross(u, v), 2.);
+    add(v, add(scale(t, q[3]), cross(u, t)))
+}
+fn normq(mut q: [f32; 4]) -> [f32; 4] {
+    let len = q.iter().map(|a| a * a).sum::<f32>().sqrt().max(1e-6);
+    q.iter_mut().for_each(|a| *a /= len);
+    q
+}
+fn moon_value(frame: usize, field: usize) -> f32 {
+    let i = MOON_MESH_END + (frame * 23 + field) * 4;
+    f32::from_le_bytes([MOON[i], MOON[i + 1], MOON[i + 2], MOON[i + 3]])
+}
+fn moon_sample(frame: f32, field: usize) -> f32 {
+    let f = frame.clamp(0., 90.);
+    let a = f.floor() as usize;
+    let b = (a + 1).min(90);
+    let x = moon_value(a, field);
+    x + (moon_value(b, field) - x) * f.fract()
+}
+fn moon_quat(frame: f32, field: usize) -> [f32; 4] {
+    let f = frame.clamp(0., 90.);
+    let a = f.floor() as usize;
+    let b = (a + 1).min(90);
+    let q: [f32; 4] = std::array::from_fn(|i| moon_value(a, field + i));
+    let r: [f32; 4] = std::array::from_fn(|i| moon_value(b, field + i));
+    let sign = if q.iter().zip(r).map(|(x, y)| x * y).sum::<f32>() < 0. {
+        -1.
+    } else {
+        1.
+    };
+    normq(std::array::from_fn(|i| {
+        q[i] + (r[i] * sign - q[i]) * f.fract()
+    }))
+}
+fn source_basis([x, y, z]: P) -> P {
+    [-z, y, x]
+}
+fn authored_pose(i: usize, frame: f32) -> Matrix {
+    let base = i * 11;
+    let translation = std::array::from_fn(|j| moon_sample(frame, base + j));
+    let q = moon_quat(frame, base + 3);
+    let mut m = [0.; 16];
+    sleeve_matrix(
+        &mut m,
+        source_basis(qrot(q, [1., 0., 0.])),
+        source_basis(qrot(q, [0., 1., 0.])),
+        source_basis(qrot(q, [0., 0., 1.])),
+        add(ORIGIN, source_basis(add(translation, qrot(q, GRIP)))),
+    );
+    m
+}
+fn blend_pose(a: Matrix, b: Matrix, t: f32) -> Matrix {
+    // Keep an orthonormal blade during entry/exit rather than scaling the hilt.
+    let col = |m: &Matrix, i: usize| [m[i], m[i + 1], m[i + 2]];
+    let y = unit(lerp(col(&a, 4), col(&b, 4), t));
+    let raw = lerp(col(&a, 0), col(&b, 0), t);
+    let x = unit(sub(raw, scale(y, dot(raw, y))));
+    let z = cross(x, y);
+    let mut m = [0.; 16];
+    sleeve_matrix(&mut m, x, y, z, lerp(col(&a, 12), col(&b, 12), t));
+    m
+}
+fn jaw_matrix(blade: &Matrix, q: [f32; 4]) -> Matrix {
+    let r = qrot(q, JAW_PIVOT);
+    let center = transform(blade, sub(JAW_PIVOT, r));
+    let dir = |v| sub(transform(blade, qrot(q, v)), transform(blade, [0.; 3]));
+    let mut m = [0.; 16];
+    sleeve_matrix(
+        &mut m,
+        dir([1., 0., 0.]),
+        dir([0., 1., 0.]),
+        dir([0., 0., 1.]),
+        center,
+    );
+    m
+}
+fn chain_cast(i: usize, key: f32, rising: bool) -> (Matrix, Matrix) {
+    let mut hand = blade_pose(i, 0., rising);
+    let side = if i == 0 { -1. } else { 1. };
+    if i != usize::from(rising) {
+        return (hand, hand);
+    }
+    let t = key - 300.;
+    let release = smooth((t - 10.) / 16.) * (1. - smooth((t - 26.) / 26.));
+    let wind = pulse(t, 7., 7.);
+    hand[12] += 0.17 * release - 0.10 * wind;
+    hand[13] += 0.10 * release;
+    hand[14] -= side * 0.10 * release;
+    let mut blade = hand;
+    blade[12] += 1.30 * release;
+    blade[13] += 0.10 * release;
+    blade[14] -= side * 0.36 * release;
+    // Rotate the flying sickle about its own hilt while the paw holds the tether.
+    let theta = std::f32::consts::TAU * smooth((t - 10.) / 42.);
+    let (sn, cs) = theta.sin_cos();
+    let x = [blade[0], blade[1], blade[2]];
+    let y = [blade[4], blade[5], blade[6]];
+    let rx = add(scale(x, cs), scale(y, sn));
+    let ry = add(scale(y, cs), scale(x, -sn));
+    blade[..3].copy_from_slice(&rx);
+    blade[4..7].copy_from_slice(&ry);
+    (hand, blade)
 }
 fn endpoints(poses: &[Matrix; 2]) -> [P; 2] {
     [transform(&poses[0], POMMEL), transform(&poses[1], POMMEL)]
-}
-fn rest_ends() -> [P; 2] {
-    endpoints(&[blade_pose(0, 0., false), blade_pose(1, 0., false)])
 }
 fn write_vertex(
     out: &mut [f32],
@@ -111,46 +228,34 @@ pub(super) fn render(out: &mut [f32]) -> Result<usize, ViewmodelError> {
         .into_iter()
         .enumerate()
     {
-        for v in part.chunks_exact(20) {
+        let body = if i == 0 { 1099 * 3 } else { 1023 * 3 };
+        for (j, v) in part.chunks_exact(20).enumerate() {
             let (p, uv) = source_vertex(v);
+            let joint = if j < body { BLADES[i] } else { JAWS[i] };
             write_vertex(
                 &mut out[..end],
                 &mut used,
                 sub(p, GRIP),
                 uv,
-                [HANDS[i] as f32, 0., 0.],
+                [joint as f32, 0., 0.],
             )?;
         }
     }
-    let rest = rest_ends();
     for i in 0..LINKS {
         let t = i as f32 / (LINKS - 1) as f32;
-        let center = chain_point(rest, t, 0.);
-        let axis = unit(sub(
-            chain_point(rest, t + 0.004, 0.),
-            chain_point(rest, t - 0.004, 0.),
-        ));
-        let across = unit(cross(axis, [1., 0., 0.]));
-        let normal = cross(axis, across);
-        let (across, normal) = if i % 2 == 0 {
-            (across, normal)
-        } else {
-            (normal, scale(across, -1.))
-        };
-        let q = t * 3.;
-        let a = (q.floor() as usize).min(2);
-        let joints = [(5 + a) as f32, (6 + a) as f32, q - a as f32];
         for v in SOURCE[link_start..].chunks_exact(20) {
             let (p, uv) = source_vertex(v);
-            let world = add(
-                center,
-                add(
-                    scale(axis, p[0] * 0.68),
-                    add(scale(across, p[1] * 0.68), scale(normal, p[2] * 0.68)),
-                ),
-            );
-            write_vertex(&mut out[..end], &mut used, world, uv, joints)?;
+            // Negative joint index is an explicit procedural-link marker;
+            // GPU places every rigid link on the current pommel-to-pommel curve.
+            write_vertex(&mut out[..end], &mut used, p, uv, [-1., t, (i % 2) as f32])?;
         }
+    }
+    if &MOON[..4] != b"KLM1" {
+        return Err(ViewmodelError::InvalidObjAsset);
+    }
+    for v in MOON[12..MOON_MESH_END].chunks_exact(20) {
+        let (p, uv) = source_vertex(v);
+        write_vertex(&mut out[..end], &mut used, p, uv, [-2., 0., 0.])?;
     }
     let mut smith = Smith {
         buf: &mut out[..end],
@@ -212,46 +317,67 @@ pub(super) fn palette(key: f32, rising: bool, out: &mut [f32]) -> Result<(), Vie
         .ok_or(ViewmodelError::OutputBufferTooSmall)?;
     let tail = &mut out[start..];
     tail.fill(0.);
-    let m = &mut tail[3..];
-    let poses = [blade_pose(0, key, rising), blade_pose(1, key, rising)];
+    let moon = (360. ..=450.).contains(&key);
+    let cast = (300. ..=356.).contains(&key);
+    let frame = (key - 360.).clamp(0., 90.);
+    let entry = smooth(frame / 9.) * smooth((90. - frame) / 9.);
+    let moon_scale = if moon {
+        moon_sample(frame, 22) * entry
+    } else {
+        0.
+    };
+    let mut blades = [[0.; 16]; 2];
     for i in 0..2 {
-        let blade = poses[i];
-        m[HANDS[i] * 16..HANDS[i] * 16 + 16].copy_from_slice(&blade);
+        let (hand, blade, jaw) = if moon {
+            let base = blade_pose(i, 0., rising);
+            let pose = blend_pose(base, authored_pose(i, frame), entry);
+            (pose, pose, moon_quat(frame, i * 11 + 7))
+        } else if cast {
+            let (hand, blade) = chain_cast(i, key, rising);
+            let angle = 0.26 * pulse(key, 326., 14.);
+            (hand, blade, [0., 0., angle.sin(), angle.cos()])
+        } else {
+            let pose = blade_pose(i, key, rising);
+            let angle = 0.18 * pulse(key, 171., 12.) + 0.24 * pulse(key, 225., 5.);
+            (pose, pose, [0., 0., angle.sin(), angle.cos()])
+        };
+        blades[i] = blade;
+        let m = &mut tail[3..];
+        m[HANDS[i] * 16..(HANDS[i] + 1) * 16].copy_from_slice(&hand);
+        m[BLADES[i] * 16..(BLADES[i] + 1) * 16].copy_from_slice(&blade);
+        m[JAWS[i] * 16..(JAWS[i] + 1) * 16].copy_from_slice(&jaw_matrix(&blade, jaw));
         let side = if i == 0 { 1. } else { -1. };
-        let palm = transform(&blade, paw_bind(wrist(0., side)));
-        let elbow = [0.045, -0.52, -0.20 + if i == 0 { -0.41 } else { 0.40 }];
+        let palm = transform(&hand, paw_bind(wrist(0., side)));
+        let mut elbow = [0.045, -0.52, -0.20 + if i == 0 { -0.41 } else { 0.40 }];
+        // The upper Skoll hand approaches from the outside as the circle
+        // closes. Do not drag the forearm across the authored red moon.
+        if i == 1 && moon {
+            elbow = lerp(elbow, [0.42, 0.29, 0.95], moon_scale.clamp(0., 1.));
+        }
         let along = unit(sub(palm, elbow));
         let lateral = unit(cross(along, [0., 0., 1.]));
         let across = cross(lateral, along);
         sleeve_matrix(
-            &mut m[WRISTS[i] * 16..WRISTS[i] * 16 + 16],
+            &mut m[WRISTS[i] * 16..(WRISTS[i] + 1) * 16],
             across,
             lateral,
             along,
             palm,
         );
         sleeve_matrix(
-            &mut m[ELBOWS[i] * 16..ELBOWS[i] * 16 + 16],
+            &mut m[ELBOWS[i] * 16..(ELBOWS[i] + 1) * 16],
             across,
             lateral,
             along,
             elbow,
         );
     }
-    let ends = endpoints(&poses);
-    let rest = rest_ends();
-    let sway = 0.07 * pulse(key, 171., 19.) - 0.04 * pulse(key, 124., 26.);
-    for i in 0..4 {
-        let t = i as f32 / 3.;
-        let shift = sub(chain_point(ends, t, sway), chain_point(rest, t, 0.));
-        sleeve_matrix(
-            &mut m[(5 + i) * 16..(6 + i) * 16],
-            [1., 0., 0.],
-            [0., 1., 0.],
-            [0., 0., 1.],
-            shift,
-        );
-    }
+    let ends = endpoints(&blades);
+    let separation = dot(sub(ends[1], ends[0]), sub(ends[1], ends[0])).sqrt();
+    // Existing three-float presentation tail, only consumed by the Klyki shader.
+    tail[0] = moon_scale;
+    tail[1] = -0.10 * (1. - smooth((separation - 0.72) / 0.8)) + 0.09 * pulse(key, 171., 19.);
+    tail[2] = 0.49 * moon_scale;
     Ok(())
 }
 
@@ -259,46 +385,30 @@ pub(super) fn palette(key: f32, rising: bool, out: &mut [f32]) -> Result<(), Vie
 mod tests {
     use super::*;
     #[test]
-    fn neutral_pair_frames_the_reticle_and_chain_is_visible() {
-        let poses = [blade_pose(0, 0., false), blade_pose(1, 0., false)];
-        let project = |p: P| {
-            let depth = 0.24 + 1.35 * p[0];
-            ((0.265 + 1.35 * p[2]) / depth, (-0.10 + 1.35 * p[1]) / depth)
-        };
-        let left = project(transform(&poses[0], [0.; 3]));
-        let right = project(transform(&poses[1], [0.; 3]));
-        assert!(left.0 < -0.2 && right.0 > 0.2);
-        for hand in [left, right] {
-            assert!(hand.0.abs() < 1.5 && hand.1.abs() < 0.7266);
-        }
-        let mid = project(chain_point(endpoints(&poses), 0.5, 0.));
-        assert!(mid.1 < 0. && mid.1 > -0.7266);
-    }
-
-    #[test]
-    fn original_pair_chain_and_independent_paws_fit_existing_gpu_budget() {
+    fn original_pair_moon_links_and_grips_fit_existing_gpu_budget() {
         let mut out = vec![0.; 7208 * 36 + META];
         let n = render(&mut out).unwrap();
-        assert!((4162..7208).contains(&n));
+        assert_eq!(n, 6480);
         assert!(out[n * 36..7208 * 36].iter().all(|x| *x == 0.));
         let v = &out[..n * 36];
         assert!(v.iter().all(|x| x.is_finite()));
         for joint in HANDS {
             assert!(v
                 .chunks_exact(S)
-                .any(|v| v[3] == joint as f32 && v[6] >= 0.));
-            assert!(v
-                .chunks_exact(S)
                 .any(|v| v[3] == joint as f32 && v[6] == -3.));
         }
+        for joint in BLADES.into_iter().chain(JAWS) {
+            assert!(v
+                .chunks_exact(S)
+                .any(|v| v[3] == joint as f32 && v[6] >= 0.));
+        }
         assert_eq!(
-            v.chunks_exact(S)
-                .filter(|v| (5. ..=8.).contains(&v[3]))
-                .count(),
+            v.chunks_exact(S).filter(|v| v[3] == -1.).count(),
             LINKS * 56 * 3
         );
+        assert_eq!(v.chunks_exact(S).filter(|v| v[3] == -2.).count(), 270 * 3);
         let geometry = v.to_vec();
-        for k in 0..=542 {
+        for k in 0..=900 {
             palette(k as f32 * 0.5, k % 2 == 0, &mut out).unwrap();
             assert_eq!(&out[..n * 36], &geometry);
             let m = &out[7208 * 36 + 3..];
@@ -306,17 +416,42 @@ mod tests {
             for joint in 0..10 {
                 assert_eq!(m[joint * 16 + 15], 1.);
             }
-            let blades: [Matrix; 2] =
-                std::array::from_fn(|i| m[HANDS[i] * 16..(HANDS[i] + 1) * 16].try_into().unwrap());
-            assert_ne!(blades[0], blades[1]);
-            let ends = endpoints(&blades);
-            let rest = rest_ends();
-            for (i, joint) in [(0, 5), (1, 8)] {
-                let chain: Matrix = m[joint * 16..(joint + 1) * 16].try_into().unwrap();
-                let a = transform(&chain, rest[i]);
-                assert!(dot(sub(a, ends[i]), sub(a, ends[i])) < 1e-7);
+            for joint in 0..10 {
+                for col in [0, 4, 8] {
+                    let v = &m[joint * 16 + col..joint * 16 + col + 3];
+                    assert!((v.iter().map(|x| x * x).sum::<f32>() - 1.).abs() < 0.002);
+                }
             }
         }
         assert!(render(&mut [0.; 64]).is_err());
+    }
+    #[test]
+    fn cast_releases_only_the_active_sickle_and_returns_to_its_paw() {
+        for rising in [false, true] {
+            let i = usize::from(rising);
+            let (hand, blade) = chain_cast(i, 326., rising);
+            assert!(blade[12] - hand[12] > 1.2);
+            let (other, held) = chain_cast(1 - i, 326., rising);
+            assert_eq!(other, held);
+            let (end, returned) = chain_cast(i, 356., rising);
+            assert!((end[12] - returned[12]).abs() < 1e-6);
+        }
+    }
+    #[test]
+    fn authored_three_second_clip_closes_the_ring_and_animates_jaws() {
+        let mut out = vec![0.; 7208 * 36 + META];
+        let start = out.len() - META;
+        palette(360., false, &mut out).unwrap();
+        assert_eq!(out[start], 0.);
+        palette(390., false, &mut out).unwrap();
+        assert!(out[start] > 0.9);
+        palette(405., false, &mut out).unwrap();
+        assert!(out[start] > 0.99);
+        assert_ne!(moon_quat(15., 7), moon_quat(0., 7));
+        let a = authored_pose(0, 45.);
+        let b = authored_pose(1, 45.);
+        assert!((a[13] - b[13]).abs() > 0.5);
+        palette(450., false, &mut out).unwrap();
+        assert_eq!(out[start], 0.);
     }
 }

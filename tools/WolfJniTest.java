@@ -650,14 +650,15 @@ public final class WolfJniTest {
                     0,5,1f,new float[0],state,model,report)>=0);
             check(state[ACTIVE_WEAPON] == BERSERK);
             int end = model.length - GPU_VIEWMODEL_METADATA_FLOATS;
-            int left = 0, right = 0, links = 0;
+            int left = 0, right = 0, links = 0, moon = 0;
             for (int i = 0; i < end; i += GPU_VERTEX_STRIDE) {
                 if (model[i+11] != 1f || model[i+6] < 0f) continue;
-                if (model[i+3] == 0f) left++;
-                if (model[i+3] == 4f) right++;
-                if (model[i+3] >= 5f && model[i+3] <= 8f) links++;
+                if (model[i+3] == 5f || model[i+3] == 7f) left++;
+                if (model[i+3] == 6f || model[i+3] == 8f) right++;
+                if (model[i+3] == -1f) links++;
+                if (model[i+3] == -2f) moon++;
             }
-            check(left == 1167*3 && right == 1091*3 && links == 34*56*3);
+            check(left == 1167*3 && right == 1091*3 && links == 34*56*3 && moon == 270*3);
             float[] pose = Arrays.copyOfRange(model,end,model.length);
             for (int j=0;j<24;j++) {
                 check(nativeStepV2(session,1f/60f,0f,0f,0f,0f,0f,false,true,false,false,false,
@@ -666,7 +667,22 @@ public final class WolfJniTest {
             check(!Arrays.equals(pose, Arrays.copyOfRange(model,end,model.length)));
             check(state[ACTIVE_WEAPON] == BERSERK);
             check(Arrays.equals(saved,nativeCampaignLoadout(session)));
-            System.out.println("Wolf Klyki JNI: two original sickles, 34 links, existing save and animated palette OK");
+            // Finish the light cut, then press both pads for the authored
+            // three-second moon clip. Observe real mesh packet metadata.
+            for (int j=0;j<100;j++) {
+                check(nativeStepV2(session,1f/60f,0f,0f,0f,0f,0f,false,false,false,false,false,
+                        0,5,1f,new float[0],state,model,report)>=0);
+            }
+            check(nativeStepV2(session,1f/60f,0f,0f,0f,0f,0f,false,true,true,false,false,
+                    0,5,1f,new float[0],state,model,report)>=0);
+            float peak = 0f;
+            for (int j=0;j<190;j++) {
+                check(nativeStepV2(session,1f/60f,0f,0f,0f,0f,0f,false,false,false,false,false,
+                        0,5,1f,new float[0],state,model,report)>=0);
+                peak=Math.max(peak,model[end]);
+            }
+            check(peak > .95f && model[end] == 0f);
+            System.out.println("Wolf Klyki JNI: original sickles, 34 links, three-second moon clip and save slot OK");
         } finally {
             nativeDestroy(session);
         }

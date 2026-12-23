@@ -324,7 +324,7 @@ public final class RustFpsScene extends PixelScene {
     private boolean parryPressed;
     private String[] parryLabels;
     private String[] bladeParryLabels;
-    private String personalName, bladeName, bladeSweep, bladeHeavy, katanaName, katanaCut, katanaThrust;
+    private String personalName, bladeName, bladeSweep, bladeHeavy, katanaName, katanaCut, katanaThrust, klykiChain, klykiCut;
 
     private boolean sightToggle;
 
@@ -1074,6 +1074,8 @@ public final class RustFpsScene extends PixelScene {
         katanaThrust = townText("katana_thrust");
         bladeSweep = townText("blade_sweep");
         bladeHeavy = townText("blade_heavy");
+        klykiChain = townText("klyki_chain");
+        klykiCut = townText("klyki_cut");
         bladeParryLabels = new String[] { townText("parry"), townText("blade_raise"),
                 townText("blade_guard"), townText("riposte"), townText("riposte"), townText("cooldown") };
         AlchemyPause paused = returningFromAlchemy;
@@ -7155,8 +7157,9 @@ public final class RustFpsScene extends PixelScene {
                 captionHeight = Camera.main.height;
                 int cue = parryState >= 0 && parryState < bladeParryLabels.length ? parryState : 0;
                 bladeCaption(0, pads.parry, bladeParryLabels[cue], resized);
-                bladeCaption(1, pads.secondary, katanaEquipped() ? katanaThrust : bladeHeavy, resized);
-                bladeCaption(2, pads.primary, katanaEquipped() ? katanaCut : bladeSweep, resized);
+                boolean klyki = !katanaEquipped() && bridge.bladeProfile() == 7;
+                bladeCaption(1, pads.secondary, klyki ? klykiChain : katanaEquipped() ? katanaThrust : bladeHeavy, resized);
+                bladeCaption(2, pads.primary, klyki ? klykiCut : katanaEquipped() ? katanaCut : bladeSweep, resized);
             } else {
                 drawFieldButton(shapes, pads.secondary, width, height, jammed || magazine <= 5, reloading);
                 drawFieldButton(shapes, pads.primary, width, height, true, fireInput.touchHeld());

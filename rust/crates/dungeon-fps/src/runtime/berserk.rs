@@ -6,6 +6,11 @@ use super::*;
 use clips::*;
 
 pub const BERSERK_HEAVY_REACH: f32 = 2.45;
+// Game-only clip keys beyond the legacy single-blade skin.
+const FANG_CHAIN: (usize, f64) = (300, 56.);
+const FANG_MOON: (usize, f64) = (360, 90.);
+const FANG_CHAIN_HIT: f64 = 26.;
+const FANG_MOON_HIT: f64 = 60.;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Action {
@@ -16,6 +21,8 @@ enum Action {
     Guard,
     Deflect,
     Riposte,
+    FangChain,
+    FangMoon,
 }
 
 impl Action {
@@ -27,6 +34,8 @@ impl Action {
             Self::Guard => PARRY,
             Self::Deflect => PARRYHIT,
             Self::Riposte => RIPOSTE,
+            Self::FangChain => FANG_CHAIN,
+            Self::FangMoon => FANG_MOON,
         }
     }
 }
@@ -48,6 +57,7 @@ pub(super) struct Berserk {
     action: Action,
     frame: f64,
     heavy: bool,
+    moon_pending: bool,
     counter: Option<(u64, bool)>,
     event: Option<BladeEvent>,
     hit_sounded: bool,
@@ -109,7 +119,7 @@ impl Berserk {
             Action::Deflect | Action::Riposte => 3,
             Action::Guard => 5,
             Action::Sweep => 6,
-            Action::Heavy => 7,
+            Action::Heavy | Action::FangChain | Action::FangMoon => 7,
         }
     }
 }
@@ -182,10 +192,10 @@ impl FpsRuntime {
     }
 
     pub fn rising_cut(&self) -> bool {
-        self.katana
+        (self.katana || self.personal_blade == 7)
             && self
                 .berserk
-                .is_some_and(|b| b.action == Action::Sweep && b.rising)
+                .is_some_and(|b| matches!(b.action, Action::Sweep | Action::FangChain) && b.rising)
     }
 
     pub fn blade_action_busy(&self) -> bool {
@@ -259,13 +269,26 @@ impl FpsRuntime {
             self.berserk = Some(blade);
             return Ok(());
         }
+        // The Wolf can chord CUT + CHAIN even while finishing a light attack.
+        // Keep the explicit combo request until the next free action, once.
+        if self.personal_blade == 7 && heavy && input.weapon.trigger_held {
+            blade.moon_pending = true;
+        }
         if blade.action == Idle {
             if pressed {
                 blade.start(Guard);
                 blade.frame = PARRY_RAISE_START;
                 blade.event = Some(BladeEvent::Raise);
+            } else if self.personal_blade == 7 && blade.moon_pending {
+                blade.moon_pending = false;
+                blade.start(FangMoon);
             } else if heavy {
-                blade.start(Heavy);
+                if self.personal_blade == 7 {
+                    blade.rising = !blade.rising;
+                    blade.start(FangChain);
+                } else {
+                    blade.start(Heavy);
+                }
             } else if input.weapon.trigger_held {
                 blade.rising = !blade.rising;
                 blade.start(Sweep);
@@ -345,6 +368,68 @@ impl FpsRuntime {
                     blade.start(Riposte);
                 }
             }
+            FangChain | FangMoon => {
+                // Timed fantasy attacks share the campaign collision/LOS and
+                // damage transaction. No projectile, save or firearm changes.
+                let moon = blade.action == FangMoon;
+                let hit = if moon { FANG_MOON_HIT } else { FANG_CHAIN_HIT };
+                if crossed(if moon { 22. } else { 18. }) {
+                    self.player_health
+                        .status_effects_mut()
+                        .clear(StatusKind::Invisibility);
+                    blade.event = Some(BladeEvent::Heavy);
+                }
+                if moon && crossed(55.) {
+                    blade.event = Some(BladeEvent::Sweep);
+                }
+                if crossed(hit) {
+                    let reach = if moon { 2.85 } else { 4.0 } + self.field_tree.reach();
+                    let arc = if moon { 1.2 } else { 0.30 };
+                    let amount = self.field_tree.slash(
+                        if moon { 60 } else { heavy },
+                        self.training,
+                        false,
+                        false,
+                    );
+                    let mut targets: Vec<_> = self
+                        .enemies
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, e)| {
+                            if !visible(i, e.id()) {
+                                return None;
+                            }
+                            let (d, a) = contact(e, aim, collision, reach)?;
+                            (a.abs() <= arc).then_some((i, d, e.id()))
+                        })
+                        .collect();
+                    targets.sort_unstable_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)));
+                    let moon_target = self
+                        .moon_hitbox()
+                        .and_then(|body| hitbox_contact(body, aim, collision, reach))
+                        .filter(|(_, a)| a.abs() <= arc);
+                    let mut landed = false;
+                    if let Some((d, _)) = moon_target {
+                        if moon || targets.first().map_or(true, |(_, dist, _)| d < *dist) {
+                            landed = self.strike_moon(
+                                self.player_status_effects.outgoing_damage(amount),
+                                FpsDamageKind::PlayerMelee,
+                                damage,
+                            );
+                            if !moon {
+                                targets.clear();
+                            }
+                        }
+                    }
+                    for (i, _, _) in targets.into_iter().take(if moon { usize::MAX } else { 1 }) {
+                        self.blade_hit(i, amount, None, damage)?;
+                        landed = true;
+                    }
+                    if landed {
+                        blade.event = Some(BladeEvent::Hit);
+                    }
+                }
+            }
             Heavy | Sweep | Riposte => {
                 let (whoosh, cue) = match blade.action {
                     Heavy => (HEAVYSTRIKE_WHOOSH, BladeEvent::Heavy),
@@ -368,7 +453,11 @@ impl FpsRuntime {
                         };
                         ((SWEEP_HIT_PEAK - key) / span).clamp(-1., 1.) as f32
                     };
-                    let arc = angle(now) - 0.16..=angle(old) + 0.16;
+                    let arc = if self.personal_blade == 7 && !blade.rising {
+                        -angle(old) - 0.16..=-angle(now) + 0.16
+                    } else {
+                        angle(now) - 0.16..=angle(old) + 0.16
+                    };
                     if !blade.swept_moon
                         && self
                             .moon_hitbox()
