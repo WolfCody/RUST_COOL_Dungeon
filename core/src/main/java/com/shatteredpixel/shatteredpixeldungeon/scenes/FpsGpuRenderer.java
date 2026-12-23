@@ -25,6 +25,7 @@ import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 import com.shatteredpixel.shatteredpixeldungeon.utils.FpsRenderStats;
+import com.shatteredpixel.shatteredpixeldungeon.utils.KlykiTrail;
 
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
@@ -777,6 +778,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Texture jackAtlas;
     private final Texture bladeAtlas;
     private Texture klykiAtlas;
+    private final KlykiTrail klykiTrail = new KlykiTrail();
+    private final float[] klykiTrailVertices = new float[KlykiTrail.MAX_FLOATS];
+    private boolean klykiTrailDrawn;
     private final Texture black_Wolf_Dzek;
     private final ShaderProgram beamShader;
     private final ShaderProgram flashShader;
@@ -1159,6 +1163,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         updateDynamicItems(state);
         updateItemSprites(state, itemSpriteIds);
         updateDynamicEnemies(state);
+        klykiTrailDrawn = false;
         sceneBuffer.begin();
         try {
             GL30 gl = Gdx.gl30;
@@ -1295,6 +1300,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 }
             }
         } finally {
+            if (!klykiTrailDrawn) klykiTrail.clear();
             sceneBuffer.end();
         }
 
@@ -2065,6 +2071,31 @@ public final class FpsGpuRenderer implements AutoCloseable {
             weaponMesh.render(jackShader, GL20.GL_TRIANGLES, 0, vertexCount);
         } finally {
             if (pair) gl.glEnable(GL30.GL_CULL_FACE);
+        }
+        if (pair) drawKlykiTrail(gl, vertices, paletteOffset);
+    }
+
+    private void drawKlykiTrail(GL30 gl, float[] vertices, int paletteOffset) {
+        klykiTrailDrawn = true;
+        int count = klykiTrail.update(vertices[paletteOffset - 3], Gdx.graphics.getDeltaTime(),
+                vertices, paletteOffset, modelMatrix.val, klykiTrailVertices);
+        if (count == 0) return;
+        // Reuse the beam VBO after the world has finished. Depth-tested against
+        // the opaque blades and paws, and deliberately not additive/neon.
+        uploadVertices(flashlightBeamMesh, klykiTrailVertices, count);
+        gl.glEnable(GL30.GL_BLEND);
+        gl.glBlendFunc(GL30.GL_SRC_ALPHA, GL30.GL_ONE_MINUS_SRC_ALPHA);
+        gl.glDepthMask(false);
+        gl.glDisable(GL30.GL_CULL_FACE);
+        beamShader.bind();
+        try {
+            beamShader.setUniformMatrix("u_projViewTrans", weaponCamera.combined);
+            beamShader.setUniformf("u_intensity", 1f);
+            flashlightBeamMesh.render(beamShader, GL20.GL_TRIANGLES, 0, count / BEAM_VERTEX_STRIDE);
+        } finally {
+            gl.glDepthMask(true);
+            gl.glDisable(GL30.GL_BLEND);
+            gl.glEnable(GL30.GL_CULL_FACE);
         }
     }
 

@@ -9,3 +9,11 @@ The campaign's Wolf Operator (profile 7) uses the original two sickle/jaw meshes
 Combat revision: the owner's 91-frame blood_moon sequence is now packed in moon.bin with the original disc mesh and sampled on the 30 Hz combat clock (3 seconds). Light strikes alternate direction; CHAIN casts one sickle, its blade detaches from the hand and returns, and the 34 original links are reconstructed along a socket-to-socket curve in the existing GPU skin shader. Hold CROSS and press CHAIN to use the Blood Moon combo. The game evaluates each timed hit in Rust using existing visibility and collision; no firearm or other class changes. The links are a visual tether, not a physical rigid-body simulation.
 
 Rapid-cast revision: QUICK releases and recalls alternating sickles in 14 frames at 30 Hz (0.47 seconds), up to 3 game cells. FAR uses 30 frames (1 second), up to 6 game cells. Both use the same authoritative CastClip curve in dungeon-core: outgoing collision checks start when the blade is released, reach grows to the apex, only one contact per throw, no hits on the return. QUICK/FAR labels replace CROSS/CHAIN. The moon chord remains unchanged.
+
+### Cast polish
+Quick and far casts retain the shared contact clock and reach. The active wrist
+flicks into an asymmetric outward/return arc, with recoil at the catch and a
+small chain wave. A short, depth-tested translucent red blade ribbon is
+rendered from recent actual blade-tip poses, never from the game hit volume.
+It expires within 85 ms, resets on switching hands/rigs, and uses the
+existing streaming effect mesh and shader without extra JNI packets.

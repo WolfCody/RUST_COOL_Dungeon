@@ -175,18 +175,27 @@ fn chain_cast(i: usize, key: f32, rising: bool) -> (Matrix, Matrix) {
     let t = key - clip.key as f32;
     let release = clip.extension(t);
     let wind = pulse(t, clip.launch * 0.5, clip.launch * 0.5);
-    hand[12] += 0.15 * release - 0.07 * wind;
-    hand[13] += 0.10 * release;
-    hand[14] -= side * 0.14 * release;
+    // A brief wrist flick, followed by an opposing catch motion. The
+    // reach/timing curve remains shared with the simulation.
+    let outbound = t <= clip.apex;
+    let sweep = (std::f32::consts::PI * release).sin() * if outbound { 1. } else { -0.65 };
+    let catch = pulse(t, clip.catch, 2.5);
+    hand[12] += 0.19 * release - 0.11 * wind - 0.065 * catch;
+    hand[13] += 0.10 * release + 0.055 * sweep - 0.035 * catch;
+    hand[14] -= side * (0.17 * release + 0.08 * sweep);
     let mut blade = hand;
     blade[12] += clip.travel * release;
-    blade[13] += 0.10 * release;
-    blade[14] -= side * 0.36 * release;
+    blade[13] += 0.10 * release + 0.16 * sweep;
+    blade[14] -= side * (0.36 * release + 0.24 * sweep);
     // One fast full rotation for the short cast; two on the distant cast.
     // A complete number of rotations makes the catching pose exact.
     let turns = if clip.frames > 20. { 2. } else { 1. };
-    let theta =
-        std::f32::consts::TAU * turns * smooth((t - clip.launch) / (clip.catch - clip.launch));
+    let phase = if outbound {
+        0.57 * smooth((t - clip.launch) / (clip.apex - clip.launch))
+    } else {
+        0.57 + 0.43 * smooth((t - clip.apex) / (clip.catch - clip.apex))
+    };
+    let theta = std::f32::consts::TAU * turns * phase;
     let (sn, cs) = theta.sin_cos();
     let x = [blade[0], blade[1], blade[2]];
     let y = [blade[4], blade[5], blade[6]];
@@ -382,9 +391,26 @@ pub(super) fn palette(key: f32, rising: bool, out: &mut [f32]) -> Result<(), Vie
     let ends = endpoints(&blades);
     let separation = dot(sub(ends[1], ends[0]), sub(ends[1], ends[0])).sqrt();
     // Existing three-float presentation tail, only consumed by the Klyki shader.
-    tail[0] = moon_scale;
+    // Positive values remain the authored moon scale. Negative values
+    // request a brief visual-only trail for blade 5 (-1) or blade 6 (-2).
+    tail[0] = if let Some(clip) = cast {
+        let t = key - clip.key as f32;
+        if t >= clip.launch && t < clip.catch {
+            -1. - if rising { 1. } else { 0. }
+        } else {
+            0.
+        }
+    } else {
+        moon_scale
+    };
     tail[1] = -0.10 * (1. - smooth((separation - 0.72) / 0.8)) + 0.09 * pulse(key, 171., 19.);
     tail[2] = 0.49 * moon_scale;
+    if let Some(clip) = cast {
+        let t = key - clip.key as f32;
+        // A subtle wave follows the deployed chain; zero at release/catch.
+        let phase = ((t - clip.launch) / (clip.catch - clip.launch)).clamp(0., 1.);
+        tail[2] = 0.09 * clip.extension(t) * (phase * std::f32::consts::TAU).sin();
+    }
     Ok(())
 }
 
@@ -447,6 +473,23 @@ mod tests {
                 for j in 0..16 {
                     assert!((end[j] - returned[j]).abs() < 2e-5);
                 }
+            }
+        }
+    }
+    #[test]
+    fn trail_only_during_deployed_cast_matches_the_active_blade() {
+        use dungeon_core::klyki_cast::{FAR, QUICK};
+        let mut out = vec![0.; 7208 * 36 + META];
+        let start = out.len() - META;
+        for clip in [QUICK, FAR] {
+            for rising in [false, true] {
+                palette(clip.key as f32, rising, &mut out).unwrap();
+                assert_eq!(out[start], 0.);
+                palette(clip.key as f32 + clip.apex, rising, &mut out).unwrap();
+                assert_eq!(out[start], if rising { -2. } else { -1. });
+                palette(clip.key as f32 + clip.catch, rising, &mut out).unwrap();
+                assert_eq!(out[start], 0.);
+                assert_eq!(out[start + 2], 0.);
             }
         }
     }
