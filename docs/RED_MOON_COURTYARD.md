@@ -6,13 +6,13 @@ Open **LAB → Red Moon** from the title screen to practice the same duel with t
 
 ## Encounter
 
-- **100,000 HP**, three escalating phases (66,000 and 30,000 HP thresholds). Regeneration starts after 2.75 seconds without damage: 43, 58 and 73 HP/s.
+- **100,000 HP**, four escalating phases (66,000, 30,000 and 15,000 HP thresholds). Regeneration starts after 2.75 seconds without damage in phases I–III: 43, 58 and 73 HP/s. The final bell disables regeneration; phase IV improves decisions, not damage or armor.
 - A mandatory 4.6-second disarm ritual after the opening dialogue: camera dolly, letterbox, rising red sigils, firearms/grenades/throwing weapons/wands drawn into the wolf's spell and reduced to ash. The player cannot attack or move during the ritual.
 - The duel lends the player Berserk and Eclipse Fang. Swap cycles between these two blades while idle. Rust seals all firearm slots, reloads and thrown payloads from the opening dialogue until victory. Actual campaign firearms, grenades, bombs, missile weapons and wands (including wands embedded in a mage staff; the melee staff itself survives) in carried gear and quickslots are removed at the cast. The separate fixed FPS arsenal is sealed rather than deleted from the game's hardcoded roster; its stowed ammo snapshot survives for the return journey. Melee items, quest items and drinkable potions are preserved. Healing outside the cinematic remains possible.
 - Explicit immunity to all generic status effects and non-blade damage. Close circle-strafing triggers a fast, 3.15 m radial reprisal, while directional windups track until late commitment. Faster aim-triggered evasion (0.27 s lateral burst, cooldowns 1.55/1.325/1.1 s), movement prediction, rapid chain attacks, and an immediate guard against slow or stationary swings when the wolf has a ready defense. A committed attack or successful player parry still leaves an opening.
 - Red curse (narrow directional line, Weakness), expanding red wave (area, Vulnerable), reactive counter and fast dash slash join the original four attacks. These attacks reuse existing Rust status/armor/parry resolution. Phase II also introduces the Scarlet Crown: a dangerous annulus from 2.1 to 5.6 metres that inflicts Cripple, with a safe inner zone and a safe outer zone. In phase III, the Phantom Crescent answers repeated parries and circle-strafing with a lateral feint followed by a committed, parryable blade cut. The warning and the contact geometry are deterministic.
 - Original black_Wolf_Dzek body with fitted black meteorite armor and crimson trim, and Berserk sword textures; ten-matrix GPU palette, procedural animations for the ritual, attacks and endings and bounded red-magic geometry in the existing additive GLES pass. The open 32×30 arena is unchanged.
-- Thirty-three localized dialogue lines with choices, ritual captions, phase transitions, tactical remarks and endings, in Russian and English. Version-6 32-word Rust checkpoints preserve v2–v5 encounters and rescale unfinished v1 duels, requiring their ritual without respawning cleared fights.
+- Thirty-three localized dialogue lines with choices, ritual captions, phase transitions, tactical remarks and endings, in Russian and English. Version-11 32-word Rust checkpoints preserve v2–v10 encounters and rescale unfinished v1 duels, requiring their ritual without respawning cleared fights.
 
 - The knight kneels, extends the Amulet in a spell, and waits indefinitely for the player's choice. Accepting bestows the real campaign Amulet (existing victory/ascension flow). Alternatively a carried Scroll of Remove Curse is consumed once to break his oath: white-gold light, a rising and bowing pose, and a separate farewell. LAB has a virtual scroll and no campaign reward. All ending clocks and choices are native and checkpointed. A full bag keeps floor 27 as the fallback.
 
@@ -25,6 +25,17 @@ From phase II, Dzek can lead a retreat or strafe with three parallel claw lanes.
 ### Secret ending (spoilers)
 
 Carry the unused King's Crown in the backpack to the first greeting. Choose **Show the crown** and **Give the crown**. Backing out costs nothing. The three shots follow the saved boss clock for 8.8 seconds. Dzek spares the operator, leaves all ordnance intact, unlocks the stairs and grants 1,000,000 gold plus the usual Amulet. The existing full-pack fallback still applies. This does not recruit the freed knight. LAB simulates the crown without touching the campaign.
+
+## Final-bell movement and decision polish
+
+The final phase uses the six most recent resolved exchanges consistently for
+movement prediction, escape weighting and two-contact forecasts, including the
+actual three-move combo cap against habitual parries. Earlier phases retain the
+three-observation decision policy. Near the court walls and corners, Dzek's
+movement projects onto a legal point outside the player's separation circle
+instead of pushing away and then clamping back into the player. Both the actual
+movement and the forecast use the same bounded geometry. No additional save
+words, HP, damage, regeneration, faster attacks or hidden invulnerability.
 
 ## Verification
 

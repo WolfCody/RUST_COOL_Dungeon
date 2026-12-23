@@ -55,7 +55,7 @@ impl RedMoonBoss {
     }
 
     fn second_cut(&self, previous: Strike, escape: Vec2) -> f32 {
-        if self.combo + 1 >= self.phase {
+        if self.combo + 1 >= self.combo_limit() {
             return 0.;
         }
         let mut best: f32 = 0.;
@@ -81,7 +81,7 @@ impl RedMoonBoss {
         let delta = direction(self.pos, self.player);
         let range = delta.length().max(0.1);
         let pace = self.velocity.length();
-        if pace < 0.35 && self.read.side() == 0. && self.read.count(DuelRead::RETREAT) < 2 {
+        if pace < 0.35 && self.read_side() == 0. && !self.practiced(DuelRead::RETREAT) {
             return 0.;
         }
         let eta = self.warning_time(s) + self.cut_duration(s) * s.contact;
@@ -98,19 +98,19 @@ impl RedMoonBoss {
         // extra weight. Walking into a wall buys no fictitious distance.
         let speed = pace.clamp(3.1, 5.2);
         let v = Vec2::new(delta.x * speed / range, delta.y * speed / range);
-        let learned = self.read.side();
+        let learned = self.read_side();
         let options = [
             (self.velocity, 4.),
             (Vec2::new(0., 0.), 1.),
             (
                 Vec2::new(-v.y, v.x),
-                1. + self.read.count(DuelRead::LEFT) as f32 + 3. * learned.max(0.),
+                1. + self.habit_weight(DuelRead::LEFT) + 3. * learned.max(0.),
             ),
             (
                 Vec2::new(v.y, -v.x),
-                1. + self.read.count(DuelRead::RIGHT) as f32 + 3. * (-learned).max(0.),
+                1. + self.habit_weight(DuelRead::RIGHT) + 3. * (-learned).max(0.),
             ),
-            (v, 1. + self.read.count(DuelRead::RETREAT) as f32),
+            (v, 1. + self.habit_weight(DuelRead::RETREAT)),
             (Vec2::new(-v.x, -v.y), 1.),
         ];
         let reaction = eta.min(0.23);
@@ -136,6 +136,38 @@ impl RedMoonBoss {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_forecast_uses_older_reads_and_actual_combo_limit() {
+        let mut b = RedMoonBoss::new();
+        b.pos = Vec2::new(10., 10.);
+        b.player = Vec2::new(14., 10.);
+        b.phase = 3;
+        for response in [
+            DuelRead::RETREAT,
+            DuelRead::RETREAT,
+            DuelRead::RETREAT,
+            DuelRead::HIT,
+            DuelRead::HIT,
+            DuelRead::RETREAT,
+        ] {
+            b.read.observe(WIND_DASH, response);
+        }
+        assert!(!b.practiced(DuelRead::RETREAT));
+        assert_eq!(b.hunt_score(MOVES[7]), 0.);
+        b.phase = 4;
+        assert!(b.practiced(DuelRead::RETREAT));
+        assert_ne!(b.hunt_score(MOVES[7]), 0.);
+        assert_eq!(b.combo_limit(), 4);
+        b.combo = 2;
+        b.player = Vec2::new(11.5, 10.);
+        assert!(b.second_cut(MOVES[0], Vec2::default()) > 0.);
+        b.read.observe(WIND_SLASH, DuelRead::PARRIED);
+        b.read.observe(WIND_SLASH, DuelRead::PARRIED);
+        assert_eq!(b.combo_limit(), 3);
+        assert_eq!(b.second_cut(MOVES[0], Vec2::default()), 0.);
+        assert_eq!(b.hp, MAX_HP);
+    }
 
     #[test]
     fn pressure_has_to_cover_a_real_escape_and_the_second_attack_needs_a_combo() {
