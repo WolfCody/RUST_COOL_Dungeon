@@ -25,6 +25,7 @@ import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 import com.shatteredpixel.shatteredpixeldungeon.utils.FpsRenderStats;
+import com.shatteredpixel.shatteredpixeldungeon.utils.KlykiTrail;
 
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
@@ -71,17 +72,59 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform mat4 u_projViewTrans;",
             "uniform mat4 u_model;",
             "uniform mat4 u_joints[10];",
+            "uniform vec3 u_pairFx;",
             "out vec2 v_uv;",
             "out vec3 v_tint;",
             "out vec3 v_rigPos;",
             "void main() {",
-            "  vec4 local = u_joints[int(a_normal.x)] * vec4(a_position, 1.0);",
-            "  if (a_normal.z > 0.0) {",
-            "    vec4 other = u_joints[int(a_normal.y)] * vec4(a_position, 1.0);",
-            "    local = mix(local, other, a_normal.z);",
+            "  vec4 local;",
+            // The Wolf's chain is 34 original link meshes; each has a fixed
+            // parameter and alternating roll. Reconstruct the moving curve
+            // on the GPU from its two actual blade sockets.
+            "  if (a_normal.x < -1.5) {",
+            "    local = vec4(vec3(0.92,0.02,-0.20) + vec3(-a_position.z,a_position.y,a_position.x)*u_pairFx.x,1.0);",
+            "  } else if (a_normal.x < -0.5) {",
+            "    vec3 a = (u_joints[5]*vec4(0.029299,-0.136960,0.0,1.0)).xyz;",
+            "    vec3 b = (u_joints[6]*vec4(0.029299,-0.136960,0.0,1.0)).xyz;",
+            "    float t = a_normal.y;",
+            "    vec3 bend = vec3(0.12,u_pairFx.y,u_pairFx.z);",
+            "    vec3 center = mix(a,b,t) + bend*sin(3.14159265*t);",
+            "    vec3 axis = normalize(b-a + bend*(3.14159265*cos(3.14159265*t)) + vec3(0.,0.,0.00001));",
+            "    vec3 refAxis = abs(axis.x)>0.92 ? vec3(0.,1.,0.) : vec3(1.,0.,0.);",
+            "    vec3 side = normalize(cross(axis,refAxis));",
+            "    vec3 normal = cross(axis,side);",
+            "    if (a_normal.z > 0.5) { vec3 tmp=side; side=normal; normal=-tmp; }",
+            "    float stretch = clamp((length(b-a)+length(bend)*0.45)/0.92,0.68,4.8);",
+            "    local = vec4(center + axis*a_position.x*stretch + (side*a_position.y+normal*a_position.z)*0.68,1.0);",
+            "  } else if (a_normal.y < -0.5 && a_texCoord0.x < -2.5 && u_pairFx.x < -0.5) {",
+            // Only the original low-poly wolf digit vertices carry this marker.
+            // Deform around each knuckle, not the blade. The amount derives
+            // from actual hand-to-blade separation and vanishes on catch.
+            "    int j=int(a_normal.x); bool left=j==0;",
+            "    int b=left ? 5 : 6;",
+            "    float gap=length(u_joints[b][3].xyz-u_joints[j][3].xyz);",
+            "    float open=u_pairFx.x < -0.5 ? smoothstep(0.018,0.32,gap) : 0.0;",
+            "    vec3 p=a_position;",
+            "    vec2 yz=left ? vec2(.6*p.x-.8*p.z,-.8*p.x-.6*p.z)/.62 : p.xz/.62;",
+            "    bool thumb=a_normal.y < -1.5;",
+            "    vec2 pivot=thumb ? vec2(-.041,.072) : vec2(.026,.069);",
+            "    vec2 v=yz-pivot;",
+            "    float angle=(thumb ? -.52 : .81)*open*smoothstep(.018,.065,length(v));",
+            "    float cs=cos(angle), sn=sin(angle);",
+            "    yz=pivot+vec2(cs*v.x-sn*v.y,sn*v.x+cs*v.y);",
+            "    if (left) p.xz=.62*vec2(.6*yz.x-.8*yz.y,-.8*yz.x-.6*yz.y);",
+            "    else p.xz=.62*yz;",
+            "    local=u_joints[j]*vec4(p,1.0);",
+            "  } else {",
+            "    local = u_joints[int(a_normal.x)] * vec4(a_position, 1.0);",
+            "    if (a_normal.z > 0.0) {",
+            "      vec4 other = u_joints[int(a_normal.y)] * vec4(a_position, 1.0);",
+            "      local = mix(local, other, a_normal.z);",
+            "    }",
             "  }",
             "  vec4 rig = u_model * local;",
             "  gl_Position = u_projViewTrans * rig;",
+            "  if (a_normal.x < -1.5 && u_pairFx.x < 0.01) gl_Position = vec4(2.,2.,2.,1.);",
             "  v_rigPos = rig.xyz;",
             "  v_uv = a_texCoord0;",
             "  v_tint = a_color.rgb;",
@@ -753,6 +796,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final ShaderProgram jackShader;
     private final Texture jackAtlas;
     private final Texture bladeAtlas;
+    private Texture klykiAtlas;
+    private final KlykiTrail klykiTrail = new KlykiTrail();
+    private final KlykiTrail klykiTrailRight = new KlykiTrail();
+    private final float[] klykiTrailVertices = new float[KlykiTrail.MAX_FLOATS];
+    private final float[] klykiTrailVerticesRight = new float[KlykiTrail.MAX_FLOATS];
+    private boolean klykiTrailDrawn;
     private final Texture black_Wolf_Dzek;
     private final ShaderProgram beamShader;
     private final ShaderProgram flashShader;
@@ -1135,6 +1184,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         updateDynamicItems(state);
         updateItemSprites(state, itemSpriteIds);
         updateDynamicEnemies(state);
+        klykiTrailDrawn = false;
         sceneBuffer.begin();
         try {
             GL30 gl = Gdx.gl30;
@@ -1258,7 +1308,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
                         if ((slot == RustFpsBridge.JACK_THE_RIPPER || RustFpsBridge.blade(slot))
                                 && weaponVertices[metadata + 3 + 15] != 0f) {
                             drawSkinned(gl, weaponVertexCount, weaponVertices, metadata + 3,
-                                    RustFpsBridge.blade(slot) ? bladeAtlas : jackAtlas);
+                                    RustFpsBridge.blade(slot) ? (slot == RustFpsBridge.BERSERK
+                                            && bridge.bladeProfile() == 7 ? klykiAtlas() : bladeAtlas) : jackAtlas);
                         } else {
                             drawWeaponMesh(weaponVertexCount, flashPosition, flash,
                                     flashlightPosition, flashlightDirection, flashlightIntensity);
@@ -1270,6 +1321,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 }
             }
         } finally {
+            if (!klykiTrailDrawn) { klykiTrail.clear(); klykiTrailRight.clear(); }
             sceneBuffer.end();
         }
 
@@ -2013,6 +2065,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
         moonWeapons[part].render(jackShader, GL20.GL_TRIANGLES);
     }
 
+    private Texture klykiAtlas() {
+        // Only the Wolf's personal pair uses this owner-supplied atlas.
+        if (klykiAtlas == null) {
+            klykiAtlas = new Texture(Gdx.files.internal("fps_models/klyki_atlas.png"));
+            klykiAtlas.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        }
+        return klykiAtlas;
+    }
+
     private void drawSkinned(GL30 gl, int vertexCount, float[] vertices, int paletteOffset, Texture atlas) {
         // Back-face culling is essential for the black inverted hull.
         gl.glEnable(GL30.GL_CULL_FACE);
@@ -2021,7 +2082,51 @@ public final class FpsGpuRenderer implements AutoCloseable {
         jackShader.bind();
         jackShader.setUniformi("u_moonRig", 0);
         bindRig(atlas, weaponCamera, modelMatrix, vertices, paletteOffset);
-        weaponMesh.render(jackShader, GL20.GL_TRIANGLES, 0, vertexCount);
+        // Original Klyki materials are double-sided, including the thin edges.
+        boolean pair = klykiAtlas != null && atlas == klykiAtlas;
+        if (pair) {
+            jackShader.setUniformf("u_pairFx", vertices[paletteOffset-3], vertices[paletteOffset-2], vertices[paletteOffset-1]);
+            gl.glDisable(GL30.GL_CULL_FACE);
+        }
+        try {
+            weaponMesh.render(jackShader, GL20.GL_TRIANGLES, 0, vertexCount);
+        } finally {
+            if (pair) gl.glEnable(GL30.GL_CULL_FACE);
+        }
+        if (pair) drawKlykiTrail(gl, vertices, paletteOffset);
+    }
+
+    private void drawKlykiTrail(GL30 gl, float[] vertices, int paletteOffset) {
+        klykiTrailDrawn = true;
+        float marker = vertices[paletteOffset - 3], dt = Gdx.graphics.getDeltaTime();
+        int count = klykiTrail.update(marker == -1f || marker == -3f ? -1f : 0f, dt,
+                vertices, paletteOffset, modelMatrix.val, klykiTrailVertices);
+        int right = klykiTrailRight.update(marker == -2f || marker == -3f ? -2f : 0f, dt,
+                vertices, paletteOffset, modelMatrix.val, klykiTrailVerticesRight);
+        if (count == 0 && right == 0) return;
+        // Reuse the beam VBO after the world has finished. Depth-tested against
+        // the opaque blades and paws, and deliberately not additive/neon.
+        gl.glEnable(GL30.GL_BLEND);
+        gl.glBlendFunc(GL30.GL_SRC_ALPHA, GL30.GL_ONE_MINUS_SRC_ALPHA);
+        gl.glDepthMask(false);
+        gl.glDisable(GL30.GL_CULL_FACE);
+        beamShader.bind();
+        try {
+            beamShader.setUniformMatrix("u_projViewTrans", weaponCamera.combined);
+            beamShader.setUniformf("u_intensity", 1f);
+            if (count > 0) {
+                uploadVertices(flashlightBeamMesh, klykiTrailVertices, count);
+                flashlightBeamMesh.render(beamShader, GL20.GL_TRIANGLES, 0, count / BEAM_VERTEX_STRIDE);
+            }
+            if (right > 0) {
+                uploadVertices(flashlightBeamMesh, klykiTrailVerticesRight, right);
+                flashlightBeamMesh.render(beamShader, GL20.GL_TRIANGLES, 0, right / BEAM_VERTEX_STRIDE);
+            }
+        } finally {
+            gl.glDepthMask(true);
+            gl.glDisable(GL30.GL_BLEND);
+            gl.glEnable(GL30.GL_CULL_FACE);
+        }
     }
 
     private void bindRig(Texture atlas, PerspectiveCamera camera, Matrix4 model,
@@ -2029,6 +2134,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         (black_Wolf_Dzek == null ? atlas : black_Wolf_Dzek).bind(5);
         atlas.bind(0);
         jackShader.setUniformi("u_atlas", 0);
+        jackShader.setUniformf("u_pairFx", 0f, 0f, 0f);
         jackShader.setUniformi("u_black_Wolf_Dzek", 5);
         jackShader.setUniformi("u_dzekAtlasReady", black_Wolf_Dzek != null ? 1 : 0);
         jackShader.setUniformMatrix("u_projViewTrans", camera.combined);
@@ -4033,6 +4139,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         muzzleFlashMesh.dispose();
         if (black_Wolf_Dzek != null) black_Wolf_Dzek.dispose();
         bladeAtlas.dispose();
+        if (klykiAtlas != null) klykiAtlas.dispose();
         jackAtlas.dispose();
         jackShader.dispose();
         worldShader.dispose();

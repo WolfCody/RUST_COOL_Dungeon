@@ -679,6 +679,108 @@ public final class WolfJniTest {
         System.out.println("Wolf Fracture: live impacts, debris and exact restore at every depth, except town");
     }
 
+    private static void klykiVisualTrail() {
+        KlykiTrail trail = new KlykiTrail();
+        float[] pose = new float[160], model = new float[16];
+        float[] vertices = new float[KlykiTrail.MAX_FLOATS];
+        for (int j = 0; j < 10; j++)
+            for (int i = 0; i < 16; i += 5) pose[16*j+i] = 1f;
+        for (int i = 0; i < 16; i += 5) model[i] = 1f;
+        for (int hz : new int[]{30, 60, 120, 240}) {
+            trail.clear();
+            check(trail.update(-1f,1f/hz,pose,0,model,vertices)==0);
+            for (int i=1;i<=hz/4;i++) {
+                pose[5*16+12] += 5f/hz;
+                int n = trail.update(-1f,1f/hz,pose,0,model,vertices);
+                check(n > 0 && n <= vertices.length && n % 42 == 0);
+                for (int k=0;k<n;k++) check(Float.isFinite(vertices[k]));
+                for (int k=6;k<n;k+=7) check(vertices[k]>=0f && vertices[k]<=.19f);
+            }
+            for (int i=0;i<=hz/8;i++) trail.update(-1f,1f/hz,pose,0,model,vertices);
+            check(trail.update(-1f,1f/hz,pose,0,model,vertices)==0);
+            check(trail.update(-2f,1f/hz,pose,0,model,vertices)==0);
+            check(trail.update(0f,1f/hz,pose,0,model,vertices)==0);
+            check(trail.update(1f,1f/hz,pose,0,model,vertices)==0);
+        }
+        System.out.println("Klyki trail: 30/60/120/240Hz, bounded alpha, idle and hand-switch reset OK");
+    }
+
+    private static void wolfTwinFangs() {
+        long session = nativeCreateV2(false);
+        check(session != 0);
+        try {
+            check(nativeOperator(session, 7, false));
+            int[] saved = nativeCampaignLoadout(session);
+            saved[1] = BERSERK;
+            check(nativeRestoreCampaignLoadout(session, saved));
+            float[] state = new float[STATE_FLOATS];
+            float[] model = new float[nativeAk47TriangleCount()*3*GPU_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS];
+            float[] report = new FpsRenderStats().buffer;
+            check(nativeStepV2(session,0f,0f,0f,0f,0f,0f,false,false,false,false,false,
+                    0,5,1f,new float[0],state,model,report)>=0);
+            check(state[ACTIVE_WEAPON] == BERSERK);
+            int end = model.length - GPU_VIEWMODEL_METADATA_FLOATS;
+            int left = 0, right = 0, links = 0, moon = 0;
+            for (int i = 0; i < end; i += GPU_VERTEX_STRIDE) {
+                if (model[i+11] != 1f || model[i+6] < 0f) continue;
+                if (model[i+3] == 5f || model[i+3] == 7f) left++;
+                if (model[i+3] == 6f || model[i+3] == 8f) right++;
+                if (model[i+3] == -1f) links++;
+                if (model[i+3] == -2f) moon++;
+            }
+            check(left == 1167*3 && right == 1091*3 && links == 34*56*3 && moon == 270*3);
+            float[] pose = Arrays.copyOfRange(model,end,model.length);
+            boolean castTrail = false;
+            for (int j=0;j<24;j++) {
+                check(nativeStepV2(session,1f/60f,0f,0f,0f,0f,0f,false,true,false,false,false,
+                        0,5,1f,new float[0],state,model,report)>=0);
+                castTrail |= model[end] == -1f || model[end] == -2f;
+            }
+            check(castTrail);
+            check(!Arrays.equals(pose, Arrays.copyOfRange(model,end,model.length)));
+            check(state[ACTIVE_WEAPON] == BERSERK);
+            check(Arrays.equals(saved,nativeCampaignLoadout(session)));
+            // Finish the light cut, then press both pads for the authored
+            // three-second moon clip. Observe real mesh packet metadata.
+            for (int j=0;j<100;j++) {
+                check(nativeStepV2(session,1f/60f,0f,0f,0f,0f,0f,false,false,false,false,false,
+                        0,5,1f,new float[0],state,model,report)>=0);
+            }
+            check(nativeStepV2(session,1f/60f,0f,0f,0f,0f,0f,false,true,true,false,false,
+                    0,5,1f,new float[0],state,model,report)>=0);
+            float peak = 0f;
+            for (int j=0;j<190;j++) {
+                check(nativeStepV2(session,1f/60f,0f,0f,0f,0f,0f,false,false,false,false,false,
+                        0,5,1f,new float[0],state,model,report)>=0);
+                peak=Math.max(peak,model[end]);
+            }
+            check(peak > .95f && model[end] == 0f);
+            check(nativeStepV2(session,1f/60f,0f,0f,0f,0f,0f,false,true,false,false,false,
+                    4,5,1f,new float[0],state,model,report)>=0);
+            boolean twin=false;
+            for(int j=0;j<50;j++) {
+                check(nativeStepV2(session,1f/60f,0f,0f,0f,0f,0f,false,false,false,false,false,
+                        0,5,1f,new float[0],state,model,report)>=0);
+                twin |= model[end] == -3f;
+            }
+            check(twin && model[end]==0f);
+            check(nativeStepV2(session,1f/60f,0f,0f,0f,0f,0f,false,false,false,false,false,
+                    4,5,1f,new float[0],state,model,report)>=0);
+            boolean guard=false;
+            for(int j=0;j<53;j++) {
+                check(nativeStepV2(session,1f/60f,0f,0f,0f,0f,0f,false,false,false,false,false,
+                        0,5,1f,new float[0],state,model,report)>=0);
+                guard |= state[PARRY_STATUS] == 2f;
+            }
+            check(guard);
+            check(Arrays.equals(saved,nativeCampaignLoadout(session)));
+
+            System.out.println("Wolf Klyki JNI: original sickles, 34 links, twin cast, crossed guard, three-second moon clip and save slot OK");
+        } finally {
+            nativeDestroy(session);
+        }
+    }
+
     private static void campaignLoadoutRoundTrip() {
         long from = nativeCreateV2(false);
         long to = nativeCreateV2(false);
@@ -890,6 +992,8 @@ public final class WolfJniTest {
         titleTerminal();
         blackWolfDzek();
         campaignLoadoutRoundTrip();
+        wolfTwinFangs();
+        klykiVisualTrail();
         realtimeStatusTail();
         clawAndWolfHud();
         campaignRide(1,false,60);

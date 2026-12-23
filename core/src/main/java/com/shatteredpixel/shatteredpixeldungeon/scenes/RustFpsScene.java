@@ -324,7 +324,7 @@ public final class RustFpsScene extends PixelScene {
     private boolean parryPressed;
     private String[] parryLabels;
     private String[] bladeParryLabels;
-    private String personalName, bladeName, bladeSweep, bladeHeavy, katanaName, katanaCut, katanaThrust;
+    private String personalName, bladeName, bladeSweep, bladeHeavy, katanaName, katanaCut, katanaThrust, klykiChain, klykiCut, klykiTwin, klykiMoon;
 
     private boolean sightToggle;
 
@@ -1074,6 +1074,10 @@ public final class RustFpsScene extends PixelScene {
         katanaThrust = townText("katana_thrust");
         bladeSweep = townText("blade_sweep");
         bladeHeavy = townText("blade_heavy");
+        klykiChain = townText("klyki_chain");
+        klykiCut = townText("klyki_cut");
+        klykiTwin = townText("klyki_twin");
+        klykiMoon = townText("klyki_moon");
         bladeParryLabels = new String[] { townText("parry"), townText("blade_raise"),
                 townText("blade_guard"), townText("riposte"), townText("riposte"), townText("cooldown") };
         AlchemyPause paused = returningFromAlchemy;
@@ -7148,15 +7152,21 @@ public final class RustFpsScene extends PixelScene {
             if (!bridge.moonCinematic()) drawFieldButton(shapes, pads.swap, width, height, false, weaponSwitchPressed);
             drawFieldButton(shapes, pads.light, width, height, false, light);
             if (blade) {
+                boolean klyki = !katanaEquipped() && bridge.bladeProfile() == 7;
+                boolean held = fireInput.touchHeld();
                 FpsBladeHud.draw(shapes, pads, width, height, parryState,
-                        state[RustFpsBridge.BLADE_PROGRESS], fireInput.touchHeld());
+                        state[RustFpsBridge.BLADE_PROGRESS], held, klyki);
                 boolean resized = captionWidth != Camera.main.width || captionHeight != Camera.main.height;
                 captionWidth = Camera.main.width;
                 captionHeight = Camera.main.height;
                 int cue = parryState >= 0 && parryState < bladeParryLabels.length ? parryState : 0;
-                bladeCaption(0, pads.parry, bladeParryLabels[cue], resized);
-                bladeCaption(1, pads.secondary, katanaEquipped() ? katanaThrust : bladeHeavy, resized);
-                bladeCaption(2, pads.primary, katanaEquipped() ? katanaCut : bladeSweep, resized);
+                // Keep actual guard/counter feedback during the guard itself.
+                // Holding QUICK reveals both chords without adding any buttons.
+                boolean combo = klyki && held && (parryState == 0 || parryState >= 6);
+                bladeCaption(0, pads.parry, combo ? klykiTwin : bladeParryLabels[cue], resized);
+                bladeCaption(1, pads.secondary, klyki ? (held ? klykiMoon : klykiChain)
+                        : katanaEquipped() ? katanaThrust : bladeHeavy, resized);
+                bladeCaption(2, pads.primary, klyki ? klykiCut : katanaEquipped() ? katanaCut : bladeSweep, resized);
             } else {
                 drawFieldButton(shapes, pads.secondary, width, height, jammed || magazine <= 5, reloading);
                 drawFieldButton(shapes, pads.primary, width, height, true, fireInput.touchHeld());

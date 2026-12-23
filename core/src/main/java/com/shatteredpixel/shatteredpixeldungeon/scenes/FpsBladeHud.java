@@ -12,13 +12,13 @@ final class FpsBladeHud {
     private static final int SWEEP = 0xFF715D;
 
     static void draw(ShapeRenderer r, FpsHudLayout.Controls pads, float width, float height,
-                     int state, float progress, boolean held) {
+                     int state, float progress, boolean held, boolean klyki) {
         boolean sweep = state == RustFpsBridge.BLADE_SWEEP;
         boolean heavy = state == RustFpsBridge.BLADE_HEAVY;
         boolean guarding = state >= 1 && state <= 4;
-        pad(r, pads.parry, width, height, GUARD, guarding, state == 0 || guarding);
-        pad(r, pads.secondary, width, height, HEAVY, heavy, state == 0 || heavy);
-        pad(r, pads.primary, width, height, SWEEP, sweep || (held && state == 0), state == 0 || sweep);
+        pad(r, pads.parry, width, height, GUARD, guarding, state == 0 || guarding || (klyki && held), klyki, held);
+        pad(r, pads.secondary, width, height, HEAVY, heavy, state == 0 || heavy || (klyki && held), klyki, held);
+        pad(r, pads.primary, width, height, SWEEP, sweep || (held && state == 0), state == 0 || sweep, klyki, held);
 
         if (state == 0) return;
         // Still visible when an index finger obscures the active pad.
@@ -43,8 +43,19 @@ final class FpsBladeHud {
         r.setColor((rgb >> 16) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f, alpha);
     }
 
+    private static void sickle(ShapeRenderer r,float x,float y,float u,float side) {
+        // Crescent silhouette, handle and point; mirrored for the twin pair.
+        r.rectLine(x,y-3.5f*u,x,y+0.5f*u,.95f*u);
+        r.rectLine(x-1.4f*u,y+.35f*u,x+1.4f*u,y+.35f*u,.65f*u);
+        r.rectLine(x,y+.5f*u,x+side*2.2f*u,y+1.6f*u,1.15f*u);
+        r.rectLine(x+side*2.2f*u,y+1.6f*u,x+side*3.0f*u,y+3.3f*u,1.05f*u);
+        r.rectLine(x+side*3.0f*u,y+3.3f*u,x+side*1.8f*u,y+4.6f*u,.8f*u);
+        r.triangle(x+side*2.3f*u,y+4.2f*u,x+side*1.4f*u,y+5.0f*u,
+                x+side*.1f*u,y+4.65f*u);
+    }
+
     private static void pad(ShapeRenderer r, FpsHudLayout.Rect box, float width, float height,
-                            int accent, boolean pressed, boolean enabled) {
+                            int accent, boolean pressed, boolean enabled, boolean klyki, boolean held) {
         float x = box.x(width), y = box.bottom(height), w = box.w(width), h = box.h(height);
         float size = Math.min(w, h), cut = size * .115f, line = Math.max(1f, size * .017f);
         float right = x + w, top = y + h;
@@ -71,7 +82,25 @@ final class FpsBladeHud {
         float rail = w * (pressed ? .68f : .32f);
         r.rect(cx - rail / 2, top - line * 2.4f, rail, line * 2.4f);
         float u = size / 24f;
-        if (accent == GUARD) {
+        if (klyki) {
+            if (accent == GUARD || (accent == HEAVY && held)) {
+                sickle(r,cx-2.4f*u,cy,u*.78f,1f);
+                sickle(r,cx+2.4f*u,cy,u*.78f,-1f);
+                r.rectLine(cx-2.4f*u,cy-3.2f*u,cx,cy-4.5f*u,.65f*u);
+                r.rectLine(cx,cy-4.5f*u,cx+2.4f*u,cy-3.2f*u,.65f*u);
+                if (accent == GUARD && !held) {
+                    r.rectLine(cx-3.4f*u,cy-1.6f*u,cx+3.4f*u,cy+3.2f*u,.7f*u);
+                    r.rectLine(cx+3.4f*u,cy-1.6f*u,cx-3.4f*u,cy+3.2f*u,.7f*u);
+                }
+            } else {
+                sickle(r,cx+1.1f*u,cy,u,1f);
+                int links=accent==HEAVY?4:2;
+                for(int i=0;i<links;i++){
+                    float lx=cx+(1.1f-1.45f*i)*u, ly=cy-4.2f*u;
+                    r.rectLine(lx,ly,lx-1.1f*u,ly+.55f*u,.55f*u);
+                }
+            }
+        } else if (accent == GUARD) {
             // Shield with an inset chevron.
             r.rectLine(cx - 4*u, cy + 3*u, cx, cy + 4.4f*u, .95f*u);
             r.rectLine(cx + 4*u, cy + 3*u, cx, cy + 4.4f*u, .95f*u);

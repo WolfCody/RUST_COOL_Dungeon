@@ -275,3 +275,185 @@ fn late_guard_breaks_only_against_heavy_steel() {
         assert_ne!(blade.status(), 2);
     }
 }
+
+#[test]
+fn wolf_chain_cast_reaches_a_single_distant_target_and_preserves_ammo() {
+    let (mut game, senses) = arena(&[(0., 5.3), (0.1, 5.6), (0., 6.2)]);
+    game.personal_blade = 7;
+    let stowed = game.weapon();
+    let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
+    game.press_heavy_strike();
+    let mut hits = Vec::new();
+    for step in 0..123 {
+        let frame = game.step(tick(&senses, false), grid).unwrap();
+        assert!(frame.weapon.shot.is_none());
+        for hit in frame.damage {
+            assert!((8..44).contains(&step));
+            hits.push(hit.event.target_id);
+        }
+    }
+    assert_eq!(hits, [2]);
+    assert_eq!(game.weapon(), stowed);
+    assert!(!game.blade_action_busy());
+}
+
+#[test]
+fn wolf_blood_moon_chord_hits_once_per_visible_target_and_updates_clock() {
+    let (mut game, senses) = arena(&[(-1., 1.5), (1., 1.5), (0., 2.6), (0., -1.4), (0., 3.6)]);
+    game.personal_blade = 7;
+    let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
+    game.press_heavy_strike();
+    let mut hits = Vec::new();
+    for step in 0..365 {
+        let frame = game.step(tick(&senses, step == 0), grid).unwrap();
+        assert!(frame.weapon.shot.is_none());
+        for hit in frame.damage {
+            assert!((238..=242).contains(&step));
+            hits.push(hit.event.target_id);
+        }
+        if (1..350).contains(&step) {
+            assert!(game.blade_frame() >= 360.);
+        }
+    }
+    hits.sort_unstable();
+    assert_eq!(hits, [2, 3, 4]);
+    assert!(!game.blade_action_busy());
+}
+
+#[test]
+fn wolf_chain_cast_does_not_pass_through_wall() {
+    let (mut game, senses) = arena(&[(0., 3.5)]);
+    game.personal_blade = 7;
+    let mut solid = [false; 144];
+    solid[7 * 12 + 5] = true;
+    let grid = GridCollision::new(12, 12, &solid).unwrap();
+    game.press_heavy_strike();
+    for _ in 0..230 {
+        assert!(game
+            .step(tick(&senses, false), grid)
+            .unwrap()
+            .damage
+            .is_empty());
+    }
+}
+
+#[test]
+fn wolf_quick_cast_alternates_sickles_catches_early_and_rejects_far_body() {
+    let (mut game, senses) = arena(&[(0., 2.5), (0., 3.6)]);
+    game.personal_blade = 7;
+    let stowed = game.weapon();
+    let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
+    let mut modes = Vec::new();
+    for _ in 0..2 {
+        let mut hits = Vec::new();
+        for step in 0..60 {
+            let frame = game.step(tick(&senses, step == 0), grid).unwrap();
+            if step == 0 {
+                modes.push(game.rising_cut());
+            }
+            assert!(frame.weapon.shot.is_none());
+            for hit in frame.damage {
+                assert!((4..20).contains(&step));
+                assert_eq!(hit.event.damage, 25);
+                hits.push(hit.event.target_id);
+            }
+        }
+        assert_eq!(hits, [2]);
+        assert!(!game.blade_action_busy());
+    }
+    assert_ne!(modes[0], modes[1]);
+    assert_eq!(game.weapon(), stowed);
+}
+
+#[test]
+fn wolf_buffers_one_follow_up_during_recall() {
+    let (mut game, senses) = arena(&[(0., 5.2)]);
+    game.personal_blade = 7;
+    let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
+    let mut hits = Vec::new();
+    let mut saw_far = false;
+    for step in 0..190 {
+        if step == 24 {
+            game.press_heavy_strike();
+        }
+        let frame = game.step(tick(&senses, step == 0), grid).unwrap();
+        let key = game.blade_frame();
+        saw_far |= (300. ..330.).contains(&key);
+        for hit in frame.damage {
+            hits.push(hit.event.target_id);
+        }
+    }
+    assert!(saw_far);
+    assert_eq!(hits, [2]);
+    assert!(!game.blade_action_busy());
+}
+
+#[test]
+fn wolf_twin_cast_hits_distinct_sides_once_and_preserves_moon_and_ammo() {
+    let (mut game, senses) = arena(&[(-1., 2.8), (1., 2.8), (0., 4.5)]);
+    game.personal_blade = 7;
+    let stowed = game.weapon();
+    let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
+    game.press_parry();
+    let mut hits = Vec::new();
+    for step in 0..93 {
+        let frame = game.step(tick(&senses, step == 0), grid).unwrap();
+        if step < 87 {
+            assert!((480. ..502.).contains(&game.blade_frame()));
+        }
+        assert!(frame.weapon.shot.is_none());
+        for hit in frame.damage {
+            assert_eq!(hit.event.damage, 35);
+            hits.push(hit.event.target_id);
+        }
+    }
+    hits.sort_unstable();
+    assert_eq!(hits, [2, 3]);
+    assert!(!game.blade_action_busy());
+    assert_eq!(game.weapon(), stowed);
+}
+
+#[test]
+fn wolf_guard_queued_during_recall_without_triggering_twin() {
+    let (mut game, senses) = arena(&[]);
+    game.personal_blade = 7;
+    let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
+    for step in 0..100 {
+        if step == 16 {
+            game.press_parry();
+        }
+        game.step(tick(&senses, step == 0), grid).unwrap();
+        if step < 55 {
+            assert!((460. ..474.).contains(&game.blade_frame()));
+        } else if step > 57 {
+            assert!((195. ..221.).contains(&game.blade_frame()));
+        }
+    }
+    assert_eq!(game.parry_status(), 2);
+}
+
+#[test]
+fn wolf_crossed_guard_deflects_and_counters_only_the_attacker() {
+    let (mut game, senses) = arena(&[(0., 0.85), (0., 1.5)]);
+    game.personal_blade = 7;
+    let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
+    game.press_parry();
+    let mut guard = false;
+    let mut counter = false;
+    for _ in 0..150 {
+        let result = game.step(tick(&senses, false), grid).unwrap();
+        match game.parry_event() {
+            Some(ParryEvent::Guard) => guard = true,
+            Some(ParryEvent::Counter { perfect }) => {
+                assert!(perfect);
+                assert_eq!(result.damage.len(), 1);
+                assert_eq!(result.damage[0].event.target_id, 2);
+                counter = true;
+            }
+            None => {}
+        }
+    }
+    assert!(guard && counter);
+    assert_eq!(game.player_health().vitals().hp(), 100);
+    assert_eq!(game.enemies()[1].health().vitals().hp(), 50);
+}
