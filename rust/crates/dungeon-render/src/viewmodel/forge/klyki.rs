@@ -7,6 +7,7 @@ use super::{
     add, cross, dot, scale, sleeve_matrix, sub, unit, wrist, Smith, ViewmodelError, Wolf, DARK,
     IRON, META, P, SILVER,
 };
+use dungeon_core::klyki_cast::at_key;
 const SOURCE: &[u8; 138856] = include_bytes!("../../../assets/models/klyki/parts.bin");
 const MOON: &[u8; 24584] = include_bytes!("../../../assets/models/klyki/moon.bin");
 const MOON_MESH_END: usize = 12 + 270 * 60;
@@ -168,18 +169,24 @@ fn chain_cast(i: usize, key: f32, rising: bool) -> (Matrix, Matrix) {
     if i != usize::from(rising) {
         return (hand, hand);
     }
-    let t = key - 300.;
-    let release = smooth((t - 10.) / 16.) * (1. - smooth((t - 26.) / 26.));
-    let wind = pulse(t, 7., 7.);
-    hand[12] += 0.17 * release - 0.10 * wind;
+    let Some(clip) = at_key(key) else {
+        return (hand, hand);
+    };
+    let t = key - clip.key as f32;
+    let release = clip.extension(t);
+    let wind = pulse(t, clip.launch * 0.5, clip.launch * 0.5);
+    hand[12] += 0.15 * release - 0.07 * wind;
     hand[13] += 0.10 * release;
-    hand[14] -= side * 0.10 * release;
+    hand[14] -= side * 0.14 * release;
     let mut blade = hand;
-    blade[12] += 1.30 * release;
+    blade[12] += clip.travel * release;
     blade[13] += 0.10 * release;
     blade[14] -= side * 0.36 * release;
-    // Rotate the flying sickle about its own hilt while the paw holds the tether.
-    let theta = std::f32::consts::TAU * smooth((t - 10.) / 42.);
+    // One fast full rotation for the short cast; two on the distant cast.
+    // A complete number of rotations makes the catching pose exact.
+    let turns = if clip.frames > 20. { 2. } else { 1. };
+    let theta =
+        std::f32::consts::TAU * turns * smooth((t - clip.launch) / (clip.catch - clip.launch));
     let (sn, cs) = theta.sin_cos();
     let x = [blade[0], blade[1], blade[2]];
     let y = [blade[4], blade[5], blade[6]];
@@ -318,7 +325,7 @@ pub(super) fn palette(key: f32, rising: bool, out: &mut [f32]) -> Result<(), Vie
     let tail = &mut out[start..];
     tail.fill(0.);
     let moon = (360. ..=450.).contains(&key);
-    let cast = (300. ..=356.).contains(&key);
+    let cast = at_key(key);
     let frame = (key - 360.).clamp(0., 90.);
     let entry = smooth(frame / 9.) * smooth((90. - frame) / 9.);
     let moon_scale = if moon {
@@ -332,9 +339,9 @@ pub(super) fn palette(key: f32, rising: bool, out: &mut [f32]) -> Result<(), Vie
             let base = blade_pose(i, 0., rising);
             let pose = blend_pose(base, authored_pose(i, frame), entry);
             (pose, pose, moon_quat(frame, i * 11 + 7))
-        } else if cast {
+        } else if let Some(clip) = cast {
             let (hand, blade) = chain_cast(i, key, rising);
-            let angle = 0.26 * pulse(key, 326., 14.);
+            let angle = 0.26 * clip.extension(key - clip.key as f32);
             (hand, blade, [0., 0., angle.sin(), angle.cos()])
         } else {
             let pose = blade_pose(i, key, rising);
@@ -408,7 +415,7 @@ mod tests {
         );
         assert_eq!(v.chunks_exact(S).filter(|v| v[3] == -2.).count(), 270 * 3);
         let geometry = v.to_vec();
-        for k in 0..=900 {
+        for k in 0..=948 {
             palette(k as f32 * 0.5, k % 2 == 0, &mut out).unwrap();
             assert_eq!(&out[..n * 36], &geometry);
             let m = &out[7208 * 36 + 3..];
@@ -427,14 +434,20 @@ mod tests {
     }
     #[test]
     fn cast_releases_only_the_active_sickle_and_returns_to_its_paw() {
-        for rising in [false, true] {
-            let i = usize::from(rising);
-            let (hand, blade) = chain_cast(i, 326., rising);
-            assert!(blade[12] - hand[12] > 1.2);
-            let (other, held) = chain_cast(1 - i, 326., rising);
-            assert_eq!(other, held);
-            let (end, returned) = chain_cast(i, 356., rising);
-            assert!((end[12] - returned[12]).abs() < 1e-6);
+        use dungeon_core::klyki_cast::{FAR, QUICK};
+        for clip in [QUICK, FAR] {
+            for rising in [false, true] {
+                let i = usize::from(rising);
+                let peak = clip.key as f32 + clip.apex;
+                let (hand, blade) = chain_cast(i, peak, rising);
+                assert!((blade[12] - hand[12] - clip.travel).abs() < 1e-5);
+                let (other, held) = chain_cast(1 - i, peak, rising);
+                assert_eq!(other, held);
+                let (end, returned) = chain_cast(i, clip.key as f32 + clip.catch, rising);
+                for j in 0..16 {
+                    assert!((end[j] - returned[j]).abs() < 2e-5);
+                }
+            }
         }
     }
     #[test]

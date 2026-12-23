@@ -278,17 +278,17 @@ fn late_guard_breaks_only_against_heavy_steel() {
 
 #[test]
 fn wolf_chain_cast_reaches_a_single_distant_target_and_preserves_ammo() {
-    let (mut game, senses) = arena(&[(0., 3.5), (0.1, 3.8), (0., 4.4)]);
+    let (mut game, senses) = arena(&[(0., 5.3), (0.1, 5.6), (0., 6.2)]);
     game.personal_blade = 7;
     let stowed = game.weapon();
     let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
     game.press_heavy_strike();
     let mut hits = Vec::new();
-    for step in 0..240 {
+    for step in 0..123 {
         let frame = game.step(tick(&senses, false), grid).unwrap();
         assert!(frame.weapon.shot.is_none());
         for hit in frame.damage {
-            assert!((102..=106).contains(&step));
+            assert!((8..44).contains(&step));
             hits.push(hit.event.target_id);
         }
     }
@@ -335,4 +335,55 @@ fn wolf_chain_cast_does_not_pass_through_wall() {
             .damage
             .is_empty());
     }
+}
+
+#[test]
+fn wolf_quick_cast_alternates_sickles_catches_early_and_rejects_far_body() {
+    let (mut game, senses) = arena(&[(0., 2.5), (0., 3.6)]);
+    game.personal_blade = 7;
+    let stowed = game.weapon();
+    let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
+    let mut modes = Vec::new();
+    for _ in 0..2 {
+        let mut hits = Vec::new();
+        for step in 0..60 {
+            let frame = game.step(tick(&senses, step == 0), grid).unwrap();
+            if step == 0 {
+                modes.push(game.rising_cut());
+            }
+            assert!(frame.weapon.shot.is_none());
+            for hit in frame.damage {
+                assert!((4..20).contains(&step));
+                assert_eq!(hit.event.damage, 25);
+                hits.push(hit.event.target_id);
+            }
+        }
+        assert_eq!(hits, [2]);
+        assert!(!game.blade_action_busy());
+    }
+    assert_ne!(modes[0], modes[1]);
+    assert_eq!(game.weapon(), stowed);
+}
+
+#[test]
+fn wolf_buffers_one_follow_up_during_recall() {
+    let (mut game, senses) = arena(&[(0., 5.2)]);
+    game.personal_blade = 7;
+    let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
+    let mut hits = Vec::new();
+    let mut saw_far = false;
+    for step in 0..190 {
+        if step == 24 {
+            game.press_heavy_strike();
+        }
+        let frame = game.step(tick(&senses, step == 0), grid).unwrap();
+        let key = game.blade_frame();
+        saw_far |= (300. ..330.).contains(&key);
+        for hit in frame.damage {
+            hits.push(hit.event.target_id);
+        }
+    }
+    assert!(saw_far);
+    assert_eq!(hits, [2]);
+    assert!(!game.blade_action_busy());
 }

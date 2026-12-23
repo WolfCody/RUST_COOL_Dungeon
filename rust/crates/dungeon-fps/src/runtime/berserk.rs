@@ -4,12 +4,11 @@ mod clips;
 
 use super::*;
 use clips::*;
+use dungeon_core::klyki_cast::{FAR, QUICK};
 
 pub const BERSERK_HEAVY_REACH: f32 = 2.45;
 // Game-only clip keys beyond the legacy single-blade skin.
-const FANG_CHAIN: (usize, f64) = (300, 56.);
 const FANG_MOON: (usize, f64) = (360, 90.);
-const FANG_CHAIN_HIT: f64 = 26.;
 const FANG_MOON_HIT: f64 = 60.;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -21,6 +20,7 @@ enum Action {
     Guard,
     Deflect,
     Riposte,
+    FangQuick,
     FangChain,
     FangMoon,
 }
@@ -34,7 +34,8 @@ impl Action {
             Self::Guard => PARRY,
             Self::Deflect => PARRYHIT,
             Self::Riposte => RIPOSTE,
-            Self::FangChain => FANG_CHAIN,
+            Self::FangQuick => QUICK.clip(),
+            Self::FangChain => FAR.clip(),
             Self::FangMoon => FANG_MOON,
         }
     }
@@ -58,6 +59,9 @@ pub(super) struct Berserk {
     frame: f64,
     heavy: bool,
     moon_pending: bool,
+    far_pending: bool,
+    quick_pending: bool,
+    trigger_was_held: bool,
     counter: Option<(u64, bool)>,
     event: Option<BladeEvent>,
     hit_sounded: bool,
@@ -118,7 +122,7 @@ impl Berserk {
             Action::Guard if self.frame <= PARRY_WINDOW_END => 2,
             Action::Deflect | Action::Riposte => 3,
             Action::Guard => 5,
-            Action::Sweep => 6,
+            Action::Sweep | Action::FangQuick => 6,
             Action::Heavy | Action::FangChain | Action::FangMoon => 7,
         }
     }
@@ -193,9 +197,12 @@ impl FpsRuntime {
 
     pub fn rising_cut(&self) -> bool {
         (self.katana || self.personal_blade == 7)
-            && self
-                .berserk
-                .is_some_and(|b| matches!(b.action, Action::Sweep | Action::FangChain) && b.rising)
+            && self.berserk.is_some_and(|b| {
+                matches!(
+                    b.action,
+                    Action::Sweep | Action::FangQuick | Action::FangChain
+                ) && b.rising
+            })
     }
 
     pub fn blade_action_busy(&self) -> bool {
@@ -269,10 +276,27 @@ impl FpsRuntime {
             self.berserk = Some(blade);
             return Ok(());
         }
-        // The Wolf can chord CUT + CHAIN even while finishing a light attack.
-        // Keep the explicit combo request until the next free action, once.
-        if self.personal_blade == 7 && heavy && input.weapon.trigger_held {
-            blade.moon_pending = true;
+        // Wolf-only one-action input buffer. Taps during recall should
+        // start on the first free tick, not disappear or produce a burst.
+        let wolf = self.personal_blade == 7;
+        if wolf {
+            let held = input.weapon.trigger_held;
+            if heavy && held {
+                blade.moon_pending = true;
+                blade.quick_pending = false;
+                blade.far_pending = false;
+            } else if heavy {
+                blade.far_pending = true;
+                blade.quick_pending = false;
+            } else if held
+                && !blade.trigger_was_held
+                && blade.action != Idle
+                && !blade.moon_pending
+                && !blade.far_pending
+            {
+                blade.quick_pending = true;
+            }
+            blade.trigger_was_held = held;
         }
         if blade.action == Idle {
             if pressed {
@@ -282,18 +306,24 @@ impl FpsRuntime {
             } else if self.personal_blade == 7 && blade.moon_pending {
                 blade.moon_pending = false;
                 blade.start(FangMoon);
-            } else if heavy {
-                if self.personal_blade == 7 {
+            } else if heavy || (wolf && blade.far_pending) {
+                if wolf {
+                    blade.far_pending = false;
                     blade.rising = !blade.rising;
                     blade.start(FangChain);
                 } else {
                     blade.start(Heavy);
                 }
-            } else if input.weapon.trigger_held {
+            } else if input.weapon.trigger_held || (wolf && blade.quick_pending) {
                 blade.rising = !blade.rising;
-                blade.start(Sweep);
-                for enemy in &mut self.enemies {
-                    enemy.swept = false;
+                if wolf {
+                    blade.quick_pending = false;
+                    blade.start(FangQuick);
+                } else {
+                    blade.start(Sweep);
+                    for enemy in &mut self.enemies {
+                        enemy.swept = false;
+                    }
                 }
             }
         }
@@ -368,30 +398,29 @@ impl FpsRuntime {
                     blade.start(Riposte);
                 }
             }
-            FangChain | FangMoon => {
-                // Timed fantasy attacks share the campaign collision/LOS and
-                // damage transaction. No projectile, save or firearm changes.
-                let moon = blade.action == FangMoon;
-                let hit = if moon { FANG_MOON_HIT } else { FANG_CHAIN_HIT };
-                if crossed(if moon { 22. } else { 18. }) {
+            FangQuick | FangChain => {
+                let clip = if blade.action == FangQuick {
+                    QUICK
+                } else {
+                    FAR
+                };
+                if crossed(clip.launch as f64) {
                     self.player_health
                         .status_effects_mut()
                         .clear(StatusKind::Invisibility);
-                    blade.event = Some(BladeEvent::Heavy);
+                    blade.event = Some(if blade.action == FangQuick {
+                        BladeEvent::Fast
+                    } else {
+                        BladeEvent::Heavy
+                    });
                 }
-                if moon && crossed(55.) {
-                    blade.event = Some(BladeEvent::Sweep);
-                }
-                if crossed(hit) {
-                    let reach = if moon { 2.85 } else { 4.0 } + self.field_tree.reach();
-                    let arc = if moon { 1.2 } else { 0.30 };
-                    let amount = self.field_tree.slash(
-                        if moon { 60 } else { heavy },
-                        self.training,
-                        false,
-                        false,
-                    );
-                    let mut targets: Vec<_> = self
+                // Check the outgoing extension each fixed tick. A near body
+                // is caught early, the farthest when the chain is fully out.
+                // One contact per cast, and never a second hit on the return.
+                if !blade.hit_sounded && clip.outgoing(old, now) {
+                    let reach =
+                        clip.reach_at((now as f32).min(clip.apex)) + self.field_tree.reach();
+                    let target = self
                         .enemies
                         .iter()
                         .enumerate()
@@ -400,30 +429,70 @@ impl FpsRuntime {
                                 return None;
                             }
                             let (d, a) = contact(e, aim, collision, reach)?;
-                            (a.abs() <= arc).then_some((i, d, e.id()))
+                            (a.abs() <= clip.arc).then_some((i, d, e.id()))
                         })
-                        .collect();
-                    targets.sort_unstable_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)));
-                    let moon_target = self
+                        .min_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)));
+                    let boss = self
                         .moon_hitbox()
                         .and_then(|body| hitbox_contact(body, aim, collision, reach))
-                        .filter(|(_, a)| a.abs() <= arc);
-                    let mut landed = false;
-                    if let Some((d, _)) = moon_target {
-                        if moon || targets.first().map_or(true, |(_, dist, _)| d < *dist) {
-                            landed = self.strike_moon(
-                                self.player_status_effects.outgoing_damage(amount),
-                                FpsDamageKind::PlayerMelee,
-                                damage,
-                            );
-                            if !moon {
-                                targets.clear();
-                            }
+                        .filter(|(_, a)| a.abs() <= clip.arc);
+                    let strength = self.field_tree.slash(
+                        clip.damage,
+                        self.training,
+                        blade.action == FangQuick,
+                        false,
+                    );
+                    if boss.is_some_and(|(d, _)| target.map_or(true, |(_, dist, _)| d < dist)) {
+                        blade.hit_sounded = true;
+                        if self.strike_moon(
+                            self.player_status_effects.outgoing_damage(strength),
+                            FpsDamageKind::PlayerMelee,
+                            damage,
+                        ) {
+                            blade.event = Some(BladeEvent::Hit);
                         }
+                    } else if let Some((i, _, _)) = target {
+                        self.blade_hit(i, strength, None, damage)?;
+                        blade.hit_sounded = true;
+                        blade.event = Some(BladeEvent::Hit);
                     }
-                    for (i, _, _) in targets.into_iter().take(if moon { usize::MAX } else { 1 }) {
-                        self.blade_hit(i, amount, None, damage)?;
-                        landed = true;
+                }
+            }
+            FangMoon => {
+                if crossed(22.) {
+                    self.player_health
+                        .status_effects_mut()
+                        .clear(StatusKind::Invisibility);
+                    blade.event = Some(BladeEvent::Heavy);
+                }
+                if crossed(55.) {
+                    blade.event = Some(BladeEvent::Sweep);
+                }
+                if crossed(FANG_MOON_HIT) {
+                    let reach = 2.85 + self.field_tree.reach();
+                    let arc = 1.2;
+                    let amount = self.field_tree.slash(60, self.training, false, false);
+                    let mut landed = false;
+                    if self
+                        .moon_hitbox()
+                        .and_then(|body| hitbox_contact(body, aim, collision, reach))
+                        .is_some_and(|(_, a)| a.abs() <= arc)
+                    {
+                        landed = self.strike_moon(
+                            self.player_status_effects.outgoing_damage(amount),
+                            FpsDamageKind::PlayerMelee,
+                            damage,
+                        );
+                    }
+                    for i in 0..self.enemies.len() {
+                        let e = &self.enemies[i];
+                        if visible(i, e.id())
+                            && contact(e, aim, collision, reach)
+                                .is_some_and(|(_, a)| a.abs() <= arc)
+                        {
+                            self.blade_hit(i, amount, None, damage)?;
+                            landed = true;
+                        }
                     }
                     if landed {
                         blade.event = Some(BladeEvent::Hit);
