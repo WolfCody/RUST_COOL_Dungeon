@@ -635,6 +635,43 @@ public final class WolfJniTest {
         System.out.println("Wolf Fracture: live impacts, debris and exact restore at every depth, except town");
     }
 
+    private static void wolfTwinFangs() {
+        long session = nativeCreateV2(false);
+        check(session != 0);
+        try {
+            check(nativeOperator(session, 7, false));
+            int[] saved = nativeCampaignLoadout(session);
+            saved[1] = BERSERK;
+            check(nativeRestoreCampaignLoadout(session, saved));
+            float[] state = new float[STATE_FLOATS];
+            float[] model = new float[nativeAk47TriangleCount()*3*GPU_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS];
+            float[] report = new FpsRenderStats().buffer;
+            check(nativeStepV2(session,0f,0f,0f,0f,0f,0f,false,false,false,false,false,
+                    0,5,1f,new float[0],state,model,report)>=0);
+            check(state[ACTIVE_WEAPON] == BERSERK);
+            int end = model.length - GPU_VIEWMODEL_METADATA_FLOATS;
+            int left = 0, right = 0, links = 0;
+            for (int i = 0; i < end; i += GPU_VERTEX_STRIDE) {
+                if (model[i+11] != 1f || model[i+6] < 0f) continue;
+                if (model[i+3] == 0f) left++;
+                if (model[i+3] == 4f) right++;
+                if (model[i+3] >= 5f && model[i+3] <= 8f) links++;
+            }
+            check(left == 1167*3 && right == 1091*3 && links == 34*56*3);
+            float[] pose = Arrays.copyOfRange(model,end,model.length);
+            for (int j=0;j<24;j++) {
+                check(nativeStepV2(session,1f/60f,0f,0f,0f,0f,0f,false,true,false,false,false,
+                        0,5,1f,new float[0],state,model,report)>=0);
+            }
+            check(!Arrays.equals(pose, Arrays.copyOfRange(model,end,model.length)));
+            check(state[ACTIVE_WEAPON] == BERSERK);
+            check(Arrays.equals(saved,nativeCampaignLoadout(session)));
+            System.out.println("Wolf Klyki JNI: two original sickles, 34 links, existing save and animated palette OK");
+        } finally {
+            nativeDestroy(session);
+        }
+    }
+
     private static void campaignLoadoutRoundTrip() {
         long from = nativeCreateV2(false);
         long to = nativeCreateV2(false);
@@ -846,6 +883,7 @@ public final class WolfJniTest {
         titleTerminal();
         blackWolfDzek();
         campaignLoadoutRoundTrip();
+        wolfTwinFangs();
         realtimeStatusTail();
         clawAndWolfHud();
         campaignRide(1,false,60);

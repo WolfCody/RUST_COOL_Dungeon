@@ -284,7 +284,7 @@ impl FpsRuntime {
             3 => (1.98, 16, 35, 1.67, 1.92, 80), // Close-in dagger
             4 => (1.12, 20, 62, 1.96, 2.78, 64), // Estoc
             6 => (1.08, 27, 63, 1.95, 2.14, 66), // Ice axe
-            7 => (1.22, 25, 51, 2.07, 2.39, 70), // Wolf fang
+            7 => (1.22, 25, 51, 2.07, 2.39, 70), // Klyki (Wolf personal blade; existing balanced profile)
             _ => (1., 26, 55, 2.15, BERSERK_HEAVY_REACH, 64),
         };
         let rate = match (self.katana, blade.action) {

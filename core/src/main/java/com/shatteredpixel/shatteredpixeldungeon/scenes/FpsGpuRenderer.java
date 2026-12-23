@@ -753,6 +753,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final ShaderProgram jackShader;
     private final Texture jackAtlas;
     private final Texture bladeAtlas;
+    private Texture klykiAtlas;
     private final Texture black_Wolf_Dzek;
     private final ShaderProgram beamShader;
     private final ShaderProgram flashShader;
@@ -1258,7 +1259,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
                         if ((slot == RustFpsBridge.JACK_THE_RIPPER || RustFpsBridge.blade(slot))
                                 && weaponVertices[metadata + 3 + 15] != 0f) {
                             drawSkinned(gl, weaponVertexCount, weaponVertices, metadata + 3,
-                                    RustFpsBridge.blade(slot) ? bladeAtlas : jackAtlas);
+                                    RustFpsBridge.blade(slot) ? (slot == RustFpsBridge.BERSERK
+                                            && bridge.bladeProfile() == 7 ? klykiAtlas() : bladeAtlas) : jackAtlas);
                         } else {
                             drawWeaponMesh(weaponVertexCount, flashPosition, flash,
                                     flashlightPosition, flashlightDirection, flashlightIntensity);
@@ -2013,6 +2015,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
         moonWeapons[part].render(jackShader, GL20.GL_TRIANGLES);
     }
 
+    private Texture klykiAtlas() {
+        // Only the Wolf's personal pair uses this owner-supplied atlas.
+        if (klykiAtlas == null) {
+            klykiAtlas = new Texture(Gdx.files.internal("fps_models/klyki_atlas.png"));
+            klykiAtlas.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        }
+        return klykiAtlas;
+    }
+
     private void drawSkinned(GL30 gl, int vertexCount, float[] vertices, int paletteOffset, Texture atlas) {
         // Back-face culling is essential for the black inverted hull.
         gl.glEnable(GL30.GL_CULL_FACE);
@@ -2021,7 +2032,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
         jackShader.bind();
         jackShader.setUniformi("u_moonRig", 0);
         bindRig(atlas, weaponCamera, modelMatrix, vertices, paletteOffset);
-        weaponMesh.render(jackShader, GL20.GL_TRIANGLES, 0, vertexCount);
+        // Original Klyki materials are double-sided, including the thin edges.
+        boolean pair = klykiAtlas != null && atlas == klykiAtlas;
+        if (pair) gl.glDisable(GL30.GL_CULL_FACE);
+        try {
+            weaponMesh.render(jackShader, GL20.GL_TRIANGLES, 0, vertexCount);
+        } finally {
+            if (pair) gl.glEnable(GL30.GL_CULL_FACE);
+        }
     }
 
     private void bindRig(Texture atlas, PerspectiveCamera camera, Matrix4 model,
@@ -4033,6 +4051,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         muzzleFlashMesh.dispose();
         if (black_Wolf_Dzek != null) black_Wolf_Dzek.dispose();
         bladeAtlas.dispose();
+        if (klykiAtlas != null) klykiAtlas.dispose();
         jackAtlas.dispose();
         jackShader.dispose();
         worldShader.dispose();

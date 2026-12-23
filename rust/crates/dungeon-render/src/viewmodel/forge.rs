@@ -5,6 +5,7 @@
 use super::{berserk, ViewmodelError, GPU_VIEWMODEL_METADATA_FLOATS as META};
 use crate::operator::Species::{self, *};
 use std::f32::consts::TAU;
+mod klyki;
 type P = [f32; 3];
 type Ink = u32;
 const AXIS: P = [-0.29680, 0.55806, -0.77491];
@@ -64,6 +65,7 @@ fn bind([s, w, h]: P) -> P {
 struct Smith<'a> {
     buf: &'a mut [f32],
     used: usize,
+    pair_joint: Option<f32>,
 }
 impl Smith<'_> {
     fn vertex(&mut self, p: P, colour: Ink, joints: P) {
@@ -78,7 +80,11 @@ impl Smith<'_> {
     }
     fn tri(&mut self, a: P, b: P, c: P, ink: Ink) {
         for p in [a, b, c] {
-            self.vertex(bind(p), ink, [0.; 3]);
+            if let Some(joint) = self.pair_joint {
+                self.vertex(klyki::paw_bind(p), ink, [joint, 0., 0.]);
+            } else {
+                self.vertex(bind(p), ink, [0.; 3]);
+            }
         }
     }
     fn quad(&mut self, a: P, b: P, c: P, d: P, ink: Ink) {
@@ -192,7 +198,6 @@ impl Smith<'_> {
     }
     fn blade(&mut self, who: Species) {
         let glow = who.coat().eye;
-        let black = [SILVER, IRON, DARK, glow, 0x37354a, WHITE];
         match who {
             Fox => {
                 // Backswept flame sabre, copper tang and paired white-tipped tails.
@@ -489,63 +494,7 @@ impl Smith<'_> {
                 self.gem(1.194, 0., 0.073, 0.083, glow);
                 self.gem(0.549, 0., 0.049, 0.058, glow);
             }
-            Wolf => {
-                self.steel(
-                    &[
-                        [0.49, -0.105, 0.119, 0.038],
-                        [0.69, -0.131, 0.123, 0.042],
-                        [0.78, -0.072, 0.118, 0.038],
-                        [0.93, -0.092, 0.092, 0.036],
-                        [1.23, -0.077, 0.119, 0.035],
-                        [1.43, -0.04, 0.163, 0.029],
-                        [1.64, 0.054, 0.186, 0.021],
-                        [1.804, 0.238, 0.238, 0.],
-                    ],
-                    black,
-                );
-                for d in [-1., 1.] {
-                    self.plate(
-                        &[
-                            [0.435, 0.049 * d],
-                            [0.452, 0.18 * d],
-                            [0.585, 0.24 * d],
-                            [0.52, 0.058 * d],
-                        ],
-                        0.033,
-                        0.065,
-                        0x441023,
-                        0x9d1832,
-                    );
-                    self.plate(
-                        &[
-                            [0.449, 0.07 * d],
-                            [0.47, 0.127 * d],
-                            [0.688, 0.151 * d],
-                            [0.539, 0.014 * d],
-                        ],
-                        0.055,
-                        0.07,
-                        IRON,
-                        DARK,
-                    );
-                }
-                self.mask(0x24222e, 0x514658, glow);
-                for i in 0..3 {
-                    let s = 0.774 + i as f32 * 0.074;
-                    self.plate(
-                        &[
-                            [s, -0.071],
-                            [s + 0.04, -0.071],
-                            [s + 0.148, 0.075],
-                            [s + 0.058, 0.011],
-                        ],
-                        0.042,
-                        0.044,
-                        0xa40c28,
-                        0xff2239,
-                    );
-                }
-            }
+            Wolf => {} // Owner-supplied twin sickles use the separate pair rig.
         }
     }
     fn mask(&mut self, fur: Ink, light: Ink, eye: Ink) {
@@ -604,6 +553,45 @@ impl Smith<'_> {
             IRON,
         );
     }
+    fn paw(&mut self, who: Species, center: f32, side: f32) {
+        let c = who.coat();
+        let p = |x: f32, y: f32, z: f32| hand(center, side, x, y, z);
+        self.rod(
+            p(-0.054, 0., 0.071),
+            p(0.054, 0., 0.071),
+            0.046,
+            0.051,
+            c.plate,
+        );
+        self.rod(
+            p(-0.033, -0.019, 0.083),
+            p(0.029, 0.026, 0.075),
+            0.051,
+            0.045,
+            c.fur,
+        );
+        for j in 0..4 {
+            let x = finger_offset(j);
+            let r = if j == 0 { 0.019 } else { 0.022 };
+            let a = p(x, 0.026, 0.069);
+            let b = p(x, 0.058, 0.019);
+            let d = p(x, 0.051, -0.032);
+            let e = p(x, 0.002, -0.056);
+            self.rod(a, b, r * 1.16, r, c.fur);
+            self.rod(b, d, r, r, c.fur);
+            self.rod(d, e, r, r * 0.87, c.fur);
+            self.rod(e, p(x - 0.003, -0.031, -0.044), r * 0.87, 0.004, DARK);
+        }
+        // Opposing thumb crosses the index and middle fingers.
+        let a = p(-0.018, -0.041, 0.072);
+        let b = p(0.054, -0.066, 0.024);
+        let d = p(0.05, -0.063, -0.042);
+        let e = p(0.013, -0.021, -0.078);
+        self.rod(a, b, 0.037, 0.029, c.fur);
+        self.rod(b, d, 0.03, 0.027, c.fur);
+        self.rod(d, e, 0.027, 0.021, c.fur);
+        self.rod(e, p(-0.012, 0.007, -0.078), 0.021, 0.004, DARK);
+    }
     fn grip(&mut self, who: Species) {
         let c = who.coat();
         let trim = if matches!(who, Bear | Fox | Owl | Panther) {
@@ -623,42 +611,7 @@ impl Smith<'_> {
         for (i, (center, side)) in GRIPS.into_iter().enumerate() {
             // Mirror across the flat, keeping both index fingers toward the
             // guard. All contact surfaces share the rigid shaft transform.
-            let p = |x: f32, y: f32, z: f32| hand(center, side, x, y, z);
-            self.rod(
-                p(-0.054, 0., 0.071),
-                p(0.054, 0., 0.071),
-                0.046,
-                0.051,
-                c.plate,
-            );
-            self.rod(
-                p(-0.033, -0.019, 0.083),
-                p(0.029, 0.026, 0.075),
-                0.051,
-                0.045,
-                c.fur,
-            );
-            for j in 0..4 {
-                let x = finger_offset(j);
-                let r = if j == 0 { 0.019 } else { 0.022 };
-                let a = p(x, 0.026, 0.069);
-                let b = p(x, 0.058, 0.019);
-                let d = p(x, 0.051, -0.032);
-                let e = p(x, 0.002, -0.056);
-                self.rod(a, b, r * 1.16, r, c.fur);
-                self.rod(b, d, r, r, c.fur);
-                self.rod(d, e, r, r * 0.87, c.fur);
-                self.rod(e, p(x - 0.003, -0.031, -0.044), r * 0.87, 0.004, DARK);
-            }
-            // Opposing thumb crosses the index and middle fingers.
-            let a = p(-0.018, -0.041, 0.072);
-            let b = p(0.054, -0.066, 0.024);
-            let d = p(0.05, -0.063, -0.042);
-            let e = p(0.013, -0.021, -0.078);
-            self.rod(a, b, 0.037, 0.029, c.fur);
-            self.rod(b, d, 0.03, 0.027, c.fur);
-            self.rod(d, e, 0.027, 0.021, c.fur);
-            self.rod(e, p(-0.012, 0.007, -0.078), 0.021, 0.004, DARK);
+            self.paw(who, center, side);
             let joints = if i == 0 { [1., 9.] } else { [2., 3.] };
             // Circular cross sections interpolate between an articulated wrist
             // and the camera-side elbow. The sleeve never inherits a blade roll.
@@ -701,6 +654,9 @@ impl Smith<'_> {
 }
 /// Write a complete weapon and both hands. No source sword triangles survive.
 pub fn render_field_blade(who: Species, out: &mut [f32]) -> Result<usize, ViewmodelError> {
+    if who == Wolf {
+        return klyki::render(out);
+    }
     let end = out
         .len()
         .checked_sub(META)
@@ -709,6 +665,7 @@ pub fn render_field_blade(who: Species, out: &mut [f32]) -> Result<usize, Viewmo
     let mut mesh = Smith {
         buf: &mut out[..end],
         used: 0,
+        pair_joint: None,
     };
     mesh.blade(who);
     mesh.grip(who);
@@ -734,6 +691,9 @@ pub fn update_field_palette(
     rising: bool,
     out: &mut [f32],
 ) -> Result<(), ViewmodelError> {
+    if who == Wolf {
+        return klyki::palette(key, rising, out);
+    }
     if who == Panther {
         berserk::update_katana_palette(key, rising, out)?;
     } else {
@@ -808,7 +768,7 @@ mod tests {
     fn both_paws_wrap_the_shaft_on_every_key() {
         let mut out = vec![0.; 7208 * 36 + META];
         let mut shapes = Vec::new();
-        for id in 1..=7 {
+        for id in 1..=6 {
             let who = Species::from_id(id).unwrap();
             let n = render_field_blade(who, &mut out).unwrap();
             assert!(n < 6000);
