@@ -246,6 +246,72 @@ fn direction(from: Vec2, to: Vec2) -> Vec2 {
     Vec2::new(to.x - from.x, to.y - from.y)
 }
 
+/// Find the nearest legal point when a movement step meets both a wall and
+/// the player's separation circle. Clamp first; projecting and then clamping
+/// independently could push Dzek directly back into the player at the edge.
+fn bounded_separation(wanted: Vec2, old: Vec2, player: Vec2, fallback: Vec2) -> Vec2 {
+    const X: [f32; 2] = [1.5, 30.5];
+    const Y: [f32; 2] = [1.5, 28.5];
+    const R: f32 = 0.77001;
+    let desired = Vec2::new(wanted.x.clamp(X[0], X[1]), wanted.y.clamp(Y[0], Y[1]));
+    let away = direction(player, desired);
+    let d = away.length();
+    if d >= R {
+        return desired;
+    }
+    let old_away = direction(player, old);
+    let normal = if d > 0.001 {
+        Vec2::new(away.x / d, away.y / d)
+    } else if old_away.length() > 0.001 {
+        let len = old_away.length();
+        Vec2::new(old_away.x / len, old_away.y / len)
+    } else {
+        fallback
+    };
+    let mut best = Vec2::new(player.x + normal.x * R, player.y + normal.y * R);
+    let legal = |p: Vec2| p.x >= X[0] && p.x <= X[1] && p.y >= Y[0] && p.y <= Y[1];
+    if legal(best) {
+        return best;
+    }
+    let mut score = f32::INFINITY;
+    let mut consider = |p: Vec2| {
+        if !legal(p) {
+            return;
+        }
+        let cost = direction(desired, p).length();
+        // Deterministic tie-break: prefer the previous side of the player.
+        let old_distance = direction(old, p).length();
+        let tie = cost + old_distance * 0.00001;
+        if tie < score {
+            score = tie;
+            best = p;
+        }
+    };
+    // If the radial projection lies beyond the rectangle, the closest
+    // feasible point lies at a circle/edge intersection.
+    for x in X {
+        let dx = x - player.x;
+        if dx.abs() <= R {
+            let dy = (R * R - dx * dx).max(0.).sqrt();
+            consider(Vec2::new(x, player.y + dy));
+            consider(Vec2::new(x, player.y - dy));
+        }
+    }
+    for y in Y {
+        let dy = y - player.y;
+        if dy.abs() <= R {
+            let dx = (R * R - dy * dy).max(0.).sqrt();
+            consider(Vec2::new(player.x + dx, y));
+            consider(Vec2::new(player.x - dx, y));
+        }
+    }
+    // Cardinal candidates also cover exact coincidence and tangent rounding.
+    for (x, y) in [(R, 0.), (-R, 0.), (0., R), (0., -R)] {
+        consider(Vec2::new(player.x + x, player.y + y));
+    }
+    best
+}
+
 // Six resolved attacks. Each byte records the move and the actual outcome.
 // The first three retain the original phase I–III decision policy.
 #[derive(Default, Debug, Clone, Copy, PartialEq)]
@@ -530,6 +596,28 @@ impl RedMoonBoss {
             self.read.side()
         }
     }
+    // The terminal decision policy must use the same six observations
+    // during pursuit, forecast and actual combo execution.
+    fn habit_weight(&self, response: u8) -> f32 {
+        if self.phase == 4 {
+            self.read.weighted(response)
+        } else {
+            self.read.count(response) as f32
+        }
+    }
+
+    fn practiced(&self, response: u8) -> bool {
+        self.habit_weight(response) >= if self.phase == 4 { 1.25 } else { 2. }
+    }
+
+    fn combo_limit(&self) -> i32 {
+        if self.phase == 4 && self.practiced(DuelRead::PARRIED) {
+            3
+        } else {
+            self.phase
+        }
+    }
+
     pub fn offer_spare(&mut self) {
         if self.action == TALK && self.line == 1 && self.spare == 0 {
             self.spare = 1;
@@ -1041,7 +1129,7 @@ impl RedMoonBoss {
         let pursuit = self.action == RUN && to.length() > 3.;
         let mut aim = to;
         if pursuit || lead > 0. {
-            let side = self.read.side();
+            let side = self.read_side();
             let forward = (to.x * self.velocity.x + to.y * self.velocity.y) / to.length().max(0.1);
             let horizon = if pursuit {
                 (to.length() / (6.2 + self.combat_tier() as f32 * 0.8 - forward.clamp(-3., 3.)))
@@ -1051,8 +1139,7 @@ impl RedMoonBoss {
                 // direction change after aim lock still beats the attack.
                 let confidence = if lateral.abs() > 1.5 && lateral * self.orbit > 2. {
                     1.
-                } else if side * lateral > 0.3
-                    || self.read.count(DuelRead::RETREAT) >= 2 && forward > 0.5
+                } else if side * lateral > 0.3 || self.practiced(DuelRead::RETREAT) && forward > 0.5
                 {
                     0.92
                 } else {
@@ -1098,26 +1185,11 @@ impl RedMoonBoss {
 
     fn step(&mut self, forward: f32, side: f32, dt: f32) {
         let (s, c) = self.yaw.sin_cos();
-        let mut next = Vec2::new(
+        let next = Vec2::new(
             self.pos.x + (forward * c - side * s) * dt,
             self.pos.y + (forward * s + side * c) * dt,
         );
-        let away = direction(self.player, next);
-        let d = away.length();
-        if d < 0.77 {
-            // A rush can land exactly on the player center. Preserve a
-            // separation normal even in that degenerate case.
-            let normal = if d > 0.001 {
-                Vec2::new(away.x / d, away.y / d)
-            } else {
-                Vec2::new(-c, -s)
-            };
-            next = Vec2::new(
-                self.player.x + normal.x * 0.77,
-                self.player.y + normal.y * 0.77,
-            );
-        }
-        self.pos = Vec2::new(next.x.clamp(1.5, 30.5), next.y.clamp(1.5, 28.5));
+        self.pos = bounded_separation(next, self.pos, self.player, Vec2::new(-c, -s));
     }
 
     fn open_flank(&self, preferred: bool) -> bool {
@@ -1192,7 +1264,7 @@ impl RedMoonBoss {
             && !cast
             && self.last_move != WIND_FANG
             && (3.5..=9.).contains(&distance)
-            && (forward > 1.1 || self.read.count(DuelRead::RETREAT) >= 2 && forward >= 0.)
+            && (forward > 1.1 || self.practiced(DuelRead::RETREAT) && forward >= 0.)
             && self.orbit.abs() < 1.3;
         if distance > 7.5 && (!cast || distance > 32.) && !pursuit {
             self.start(RUN, 0.32);
@@ -1291,7 +1363,7 @@ impl RedMoonBoss {
             if self.phase >= 2
                 && cast
                 && (2.35..=CROSS_REACH).contains(&distance)
-                && (self.read.count(DuelRead::PARRIED) >= 2
+                && (self.practiced(DuelRead::PARRIED)
                     || self.read_side() != 0.
                     || (distance - CROSS_BAR).abs() < 0.94
                     || self.decisions % 5 == 0)
@@ -1664,13 +1736,7 @@ impl RedMoonBoss {
                 }
                 if self.elapsed >= self.duration {
                     self.combo += 1;
-                    let combo_limit =
-                        if self.phase == 4 && self.read.weighted(DuelRead::PARRIED) >= 1.25 {
-                            3
-                        } else {
-                            self.phase
-                        };
-                    if self.combo < combo_limit {
+                    if self.combo < self.combo_limit() {
                         self.decide();
                     } else {
                         self.combo = 0;
@@ -1943,6 +2009,51 @@ mod tests {
     use crate::Vec3;
     const DT: f32 = 1. / 60.;
     const SPAWN: Vec2 = Vec2::new(15.5, 10.5);
+    #[test]
+    fn court_edges_and_corners_keep_the_boss_separate_after_clamping() {
+        let positions = [1.35, 1.5, 1.7, 2., 15.5, 30., 30.5, 30.7];
+        let rows = [1.35, 1.5, 1.7, 2., 14.5, 28., 28.5, 28.7];
+        for x in positions {
+            for y in rows {
+                let player = Vec2::new(x, y);
+                for a in 0..32 {
+                    let angle = a as f32 * std::f32::consts::TAU / 32.;
+                    let (sin, cos) = angle.sin_cos();
+                    let wished = Vec2::new(x + cos * 0.19, y + sin * 0.19);
+                    let old = Vec2::new(
+                        (x + cos * 0.85).clamp(1.5, 30.5),
+                        (y + sin * 0.85).clamp(1.5, 28.5),
+                    );
+                    let result = bounded_separation(wished, old, player, Vec2::new(cos, sin));
+                    assert!((1.5..=30.5).contains(&result.x) && (1.5..=28.5).contains(&result.y));
+                    assert!(
+                        direction(player, result).length() >= 0.76999,
+                        "{player:?} -> {result:?}"
+                    );
+                    assert_eq!(
+                        result,
+                        bounded_separation(wished, old, player, Vec2::new(cos, sin))
+                    );
+                }
+            }
+        }
+        let player = Vec2::new(1.7, 1.7);
+        let mirrored = Vec2::new(32. - player.x, 30. - player.y);
+        let a = bounded_separation(
+            Vec2::new(1.45, 1.5),
+            Vec2::new(2.2, 1.5),
+            player,
+            Vec2::new(1., 0.),
+        );
+        let b = bounded_separation(
+            Vec2::new(32. - 1.45, 30. - 1.5),
+            Vec2::new(32. - 2.2, 30. - 1.5),
+            mirrored,
+            Vec2::new(-1., 0.),
+        );
+        assert!((a.x + b.x - 32.).abs() < 0.0001 && (a.y + b.y - 30.).abs() < 0.0001);
+    }
+
     #[test]
     fn healing_rush_never_interrupts_a_stun_or_steals_the_item() {
         let mut b = RedMoonBoss::new();
