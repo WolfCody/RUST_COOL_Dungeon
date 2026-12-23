@@ -4,7 +4,7 @@ mod clips;
 
 use super::*;
 use clips::*;
-use dungeon_core::klyki_cast::{FAR, QUICK};
+use dungeon_core::klyki_cast::{FAR, QUICK, TWIN};
 
 pub const BERSERK_HEAVY_REACH: f32 = 2.45;
 // Game-only clip keys beyond the legacy single-blade skin.
@@ -23,6 +23,7 @@ enum Action {
     FangQuick,
     FangChain,
     FangMoon,
+    FangTwin,
 }
 
 impl Action {
@@ -37,6 +38,7 @@ impl Action {
             Self::FangQuick => QUICK.clip(),
             Self::FangChain => FAR.clip(),
             Self::FangMoon => FANG_MOON,
+            Self::FangTwin => TWIN.clip(),
         }
     }
 }
@@ -59,6 +61,9 @@ pub(super) struct Berserk {
     frame: f64,
     heavy: bool,
     moon_pending: bool,
+    twin_pending: bool,
+    guard_pending: bool,
+    twin_hit_mask: u8,
     far_pending: bool,
     quick_pending: bool,
     trigger_was_held: bool,
@@ -75,6 +80,7 @@ impl Berserk {
         self.frame = 0.0;
         self.hit_sounded = false;
         self.swept_moon = false;
+        self.twin_hit_mask = 0;
     }
 
     pub(super) fn deflect_moon(
@@ -123,7 +129,7 @@ impl Berserk {
             Action::Deflect | Action::Riposte => 3,
             Action::Guard => 5,
             Action::Sweep | Action::FangQuick => 6,
-            Action::Heavy | Action::FangChain | Action::FangMoon => 7,
+            Action::Heavy | Action::FangChain | Action::FangMoon | Action::FangTwin => 7,
         }
     }
 }
@@ -281,17 +287,36 @@ impl FpsRuntime {
         let wolf = self.personal_blade == 7;
         if wolf {
             let held = input.weapon.trigger_held;
-            if heavy && held {
+            if pressed && held && !heavy {
+                blade.twin_pending = true;
+                blade.guard_pending = false;
+                blade.moon_pending = false;
+                blade.far_pending = false;
+                blade.quick_pending = false;
+            } else if pressed && !heavy {
+                blade.guard_pending = true;
+                blade.twin_pending = false;
+                blade.moon_pending = false;
+                blade.far_pending = false;
+                blade.quick_pending = false;
+            } else if heavy && held {
+                blade.guard_pending = false;
+                blade.twin_pending = false;
                 blade.moon_pending = true;
                 blade.quick_pending = false;
                 blade.far_pending = false;
             } else if heavy {
+                blade.guard_pending = false;
+                blade.twin_pending = false;
+                blade.moon_pending = false;
                 blade.far_pending = true;
                 blade.quick_pending = false;
             } else if held
                 && !blade.trigger_was_held
                 && blade.action != Idle
                 && !blade.moon_pending
+                && !blade.twin_pending
+                && !blade.guard_pending
                 && !blade.far_pending
             {
                 blade.quick_pending = true;
@@ -299,10 +324,17 @@ impl FpsRuntime {
             blade.trigger_was_held = held;
         }
         if blade.action == Idle {
-            if pressed {
+            if (!wolf && pressed) || (wolf && blade.guard_pending) {
+                blade.guard_pending = false;
                 blade.start(Guard);
                 blade.frame = PARRY_RAISE_START;
                 blade.event = Some(BladeEvent::Raise);
+            } else if wolf && blade.twin_pending {
+                blade.twin_pending = false;
+                blade.start(FangTwin);
+                for enemy in &mut self.enemies {
+                    enemy.swept = false;
+                }
             } else if self.personal_blade == 7 && blade.moon_pending {
                 blade.moon_pending = false;
                 blade.start(FangMoon);
@@ -455,6 +487,63 @@ impl FpsRuntime {
                         self.blade_hit(i, strength, None, damage)?;
                         blade.hit_sounded = true;
                         blade.event = Some(BladeEvent::Hit);
+                    }
+                }
+            }
+            FangTwin => {
+                if crossed(TWIN.launch as f64) {
+                    self.player_health
+                        .status_effects_mut()
+                        .clear(StatusKind::Invisibility);
+                    blade.event = Some(BladeEvent::Heavy);
+                }
+                if TWIN.outgoing(old, now) {
+                    let reach =
+                        TWIN.reach_at((now as f32).min(TWIN.apex)) + self.field_tree.reach();
+                    let amount = self
+                        .field_tree
+                        .slash(TWIN.damage, self.training, false, false);
+                    // One nearest visible contact per side. A central body
+                    // belongs to exactly one side, never both.
+                    for side in 0..2 {
+                        let bit = 1 << side;
+                        if blade.twin_hit_mask & bit != 0 {
+                            continue;
+                        }
+                        let lane = |a: f32| a.abs() <= TWIN.arc && usize::from(a >= 0.) == side;
+                        let target = self
+                            .enemies
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(i, e)| {
+                                if e.swept || !visible(i, e.id()) {
+                                    return None;
+                                }
+                                let (d, a) = contact(e, aim, collision, reach)?;
+                                lane(a).then_some((i, d, e.id()))
+                            })
+                            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)));
+                        let boss = self
+                            .moon_hitbox()
+                            .filter(|_| !blade.swept_moon)
+                            .and_then(|body| hitbox_contact(body, aim, collision, reach))
+                            .filter(|(_, a)| lane(*a));
+                        if boss.is_some_and(|(d, _)| target.map_or(true, |(_, dist, _)| d < dist)) {
+                            blade.twin_hit_mask |= bit;
+                            blade.swept_moon = true;
+                            if self.strike_moon(
+                                self.player_status_effects.outgoing_damage(amount),
+                                FpsDamageKind::PlayerMelee,
+                                damage,
+                            ) {
+                                blade.event = Some(BladeEvent::Hit);
+                            }
+                        } else if let Some((i, _, _)) = target {
+                            self.blade_hit(i, amount, None, damage)?;
+                            self.enemies[i].swept = true;
+                            blade.twin_hit_mask |= bit;
+                            blade.event = Some(BladeEvent::Hit);
+                        }
                     }
                 }
             }

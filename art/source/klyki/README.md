@@ -17,3 +17,12 @@ small chain wave. A short, depth-tested translucent red blade ribbon is
 rendered from recent actual blade-tip poses, never from the game hit volume.
 It expires within 85 ms, resets on switching hands/rigs, and uses the
 existing streaming effect mesh and shader without extra JNI packets.
+
+### Twin cast and crossed guard
+Hold QUICK and tap PARRY to queue the simultaneous attack (22 frames, about
+0.73 seconds, up to four game cells). The two sickles fan out and return in
+mirrored arcs, and each can catch one distinct visible target on its side.
+Both show their own short red trail. Hold QUICK and tap FAR for the existing
+Blood Moon. Tap PARRY alone to raise the crossed guard, including a buffered
+guard after recall, a contact recoil and the existing successful riposte.
+The existing guard timing and gameplay counter rules remain authoritative.

@@ -387,3 +387,73 @@ fn wolf_buffers_one_follow_up_during_recall() {
     assert_eq!(hits, [2]);
     assert!(!game.blade_action_busy());
 }
+
+#[test]
+fn wolf_twin_cast_hits_distinct_sides_once_and_preserves_moon_and_ammo() {
+    let (mut game, senses) = arena(&[(-1., 2.8), (1., 2.8), (0., 4.5)]);
+    game.personal_blade = 7;
+    let stowed = game.weapon();
+    let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
+    game.press_parry();
+    let mut hits = Vec::new();
+    for step in 0..93 {
+        let frame = game.step(tick(&senses, step == 0), grid).unwrap();
+        if step < 87 {
+            assert!((480. ..502.).contains(&game.blade_frame()));
+        }
+        assert!(frame.weapon.shot.is_none());
+        for hit in frame.damage {
+            assert_eq!(hit.event.damage, 35);
+            hits.push(hit.event.target_id);
+        }
+    }
+    hits.sort_unstable();
+    assert_eq!(hits, [2, 3]);
+    assert!(!game.blade_action_busy());
+    assert_eq!(game.weapon(), stowed);
+}
+
+#[test]
+fn wolf_guard_queued_during_recall_without_triggering_twin() {
+    let (mut game, senses) = arena(&[]);
+    game.personal_blade = 7;
+    let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
+    for step in 0..100 {
+        if step == 16 {
+            game.press_parry();
+        }
+        game.step(tick(&senses, step == 0), grid).unwrap();
+        if step < 55 {
+            assert!((460. ..474.).contains(&game.blade_frame()));
+        } else if step > 57 {
+            assert!((195. ..221.).contains(&game.blade_frame()));
+        }
+    }
+    assert_eq!(game.parry_status(), 2);
+}
+
+#[test]
+fn wolf_crossed_guard_deflects_and_counters_only_the_attacker() {
+    let (mut game, senses) = arena(&[(0., 0.85), (0., 1.5)]);
+    game.personal_blade = 7;
+    let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
+    game.press_parry();
+    let mut guard = false;
+    let mut counter = false;
+    for _ in 0..150 {
+        let result = game.step(tick(&senses, false), grid).unwrap();
+        match game.parry_event() {
+            Some(ParryEvent::Guard) => guard = true,
+            Some(ParryEvent::Counter { perfect }) => {
+                assert!(perfect);
+                assert_eq!(result.damage.len(), 1);
+                assert_eq!(result.damage[0].event.target_id, 2);
+                counter = true;
+            }
+            None => {}
+        }
+    }
+    assert!(guard && counter);
+    assert_eq!(game.player_health().vitals().hp(), 100);
+    assert_eq!(game.enemies()[1].health().vitals().hp(), 50);
+}

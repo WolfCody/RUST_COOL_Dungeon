@@ -779,7 +779,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Texture bladeAtlas;
     private Texture klykiAtlas;
     private final KlykiTrail klykiTrail = new KlykiTrail();
+    private final KlykiTrail klykiTrailRight = new KlykiTrail();
     private final float[] klykiTrailVertices = new float[KlykiTrail.MAX_FLOATS];
+    private final float[] klykiTrailVerticesRight = new float[KlykiTrail.MAX_FLOATS];
     private boolean klykiTrailDrawn;
     private final Texture black_Wolf_Dzek;
     private final ShaderProgram beamShader;
@@ -1300,7 +1302,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 }
             }
         } finally {
-            if (!klykiTrailDrawn) klykiTrail.clear();
+            if (!klykiTrailDrawn) { klykiTrail.clear(); klykiTrailRight.clear(); }
             sceneBuffer.end();
         }
 
@@ -2077,12 +2079,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     private void drawKlykiTrail(GL30 gl, float[] vertices, int paletteOffset) {
         klykiTrailDrawn = true;
-        int count = klykiTrail.update(vertices[paletteOffset - 3], Gdx.graphics.getDeltaTime(),
+        float marker = vertices[paletteOffset - 3], dt = Gdx.graphics.getDeltaTime();
+        int count = klykiTrail.update(marker == -1f || marker == -3f ? -1f : 0f, dt,
                 vertices, paletteOffset, modelMatrix.val, klykiTrailVertices);
-        if (count == 0) return;
+        int right = klykiTrailRight.update(marker == -2f || marker == -3f ? -2f : 0f, dt,
+                vertices, paletteOffset, modelMatrix.val, klykiTrailVerticesRight);
+        if (count == 0 && right == 0) return;
         // Reuse the beam VBO after the world has finished. Depth-tested against
         // the opaque blades and paws, and deliberately not additive/neon.
-        uploadVertices(flashlightBeamMesh, klykiTrailVertices, count);
         gl.glEnable(GL30.GL_BLEND);
         gl.glBlendFunc(GL30.GL_SRC_ALPHA, GL30.GL_ONE_MINUS_SRC_ALPHA);
         gl.glDepthMask(false);
@@ -2091,7 +2095,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
         try {
             beamShader.setUniformMatrix("u_projViewTrans", weaponCamera.combined);
             beamShader.setUniformf("u_intensity", 1f);
-            flashlightBeamMesh.render(beamShader, GL20.GL_TRIANGLES, 0, count / BEAM_VERTEX_STRIDE);
+            if (count > 0) {
+                uploadVertices(flashlightBeamMesh, klykiTrailVertices, count);
+                flashlightBeamMesh.render(beamShader, GL20.GL_TRIANGLES, 0, count / BEAM_VERTEX_STRIDE);
+            }
+            if (right > 0) {
+                uploadVertices(flashlightBeamMesh, klykiTrailVerticesRight, right);
+                flashlightBeamMesh.render(beamShader, GL20.GL_TRIANGLES, 0, right / BEAM_VERTEX_STRIDE);
+            }
         } finally {
             gl.glDepthMask(true);
             gl.glDisable(GL30.GL_BLEND);

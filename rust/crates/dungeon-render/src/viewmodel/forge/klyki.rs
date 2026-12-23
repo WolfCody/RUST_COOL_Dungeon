@@ -7,7 +7,7 @@ use super::{
     add, cross, dot, scale, sleeve_matrix, sub, unit, wrist, Smith, ViewmodelError, Wolf, DARK,
     IRON, META, P, SILVER,
 };
-use dungeon_core::klyki_cast::at_key;
+use dungeon_core::klyki_cast::{at_key, TWIN};
 const SOURCE: &[u8; 138856] = include_bytes!("../../../assets/models/klyki/parts.bin");
 const MOON: &[u8; 24584] = include_bytes!("../../../assets/models/klyki/moon.bin");
 const MOON_MESH_END: usize = 12 + 270 * 60;
@@ -124,6 +124,30 @@ fn moon_quat(frame: f32, field: usize) -> [f32; 4] {
 fn source_basis([x, y, z]: P) -> P {
     [-z, y, x]
 }
+fn guard_pose(i: usize, key: f32, rising: bool) -> Option<Matrix> {
+    let side = if i == 0 { -1. } else { 1. };
+    let base = blade_pose(i, 0., rising);
+    let (amount, impact) = if (195. ..=221.).contains(&key) {
+        (smooth((key - 195.) / 5.) * smooth((221. - key) / 3.), 0.)
+    } else if (222. ..=242.).contains(&key) {
+        (1. - smooth((key - 231.) / 11.), pulse(key, 224., 4.))
+    } else {
+        return None;
+    };
+    let center = [
+        0.75 + side * 0.045 - 0.14 * impact,
+        -0.12 + side * 0.055 - 0.035 * impact,
+        -0.20 + side * (0.22 + 0.11 * impact),
+    ];
+    let y = unit([0.36, 0.54, -side * 0.76]);
+    let raw = [0., 0.24, -side];
+    let x = unit(sub(raw, scale(y, dot(raw, y))));
+    let z = cross(x, y);
+    let mut locked = [0.; 16];
+    sleeve_matrix(&mut locked, x, y, z, center);
+    Some(blend_pose(base, locked, amount))
+}
+
 fn authored_pose(i: usize, frame: f32) -> Matrix {
     let base = i * 11;
     let translation = std::array::from_fn(|j| moon_sample(frame, base + j));
@@ -166,12 +190,13 @@ fn jaw_matrix(blade: &Matrix, q: [f32; 4]) -> Matrix {
 fn chain_cast(i: usize, key: f32, rising: bool) -> (Matrix, Matrix) {
     let mut hand = blade_pose(i, 0., rising);
     let side = if i == 0 { -1. } else { 1. };
-    if i != usize::from(rising) {
-        return (hand, hand);
-    }
     let Some(clip) = at_key(key) else {
         return (hand, hand);
     };
+    let twin = clip == TWIN;
+    if !twin && i != usize::from(rising) {
+        return (hand, hand);
+    }
     let t = key - clip.key as f32;
     let release = clip.extension(t);
     let wind = pulse(t, clip.launch * 0.5, clip.launch * 0.5);
@@ -187,6 +212,12 @@ fn chain_cast(i: usize, key: f32, rising: bool) -> (Matrix, Matrix) {
     blade[12] += clip.travel * release;
     blade[13] += 0.10 * release + 0.16 * sweep;
     blade[14] -= side * (0.36 * release + 0.24 * sweep);
+    if twin {
+        // Two mirrored arcs around the view center, not overlapping blades.
+        blade[14] += side * (0.83 * release + 0.40 * sweep);
+        hand[14] += side * (0.20 * release);
+        blade[13] += side * 0.04 * release;
+    }
     // One fast full rotation for the short cast; two on the distant cast.
     // A complete number of rotations makes the catching pose exact.
     let turns = if clip.frames > 20. { 2. } else { 1. };
@@ -195,7 +226,7 @@ fn chain_cast(i: usize, key: f32, rising: bool) -> (Matrix, Matrix) {
     } else {
         0.57 + 0.43 * smooth((t - clip.apex) / (clip.catch - clip.apex))
     };
-    let theta = std::f32::consts::TAU * turns * phase;
+    let theta = std::f32::consts::TAU * turns * phase * if twin { side } else { 1. };
     let (sn, cs) = theta.sin_cos();
     let x = [blade[0], blade[1], blade[2]];
     let y = [blade[4], blade[5], blade[6]];
@@ -353,7 +384,7 @@ pub(super) fn palette(key: f32, rising: bool, out: &mut [f32]) -> Result<(), Vie
             let angle = 0.26 * clip.extension(key - clip.key as f32);
             (hand, blade, [0., 0., angle.sin(), angle.cos()])
         } else {
-            let pose = blade_pose(i, key, rising);
+            let pose = guard_pose(i, key, rising).unwrap_or_else(|| blade_pose(i, key, rising));
             let angle = 0.18 * pulse(key, 171., 12.) + 0.24 * pulse(key, 225., 5.);
             (pose, pose, [0., 0., angle.sin(), angle.cos()])
         };
@@ -396,7 +427,13 @@ pub(super) fn palette(key: f32, rising: bool, out: &mut [f32]) -> Result<(), Vie
     tail[0] = if let Some(clip) = cast {
         let t = key - clip.key as f32;
         if t >= clip.launch && t < clip.catch {
-            -1. - if rising { 1. } else { 0. }
+            if clip == TWIN {
+                -3.
+            } else if rising {
+                -2.
+            } else {
+                -1.
+            }
         } else {
             0.
         }
@@ -493,6 +530,28 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn simultaneous_pair_releases_separately_and_catches_together() {
+        let mut out = vec![0.; 7208 * 36 + META];
+        let start = out.len() - META;
+        palette(TWIN.key as f32 + TWIN.apex, false, &mut out).unwrap();
+        assert_eq!(out[start], -3.);
+        let a = chain_cast(0, TWIN.key as f32 + TWIN.apex, false);
+        let b = chain_cast(1, TWIN.key as f32 + TWIN.apex, false);
+        assert!(a.1[12] - a.0[12] > 2. && b.1[12] - b.0[12] > 2.);
+        assert!(b.1[14] - a.1[14] > 1.);
+        for i in 0..2 {
+            let (hand, blade) = chain_cast(i, TWIN.key as f32 + TWIN.catch, false);
+            for j in 0..16 {
+                assert!((hand[j] - blade[j]).abs() < 2e-5);
+            }
+            let locked = guard_pose(i, 206., false).unwrap();
+            let recoil = guard_pose(i, 224., false).unwrap();
+            assert!(locked[12] - recoil[12] > 0.1);
+            assert!(locked[6] * if i == 0 { 1. } else { -1. } > 0.5);
+        }
+    }
+
     #[test]
     fn authored_three_second_clip_closes_the_ring_and_animates_jaws() {
         let mut out = vec![0.; 7208 * 36 + META];

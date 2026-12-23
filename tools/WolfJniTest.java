@@ -711,7 +711,27 @@ public final class WolfJniTest {
                 peak=Math.max(peak,model[end]);
             }
             check(peak > .95f && model[end] == 0f);
-            System.out.println("Wolf Klyki JNI: original sickles, 34 links, three-second moon clip and save slot OK");
+            check(nativeStepV2(session,1f/60f,0f,0f,0f,0f,0f,false,true,false,false,false,
+                    4,5,1f,new float[0],state,model,report)>=0);
+            boolean twin=false;
+            for(int j=0;j<50;j++) {
+                check(nativeStepV2(session,1f/60f,0f,0f,0f,0f,0f,false,false,false,false,false,
+                        0,5,1f,new float[0],state,model,report)>=0);
+                twin |= model[end] == -3f;
+            }
+            check(twin && model[end]==0f);
+            check(nativeStepV2(session,1f/60f,0f,0f,0f,0f,0f,false,false,false,false,false,
+                    4,5,1f,new float[0],state,model,report)>=0);
+            boolean guard=false;
+            for(int j=0;j<53;j++) {
+                check(nativeStepV2(session,1f/60f,0f,0f,0f,0f,0f,false,false,false,false,false,
+                        0,5,1f,new float[0],state,model,report)>=0);
+                guard |= state[PARRY_STATUS] == 2f;
+            }
+            check(guard);
+            check(Arrays.equals(saved,nativeCampaignLoadout(session)));
+
+            System.out.println("Wolf Klyki JNI: original sickles, 34 links, twin cast, crossed guard, three-second moon clip and save slot OK");
         } finally {
             nativeDestroy(session);
         }

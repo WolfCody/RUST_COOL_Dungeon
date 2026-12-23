@@ -35,6 +35,17 @@ pub const FAR: CastClip = CastClip {
     damage: 51,
     arc: 0.26,
 };
+pub const TWIN: CastClip = CastClip {
+    key: 480,
+    frames: 22.,
+    launch: 2.,
+    apex: 8.,
+    catch: 19.,
+    reach: 4.0,
+    travel: 2.05,
+    damage: 35,
+    arc: 0.88,
+};
 const _: () = assert!(QUICK.frames < FAR.frames && QUICK.reach < FAR.reach);
 fn smooth(t: f32) -> f32 {
     let t = t.clamp(0., 1.);
@@ -57,7 +68,7 @@ impl CastClip {
     }
 }
 pub fn at_key(key: f32) -> Option<CastClip> {
-    [QUICK, FAR]
+    [QUICK, FAR, TWIN]
         .into_iter()
         .find(|clip| key >= clip.key as f32 && key <= clip.key as f32 + clip.frames)
 }
@@ -67,7 +78,7 @@ mod tests {
     use super::*;
     #[test]
     fn both_clips_release_peak_and_catch_without_overlap() {
-        for c in [QUICK, FAR] {
+        for c in [QUICK, FAR, TWIN] {
             assert_eq!(c.extension(0.), 0.);
             assert_eq!(c.extension(c.apex), 1.);
             assert_eq!(c.extension(c.catch), 0.);
