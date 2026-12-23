@@ -66,6 +66,7 @@ struct Smith<'a> {
     buf: &'a mut [f32],
     used: usize,
     pair_joint: Option<f32>,
+    pair_digit: f32,
 }
 impl Smith<'_> {
     fn vertex(&mut self, p: P, colour: Ink, joints: P) {
@@ -81,7 +82,7 @@ impl Smith<'_> {
     fn tri(&mut self, a: P, b: P, c: P, ink: Ink) {
         for p in [a, b, c] {
             if let Some(joint) = self.pair_joint {
-                self.vertex(klyki::paw_bind(p), ink, [joint, 0., 0.]);
+                self.vertex(klyki::paw_bind(p), ink, [joint, -self.pair_digit, 0.]);
             } else {
                 self.vertex(bind(p), ink, [0.; 3]);
             }
@@ -570,6 +571,7 @@ impl Smith<'_> {
             0.045,
             c.fur,
         );
+        self.pair_digit = 1.;
         for j in 0..4 {
             let x = finger_offset(j);
             let r = if j == 0 { 0.019 } else { 0.022 };
@@ -583,6 +585,7 @@ impl Smith<'_> {
             self.rod(e, p(x - 0.003, -0.031, -0.044), r * 0.87, 0.004, DARK);
         }
         // Opposing thumb crosses the index and middle fingers.
+        self.pair_digit = 2.;
         let a = p(-0.018, -0.041, 0.072);
         let b = p(0.054, -0.066, 0.024);
         let d = p(0.05, -0.063, -0.042);
@@ -591,6 +594,7 @@ impl Smith<'_> {
         self.rod(b, d, 0.03, 0.027, c.fur);
         self.rod(d, e, 0.027, 0.021, c.fur);
         self.rod(e, p(-0.012, 0.007, -0.078), 0.021, 0.004, DARK);
+        self.pair_digit = 0.;
     }
     fn grip(&mut self, who: Species) {
         let c = who.coat();
@@ -666,6 +670,7 @@ pub fn render_field_blade(who: Species, out: &mut [f32]) -> Result<usize, Viewmo
         buf: &mut out[..end],
         used: 0,
         pair_joint: None,
+        pair_digit: 0.,
     };
     mesh.blade(who);
     mesh.grip(who);

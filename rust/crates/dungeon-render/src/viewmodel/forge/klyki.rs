@@ -124,6 +124,40 @@ fn moon_quat(frame: f32, field: usize) -> [f32; 4] {
 fn source_basis([x, y, z]: P) -> P {
     [-z, y, x]
 }
+fn counter_pose(i: usize, key: f32, rising: bool) -> Option<Matrix> {
+    if !(243. ..=271.).contains(&key) {
+        return None;
+    }
+    let t = key - 243.;
+    let side = if i == 0 { -1. } else { 1. };
+    let base = blade_pose(i, 0., rising);
+    // A two-hand flourish: wind, cross on the authoritative contact frame,
+    // then follow through outward and recover. Mirror the two blade rolls.
+    let strike = pulse(t, 9., 8.);
+    let follow = pulse(t, 16., 9.);
+    let wind = pulse(t, 3., 3.);
+    let center = [
+        0.57 + 0.31 * strike + 0.08 * follow - 0.09 * wind,
+        -0.25 + 0.23 * strike + 0.055 * wind - 0.075 * follow + side * 0.035 * strike,
+        -0.20 + side * (0.36 - 0.24 * strike + 0.15 * follow + 0.08 * wind),
+    ];
+    let y = unit([
+        0.54 + 0.36 * strike,
+        0.79 - 0.36 * strike - 0.15 * follow,
+        side * (0.15 - 0.79 * strike + 0.37 * follow),
+    ]);
+    let raw = [0., 0., -side];
+    let x = unit(sub(raw, scale(y, dot(raw, y))));
+    let z = cross(x, y);
+    let roll = side * (1.55 * strike - 1.2 * follow);
+    let (sn, cs) = roll.sin_cos();
+    let x = add(scale(x, cs), scale(z, sn));
+    let mut m = [0.; 16];
+    sleeve_matrix(&mut m, x, y, cross(x, y), center);
+    let amount = smooth(t / 4.) * smooth((28. - t) / 5.);
+    Some(blend_pose(base, m, amount))
+}
+
 fn guard_pose(i: usize, key: f32, rising: bool) -> Option<Matrix> {
     let side = if i == 0 { -1. } else { 1. };
     let base = blade_pose(i, 0., rising);
@@ -204,7 +238,7 @@ fn chain_cast(i: usize, key: f32, rising: bool) -> (Matrix, Matrix) {
     // reach/timing curve remains shared with the simulation.
     let outbound = t <= clip.apex;
     let sweep = (std::f32::consts::PI * release).sin() * if outbound { 1. } else { -0.65 };
-    let catch = pulse(t, clip.catch, 2.5);
+    let catch = pulse(t, clip.catch, (clip.frames - clip.catch).min(2.5));
     hand[12] += 0.19 * release - 0.11 * wind - 0.065 * catch;
     hand[13] += 0.10 * release + 0.055 * sweep - 0.035 * catch;
     hand[14] -= side * (0.17 * release + 0.08 * sweep);
@@ -308,6 +342,7 @@ pub(super) fn render(out: &mut [f32]) -> Result<usize, ViewmodelError> {
         buf: &mut out[..end],
         used,
         pair_joint: None,
+        pair_digit: 0.,
     };
     let coat = Wolf.coat();
     for i in 0..2 {
@@ -378,14 +413,24 @@ pub(super) fn palette(key: f32, rising: bool, out: &mut [f32]) -> Result<(), Vie
         let (hand, blade, jaw) = if moon {
             let base = blade_pose(i, 0., rising);
             let pose = blend_pose(base, authored_pose(i, frame), entry);
-            (pose, pose, moon_quat(frame, i * 11 + 7))
+            let q = moon_quat(frame, i * 11 + 7);
+            let sign = if q[3] < 0. { -1. } else { 1. };
+            let jaw = normq([
+                q[0] * entry * sign,
+                q[1] * entry * sign,
+                q[2] * entry * sign,
+                1. + (q[3] * sign - 1.) * entry,
+            ]);
+            (pose, pose, jaw)
         } else if let Some(clip) = cast {
             let (hand, blade) = chain_cast(i, key, rising);
             let angle = 0.26 * clip.extension(key - clip.key as f32);
             (hand, blade, [0., 0., angle.sin(), angle.cos()])
         } else {
-            let pose = guard_pose(i, key, rising).unwrap_or_else(|| blade_pose(i, key, rising));
-            let angle = 0.18 * pulse(key, 171., 12.) + 0.24 * pulse(key, 225., 5.);
+            let pose = guard_pose(i, key, rising)
+                .or_else(|| counter_pose(i, key, rising))
+                .unwrap_or_else(|| blade_pose(i, key, rising));
+            let angle = 0.18 * pulse(key, 171., 12.) + 0.24 * pulse(key, 225., 3.);
             (pose, pose, [0., 0., angle.sin(), angle.cos()])
         };
         blades[i] = blade;
@@ -463,6 +508,11 @@ mod tests {
         let v = &out[..n * 36];
         assert!(v.iter().all(|x| x.is_finite()));
         for joint in HANDS {
+            for digit in [-1., -2.] {
+                assert!(v
+                    .chunks_exact(S)
+                    .any(|v| v[3] == joint as f32 && v[4] == digit && v[6] == -3.));
+            }
             assert!(v
                 .chunks_exact(S)
                 .any(|v| v[3] == joint as f32 && v[6] == -3.));
@@ -478,7 +528,7 @@ mod tests {
         );
         assert_eq!(v.chunks_exact(S).filter(|v| v[3] == -2.).count(), 270 * 3);
         let geometry = v.to_vec();
-        for k in 0..=948 {
+        for k in 0..=1004 {
             palette(k as f32 * 0.5, k % 2 == 0, &mut out).unwrap();
             assert_eq!(&out[..n * 36], &geometry);
             let m = &out[7208 * 36 + 3..];
@@ -549,6 +599,35 @@ mod tests {
             let recoil = guard_pose(i, 224., false).unwrap();
             assert!(locked[12] - recoil[12] > 0.1);
             assert!(locked[6] * if i == 0 { 1. } else { -1. } > 0.5);
+        }
+    }
+
+    #[test]
+    fn casts_guard_and_counter_finish_in_the_neutral_rig() {
+        use dungeon_core::klyki_cast::{FAR, QUICK};
+        let mut out = vec![0.; 7208 * 36 + META];
+        let start = out.len() - META;
+        for rising in [false, true] {
+            palette(0., rising, &mut out).unwrap();
+            let rest = out[start..].to_vec();
+            for (key, end) in [
+                (QUICK.key as f32, QUICK.key as f32 + QUICK.frames),
+                (FAR.key as f32, FAR.key as f32 + FAR.frames),
+                (TWIN.key as f32, TWIN.key as f32 + TWIN.frames),
+                (195., 221.),
+                (243., 271.),
+                (360., 450.),
+            ] {
+                for k in [key, end] {
+                    palette(k, rising, &mut out).unwrap();
+                    for (a, b) in rest.iter().zip(&out[start..]) {
+                        assert!(
+                            (a - b).abs() < 0.002,
+                            "discontinuity at key {k}: {a} vs {b}"
+                        );
+                    }
+                }
+            }
         }
     }
 

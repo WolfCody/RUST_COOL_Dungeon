@@ -26,3 +26,11 @@ Both show their own short red trail. Hold QUICK and tap FAR for the existing
 Blood Moon. Tap PARRY alone to raise the crossed guard, including a buffered
 guard after recall, a contact recoil and the existing successful riposte.
 The existing guard timing and gameplay counter rules remain authoritative.
+
+### Final presentation pass
+The GPU opens the actual low-poly wolf fingers and opposing thumbs using
+the live hilt-to-paw separation, and closes them at recall. No additional
+bone palette, geometry upload or JNI packet is needed. The counter has a
+mirrored two-hand follow-through aligned to the existing contact frame.
+The mobile HUD displays sickle/chain glyphs and reveals TWIN/MOON labels
+while QUICK is held, without changing the four-finger touch layout.
