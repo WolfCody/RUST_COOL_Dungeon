@@ -8,10 +8,12 @@ import numpy as np
 from render_night_score import OUT, PIECES, SR
 
 scenes = OUT.parents[1] / 'java/com/shatteredpixel/shatteredpixeldungeon/scenes'
-table = re.findall(r'"music/(\w+)\.ogg"', (scenes / 'FpsScore.java').read_text())
+entries = re.findall(r'"music/(\w+)\.(ogg|mka)"', (scenes / 'FpsScore.java').read_text())
+table = [name for name, _ in entries]
+extensions = dict(entries)
 assert len(table) == len(set(table)) == 36
 assert table[10:] == [p[0] for p in PIECES[9:]]
-assert all((OUT / (name+'.ogg')).is_file() for name in table)
+assert all((OUT / (name+'.'+extensions[name])).is_file() for name in table)
 tracks = set()
 for idx, (name, _, bpm, _, meter, *rest) in enumerate(PIECES):
     if idx < 9:
@@ -20,7 +22,8 @@ for idx, (name, _, bpm, _, meter, *rest) in enumerate(PIECES):
             assert name == "splice"  # archived master, excluded from the Android build
         else:
             assert f'music/{name}.ogg' in (scenes / (scene + 'Scene.java')).read_text()
-    pcm = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(OUT/(name+'.ogg')),
+    path = OUT / (name + '.' + extensions.get(name, 'ogg'))
+    pcm = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(path),
                                    '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-'])
     signal = np.frombuffer(pcm, '<f4').reshape(-1, 2)
     assert len(signal) > SR*35 and abs(signal).max() < 1 and signal.std() > .04, name
