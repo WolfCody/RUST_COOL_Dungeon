@@ -806,11 +806,13 @@ public final class RustFpsScene extends PixelScene {
     private String innOption(int action) {
         if (innConfirmFinish) return TownResident.innText(action == 0 ? "stay" : "finish");
         if (innStoryOpen) {
-            return TownResident.innText(action != 0 ? "finish"
-                    : talkingResident.innCanOfferRose() ? "offer" : "back");
+            if (action == 1) return talkingResident.innCanFinish()
+                    ? TownResident.innText("finish") : "";
+            return TownResident.innText(talkingResident.innCanOfferRose() ? "offer"
+                    : talkingResident.innCanReplayReunion() ? "replay" : "back");
         }
         if (action == 0) return TownResident.innText("rent", TownServices.INN_REST_PRICE);
-        return talkingResident.innCanFinish() ? TownResident.innText("story") : "";
+        return talkingResident.innCanDiscussRose() ? TownResident.innText("story") : "";
     }
 
     private void refreshInnPosition() {
@@ -828,7 +830,7 @@ public final class RustFpsScene extends PixelScene {
         if (innConfirmFinish) {
             if (action == 0) {
                 innConfirmFinish = false;
-                radioShopStatus = TownResident.innText("story_prompt");
+                radioShopStatus = talkingResident.innStoryStatus();
             } else if (talkingResident.finishInnStory()) {
                 // Save/rank only the explicit finish. The original SurfaceScene
                 // performs the existing win flow after it has been created.
@@ -848,8 +850,10 @@ public final class RustFpsScene extends PixelScene {
                         radioShopStatus = TownResident.innText("reunion_short");
                         playReunionVignette();
                     } else {
-                        radioShopStatus = TownResident.innText("rose_unavailable");
+                        radioShopStatus = talkingResident.innStoryStatus();
                     }
+                } else if (talkingResident.innCanReplayReunion()) {
+                    playReunionVignette();
                 } else {
                     innStoryOpen = false;
                     radioShopStatus = TownResident.innText("quiet", TownServices.INN_REST_PRICE);
@@ -858,9 +862,9 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
         if (action == 1) {
-            if (talkingResident.innCanFinish()) {
+            if (talkingResident.innCanDiscussRose()) {
                 innStoryOpen = true;
-                radioShopStatus = TownResident.innText("story_prompt");
+                radioShopStatus = talkingResident.innStoryStatus();
             }
             return;
         }
@@ -883,7 +887,11 @@ public final class RustFpsScene extends PixelScene {
         clearInputState();
         hideOverlayLabels();
         positionInteractionLabel(null);
-        reunionVignette = new WndRoseVignette(() -> reunionVignette = null);
+        reunionVignette = new WndRoseVignette(() -> {
+            reunionVignette = null;
+            clearInputState();
+            if (bridge != null) bridge.resetClock();
+        });
         addToFront(reunionVignette);
     }
 
