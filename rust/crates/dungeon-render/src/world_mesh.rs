@@ -282,7 +282,16 @@ pub fn build_campaign_grid_mesh_for_storey(
         })
         .collect::<Vec<_>>();
     let pits = tile_types.iter().map(|tile| *tile == 0).collect::<Vec<_>>();
-    let mut vertices = Vec::with_capacity(area.min(8_192) * 24 * WORLD_VERTEX_STRIDE);
+    // A flat dungeon's base geometry is two quads per non-wall cell and
+    // one per exposed edge. Estimate from the real layout, not the entire
+    // rectangular map. Extra decorations and height transitions can grow
+    // the vector normally. Keep the existing city estimate for global props.
+    let initial_vertices = if surface_town {
+        area.min(8_192) * 24
+    } else {
+        estimate_dungeon_vertices(width, height, &full_walls)
+    };
+    let mut vertices = Vec::with_capacity(initial_vertices * WORLD_VERTEX_STRIDE);
     let mut door_panels = Vec::with_capacity(area.min(64));
     let car_row = surface_car_row(width, height).filter(|&row| {
         depth == 0
@@ -596,10 +605,42 @@ pub fn build_campaign_grid_mesh_for_storey(
         }
     }
 
+    // The active session keeps this immutable mesh alongside the GLES VBO
+    // for context restoration. Release substantial spare capacity once, not
+    // while appending geometry and not every frame. Small maps avoid a resize.
+    const MIN_RECLAIM_FLOATS: usize = 128 * 1024 / core::mem::size_of::<f32>();
+    if vertices.capacity() - vertices.len() >= MIN_RECLAIM_FLOATS {
+        vertices.shrink_to_fit();
+    }
+
     Ok(WorldMesh {
         vertices,
         door_panels,
     })
+}
+
+/// Estimate only the common floor, ceiling and exposed wall geometry.
+/// Stop at the former initial-reserve ceiling; this is not a vertex limit.
+fn estimate_dungeon_vertices(width: usize, height: usize, walls: &[bool]) -> usize {
+    const RESERVE_LIMIT: usize = 8_192 * 24;
+    let mut vertices = 0;
+    for (y, row) in walls.chunks_exact(width).enumerate() {
+        for (x, &wall) in row.iter().enumerate() {
+            if wall {
+                continue;
+            }
+            let i = y * width + x;
+            let edges = usize::from(x == 0 || walls[i - 1])
+                + usize::from(x + 1 == width || walls[i + 1])
+                + usize::from(y == 0 || walls[i - width])
+                + usize::from(y + 1 == height || walls[i + width]);
+            vertices += (2 + edges) * 6;
+            if vertices >= RESERVE_LIMIT {
+                return RESERVE_LIMIT;
+            }
+        }
+    }
+    vertices
 }
 
 fn door_runs_along_y(
@@ -1858,6 +1899,74 @@ mod tests {
             solid[y * width + width - 1] = true;
         }
         solid
+    }
+
+    #[test]
+    fn sparse_levels_do_not_retain_capacity_for_solid_cells() {
+        let (width, height) = (64, 64);
+        let area = width * height;
+        let mut solid = vec![true; area];
+        let mut tiles = vec![4; area];
+        // A small room surrounded by otherwise completely solid tiles.
+        for y in 20..28 {
+            for x in 20..28 {
+                let i = y * width + x;
+                solid[i] = false;
+                tiles[i] = 1;
+            }
+        }
+        let floors = vec![0.; area];
+        let ceilings = vec![2.8; area];
+        let mesh = build_campaign_grid_mesh(
+            width,
+            height,
+            &solid,
+            &tiles,
+            &floors,
+            &ceilings,
+            &vec![None; area],
+            3,
+        )
+        .unwrap();
+        assert!(!mesh.is_empty());
+        assert!(mesh.vertices.capacity() <= 64 * 24 * WORLD_VERTEX_STRIDE);
+        assert!(mesh.door_panels.is_empty());
+
+        // No open cells means no geometry and no vertex allocation at all.
+        let empty = build_campaign_grid_mesh(
+            width,
+            height,
+            &vec![true; area],
+            &vec![4; area],
+            &floors,
+            &ceilings,
+            &vec![None; area],
+            3,
+        )
+        .unwrap();
+        assert!(empty.is_empty());
+        assert_eq!(empty.vertices.capacity(), 0);
+    }
+
+    #[test]
+    fn finished_large_mesh_releases_spare_vertex_capacity() {
+        let (width, height) = (64, 64);
+        let area = width * height;
+        let solid = open_room(width, height);
+        let tiles: Vec<_> = solid.iter().map(|&wall| if wall { 4 } else { 1 }).collect();
+        let mesh = build_campaign_grid_mesh(
+            width,
+            height,
+            &solid,
+            &tiles,
+            &vec![0.; area],
+            &vec![2.8; area],
+            &vec![None; area],
+            3,
+        )
+        .unwrap();
+        assert_eq!(mesh.vertex_count(), 47_616);
+        assert_eq!(mesh.vertices.capacity(), mesh.vertices.len());
     }
 
     #[test]
