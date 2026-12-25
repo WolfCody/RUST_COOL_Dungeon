@@ -75,6 +75,25 @@ public final class RoseQuest {
                 && (hero.roseQuestPhase() == RustRoseQuest.ASCENDED_WITH_ROSE || isReunited(hero));
     }
 
+    /** A hint can be shown to the actual rose owner before the final gate.
+     * It never opens the ending or advances the saved phase. */
+    public static boolean canDiscuss(Hero hero) {
+        return currentHero(hero) && (inReturnTown(hero)
+                || hero.belongings.getItem(DriedRose.class) != null);
+    }
+
+    /** Only the existing campaign conditions can unlock the reunion. */
+    public static String discussionHint(Hero hero) {
+        if (isReunited(hero)) return "reunion_short";
+        DriedRose rose = currentHero(hero) ? hero.belongings.getItem(DriedRose.class) : null;
+        if (rose == null) return "rose_missing";
+        if (rose.cursed) return "rose_cursed";
+        if (!RustRoseQuest.isRestoredRose(rose.level(), false)) return "rose_petals";
+        if (!Ghost.Quest.completed()) return "rose_ghost";
+        if (!inReturnTown(hero) || hero.belongings.getItem(Amulet.class) == null) return "rose_ascent";
+        return "story_prompt";
+    }
+
     public static boolean isReunited(Hero hero) {
         return hero != null && hero.roseQuestPhase() == RustRoseQuest.REUNITED;
     }

@@ -32,7 +32,7 @@ tests=(
     FpsTownArcadeTest
     FpsDreadScrollTest
     FpsCorrosiveGasPotionTest
-    FpsTavernWheelTest
+    FpsTavernWheelTest FpsRoseQuestTest
 )
 find core/src/main/java SPD-classes/src/main/java \
     -path '*/src/main/java/*' -name '*.java' \

@@ -185,6 +185,23 @@ public class TownResident extends NPC {
                 && RoseQuest.canReunite(Dungeon.hero);
     }
 
+    public boolean innCanDiscussRose() {
+        return contactedInn() != null && RoseQuest.canDiscuss(Dungeon.hero);
+    }
+
+    public boolean innCanReplayReunion() {
+        return contactedInn() != null && RoseQuest.isReunited(Dungeon.hero);
+    }
+
+    public String innStoryStatus() {
+        SurfaceTownLevel town = contactedInn();
+        if (town == null) return innText("room_busy");
+        if (RoseQuest.canReunite(Dungeon.hero) && !town.canHostReunion(Dungeon.hero.pos)) {
+            return innText("rose_room_busy");
+        }
+        return innText(RoseQuest.discussionHint(Dungeon.hero));
+    }
+
     public boolean innCanFinish() {
         return contactedInn() != null && RoseQuest.canFinishRun(Dungeon.hero);
     }
