@@ -6,7 +6,6 @@ on:
       - "android/**"
       - "rust/**"
       - "core/**"
-      - "rust/**"
       - "SPD-classes/**"
       - "services/**"
       - "build.gradle"
@@ -22,6 +21,7 @@ on:
       - "tools/test_fps_hud_layout.sh"
       - "tools/check_fps_sprite_atlases.py"
       - "tools/check_apk_memory_waves.py"
+      - "tools/check_apk_jni.py"
   push:
     branches:
       - main0
@@ -29,10 +29,8 @@ on:
       - "android/**"
       - "rust/**"
       - "core/**"
-      - "rust/**"
       - "SPD-classes/**"
       - "services/**"
-      - "rust/**"
       - "build.gradle"
       - "settings.gradle"
       - "gradle/**"
@@ -46,6 +44,7 @@ on:
       - "tools/test_fps_hud_layout.sh"
       - "tools/check_fps_sprite_atlases.py"
       - "tools/check_apk_memory_waves.py"
+      - "tools/check_apk_jni.py"
   workflow_dispatch:
 
 permissions:
@@ -80,10 +79,9 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: "platform-tools"
-
-      - name: Install compile SDK, build tools and NDK
-        run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "ndk;27.2.12479018"
+          # Match the hosted runner's Android command-line tools 20.0.
+          cmdline-tools-version: "14742923"
+          packages: "platform-tools platforms;android-37.0 build-tools;36.0.0 ndk;27.2.12479018"
 
       - name: Set up Rust Android targets
         uses: dtolnay/rust-toolchain@stable
@@ -101,7 +99,7 @@ jobs:
           for attempt in 1 2 3; do
             log_file="$(mktemp)"
             set +e
-            ./gradlew --no-daemon --stacktrace :core:testCampaignJni :android:assembleDebug 2>&1 | tee "$log_file"
+            ./gradlew --no-daemon --warning-mode all --stacktrace :core:testCampaignJni :android:assembleDebug 2>&1 | tee "$log_file"
             status=${PIPESTATUS[0]}
             set -e
 
@@ -140,7 +138,7 @@ jobs:
           done
 
       - name: Upload Android debug APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: rust-cool-dungeon-debug-apk
           path: android/build/outputs/apk/debug/*.apk
@@ -182,7 +180,7 @@ jobs:
 
       - name: Upload both signed APKs and their checksums
         if: env.ORG_GRADLE_PROJECT_wolfPreview == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: verified-preview
           path: preview/

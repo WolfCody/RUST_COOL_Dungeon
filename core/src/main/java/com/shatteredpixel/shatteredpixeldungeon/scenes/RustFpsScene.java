@@ -2,13 +2,8 @@ package com.shatteredpixel.shatteredpixeldungeon.scenes;
 import com.shatteredpixel.shatteredpixeldungeon.items.quest.CeremonialCandle;
 import com.watabou.noosa.Gizmo;
 import com.shatteredpixel.shatteredpixeldungeon.QuickSlot;
-import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.files.FileHandle;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.audio.Sound;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputAdapter;
 import com.badlogic.gdx.graphics.Color;
@@ -632,7 +627,7 @@ public final class RustFpsScene extends PixelScene {
                 Statistics.dzekFreed, Dungeon.hero.heroClass.operatorId);
         scene.radioShopStatus = scene.archive.notice;
         if (scene.frameLayer != null) {
-            scene.frameLayer.playRadioStatic();
+            scene.frameLayer.radioStatic.play();
         }
     }
 
@@ -995,7 +990,7 @@ public final class RustFpsScene extends PixelScene {
         talkingResident = null;
         setInventoryOpen(false);
         if (frameLayer != null) {
-            frameLayer.stopRadioStatic();
+            frameLayer.radioStatic.stop();
         }
     }
 
@@ -6512,10 +6507,9 @@ public final class RustFpsScene extends PixelScene {
         private final Texture inventoryIcons = loadTavernIcon("sprites/rust_item_icons.png");
         private final Texture watchIcons = loadTavernIcon(WatchIcons.PATH);
         private final Texture wf516Icon = loadTavernIcon(Assets.Sprites.WF516_PACK);
-        private final Texture radioTexture = createRadioTexture();
-        private final Texture tavernAleIcon = loadTavernIcon("sprites/tavern_ale.png");
-        private final Texture tavernWolfIcon = loadTavernIcon("sprites/tavern_green_wolf.png");
-        private final Sound radioStaticSound = createRadioStaticSound();
+        private final Texture tavernAleIcon = inventoryIcons != null ? null : loadTavernIcon("sprites/tavern_ale.png");
+        private final Texture tavernWolfIcon = inventoryIcons != null ? null : loadTavernIcon("sprites/tavern_green_wolf.png");
+        private final FpsRadioStatic radioStatic = FpsRadioStatic.load();
 
 
 
@@ -6552,16 +6546,10 @@ public final class RustFpsScene extends PixelScene {
                 slotNumbers[slot] = Integer.toString(slot + 1);
             }
 
-            Texture healthIcon = null;
-            try {
-                healthIcon = new Texture(Gdx.files.internal(FpsHudLayout.HEALTH_ICON_ASSET));
-                healthIcon.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-            } catch (RuntimeException ignored) {
-                // The procedural Rust mesh is independent of the historical fallback icon.
-            }
-            wolfHealthIcon = healthIcon;
             wolfHealthVertices = bridge == null ? RustFpsBridge.wolfHealthMesh(wolfHealthMesh)
                     : bridge.operatorHealthMesh(wolfHealthMesh);
+            wolfHealthIcon = wolfHealthVertices == 0
+                    ? loadHudIcon(FpsHudLayout.HEALTH_ICON_ASSET, Texture.TextureFilter.Linear) : null;
             com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.FpsFrameLayer: constructing FpsGpuRenderer");
             gpuRenderer = new FpsGpuRenderer(activeLevelSnapshot, bridge != null && bridge.moonBossFrame() != null, bridge != null && bridge.usesBlackWolfDzek());
             com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.FpsFrameLayer: FpsGpuRenderer ready");
@@ -7146,6 +7134,8 @@ public final class RustFpsScene extends PixelScene {
                     & RustFpsBridge.EVENT_WEAPON_JAMMED) != 0);
             boolean light = state[RustFpsBridge.FLASHLIGHT_ON] > 0.5f;
             int magazine = (int)state[RustFpsBridge.MAGAZINE];
+            int reserve = (int)state[RustFpsBridge.RESERVE_AMMO];
+            FpsHudText.Ammo ammoStatus = FpsHudText.ammo(blade, reloading, jammed, magazine, reserve);
             int parryState = (int)state[RustFpsBridge.PARRY_STATUS];
 
             shapes.begin(ShapeRenderer.ShapeType.Filled);
@@ -7176,7 +7166,7 @@ public final class RustFpsScene extends PixelScene {
                         : katanaEquipped() ? katanaThrust : bladeHeavy, resized);
                 bladeCaption(2, pads.primary, klyki ? klykiCut : katanaEquipped() ? katanaCut : bladeSweep, resized);
             } else {
-                drawFieldButton(shapes, pads.secondary, width, height, jammed || magazine <= 5, reloading);
+                drawFieldButton(shapes, pads.secondary, width, height, ammoStatus.reloadHint, reloading);
                 drawFieldButton(shapes, pads.primary, width, height, true, fireInput.touchHeld());
                 if (showParry()) {
                     drawFieldButton(shapes, pads.parry, width, height,
@@ -7213,20 +7203,17 @@ public final class RustFpsScene extends PixelScene {
                 batch.draw(wolfHealthIcon, box.x(width) + gap, box.bottom(height) + gap, icon, icon);
             }
             font.setColor(0.91f, 0.89f, 0.81f, 1.0f);
-            int reserve = (int)state[RustFpsBridge.RESERVE_AMMO];
             font.getData().setScale(uiScale * 0.80f);
             if (readouts != null) {
                 FpsHudLayout.Rect ammo = readouts.ammo;
-                boolean low = magazine <= 5 && reserve > 0;
                 font.getData().setScale(Math.min(uiScale * .63f, ammo.w(width) / 52f));
                 font.setColor(.72f, .80f, .77f, 1f);
-                String heading = reloading ? "LOAD" : jammed ? "JAM" : !low ? "AMMO"
-                        : magazine == 0 ? "EMPTY" : "LOW";
+                String heading = ammoStatus.heading;
                 drawLabel(batch, font, heading, ammo.x(width),
                         ammo.bottom(height) + ammo.h(height) * .82f, ammo.w(width), Align.center);
                 CharSequence count = hudText.counter("", magazine, reserve, reserve >= 65_000);
                 font.getData().setScale(Math.min(uiScale, ammo.w(width) / (9f * count.length())));
-                if (low || jammed) font.setColor(1f, .57f, .32f, 1f);
+                if (ammoStatus.warning != null) font.setColor(1f, .57f, .32f, 1f);
                 else font.setColor(1f, .88f, .63f, 1f);
                 drawLabel(batch, font, count, ammo.x(width),
                         ammo.bottom(height) + ammo.h(height) * .53f, ammo.w(width), Align.center);
@@ -7352,12 +7339,12 @@ public final class RustFpsScene extends PixelScene {
             if (readouts != null || pads.bladeStick != null) {
                 float scale = Math.min(uiScale * .69f, pads.jump.w(width) / 55f);
                 font.getData().setScale(scale);
-                if (!blade) drawIndexCaption("FIRE", pads.primary, width, height);
+                if (!blade) drawIndexCaption(ammoStatus.fireLabel(), pads.primary, width, height);
                 font.setColor(.69f, .97f, .87f, 1f);
                 drawIndexCaption("JUMP", pads.jump, width, height);
                 font.getData().setScale(uiScale);
             } else {
-                if (!blade) drawLabel(batch, font, "FIRE", pads.primary, width, height);
+                if (!blade) drawLabel(batch, font, ammoStatus.fireLabel(), pads.primary, width, height);
                 drawLabel(batch, font, "JUMP", pads.jump, width, height);
             }
 
@@ -7370,14 +7357,14 @@ public final class RustFpsScene extends PixelScene {
                         : "boss_goo_charge";
                 positionOverlayLabel(6, Messages.get(RustFpsScene.class, key),
                         blade || pads.clawPacket != null ? pads.feedback : bossLane);
-            } else if (jammed && !reloading) {
-                message = "STOPPAGE / RELOAD";
+            } else if (ammoStatus == FpsHudText.Ammo.JAM) {
+                message = ammoStatus.warning;
             } else if (reloading && readouts == null) {
                 message = "RELOADING";
             } else if (fpsHudFeedback != null && fpsHudFeedbackSeconds > 0.0f) {
                 positionOverlayLabel(6, fpsHudFeedback, pads.feedback);
-            } else if (readouts == null && magazine <= 5 && reserve > 0) {
-                message = magazine <= 0 ? "MAGAZINE EMPTY" : "LOW AMMO";
+            } else if (readouts == null || ammoStatus == FpsHudText.Ammo.DRY) {
+                message = ammoStatus.warning;
             }
             if (message != null) {
                 font.setColor(1f, .79f, .49f, 1f);
@@ -7472,116 +7459,6 @@ public final class RustFpsScene extends PixelScene {
                         width * 0.28f, height * 0.294f, width * 0.42f, Align.center);
             }
             targetFont.getData().setScale(oldScale);
-        }
-
-        private Texture createRadioTexture() {
-            Pixmap pixmap = new Pixmap(64, 96, Pixmap.Format.RGBA8888);
-            pixmap.setColor(0.012f, 0.015f, 0.018f, 1.0f);
-            pixmap.fill();
-            pixmap.setColor(0.075f, 0.083f, 0.082f, 1.0f);
-            pixmap.fillRectangle(8, 10, 48, 78);
-            pixmap.setColor(0.28f, 0.27f, 0.23f, 1.0f);
-            pixmap.drawRectangle(8, 10, 48, 78);
-            pixmap.setColor(0.025f, 0.040f, 0.034f, 1.0f);
-            pixmap.fillRectangle(14, 16, 36, 30);
-            pixmap.setColor(0.38f, 0.42f, 0.33f, 1.0f);
-            pixmap.drawRectangle(14, 16, 36, 30);
-            // Tiny angular wolf mark: pointed ears, broad cheek silhouette and red eyes.
-            pixmap.setColor(0.11f, 0.13f, 0.12f, 1.0f);
-            pixmap.fillTriangle(21, 34, 24, 20, 31, 32);
-            pixmap.fillTriangle(33, 32, 41, 20, 44, 34);
-            pixmap.fillTriangle(21, 31, 43, 31, 32, 42);
-            pixmap.fillTriangle(24, 32, 40, 32, 32, 44);
-            pixmap.setColor(0.72f, 0.07f, 0.055f, 1.0f);
-            pixmap.drawPixel(28, 34);
-            pixmap.drawPixel(36, 34);
-            pixmap.setColor(0.20f, 0.22f, 0.20f, 1.0f);
-            pixmap.fillRectangle(17, 51, 30, 5);
-            pixmap.fillRectangle(17, 59, 21, 3);
-            pixmap.setColor(0.48f, 0.12f, 0.08f, 1.0f);
-            pixmap.fillRectangle(17, 68, 8, 5);
-            pixmap.setColor(0.19f, 0.20f, 0.19f, 1.0f);
-            pixmap.fillRectangle(29, 68, 8, 5);
-            pixmap.fillRectangle(41, 68, 6, 5);
-            pixmap.setColor(0.08f, 0.09f, 0.09f, 1.0f);
-            pixmap.fillRectangle(15, 78, 34, 5);
-            pixmap.setColor(0.44f, 0.40f, 0.32f, 1.0f);
-            pixmap.drawRectangle(15, 78, 34, 5);
-            // Antenna and side control.
-            pixmap.setColor(0.20f, 0.21f, 0.20f, 1.0f);
-            pixmap.drawLine(46, 12, 55, 2);
-            pixmap.fillCircle(55, 2, 2);
-            pixmap.fillCircle(55, 52, 4);
-            pixmap.setColor(0.62f, 0.08f, 0.06f, 1.0f);
-            pixmap.fillCircle(55, 64, 2);
-            Texture texture = new Texture(pixmap);
-            texture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
-            pixmap.dispose();
-            return texture;
-        }
-
-        private Sound createRadioStaticSound() {
-            try {
-                FileHandle file = Gdx.files.local("wolf_radio_static.wav");
-                if (!file.exists()) {
-                    file.writeBytes(buildRadioStaticWave(), false);
-                }
-                return Gdx.audio.newSound(file);
-            } catch (Exception error) {
-                
-                return null;
-            }
-        }
-
-        private byte[] buildRadioStaticWave() {
-            final int sampleRate = 22050;
-            final int sampleCount = sampleRate * 4 / 5;
-            final int dataBytes = sampleCount * 2;
-            ByteBuffer wave = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN);
-            wave.put("RIFF".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
-            wave.putInt(36 + dataBytes);
-            wave.put("WAVE".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
-            wave.put("fmt ".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
-            wave.putInt(16);
-            wave.putShort((short)1);
-            wave.putShort((short)1);
-            wave.putInt(sampleRate);
-            wave.putInt(sampleRate * 2);
-            wave.putShort((short)2);
-            wave.putShort((short)16);
-            wave.put("data".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
-            wave.putInt(dataBytes);
-
-            int seed = 0x62D3A41B;
-            float low = 0.0f;
-            for (int i = 0; i < sampleCount; i++) {
-                seed ^= seed << 13;
-                seed ^= seed >>> 17;
-                seed ^= seed << 5;
-                float white = ((seed & 0xffff) / 32767.5f) - 1.0f;
-                low += 0.19f * (white - low);
-                float hiss = (white - low) * 0.72f + white * 0.12f;
-                float crackle = ((i % 6200) < 26)
-                        ? (((seed >>> 8) & 0xffff) / 32767.5f - 1.0f) * 0.34f : 0.0f;
-                float flutter = 0.78f + 0.12f * (float)Math.sin(i * 0.00148f)
-                        + 0.08f * (float)Math.sin(i * 0.00331f + 0.7f);
-                float edge = Math.min(1.0f, Math.min(i / 240.0f, (sampleCount - 1 - i) / 240.0f));
-                float sample = Math.max(-0.95f, Math.min(0.95f, (hiss + crackle) * flutter * edge));
-                wave.putShort((short)Math.round(sample * 24500.0f));
-            }
-            return wave.array();
-        }
-
-        private void playRadioStatic() {
-            if (radioStaticSound != null) {
-                radioStaticSound.loop(0.42f);
-            }
-        }
-
-        private void stopRadioStatic() {
-            if (radioStaticSound != null) {
-                radioStaticSound.stop();
-            }
         }
 
         // Preserve the first seven FPS slots. Campaign art is packed separately
@@ -7956,12 +7833,18 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private Texture loadTavernIcon(String path) {
+            return loadHudIcon(path, Texture.TextureFilter.Nearest);
+        }
+
+        private Texture loadHudIcon(String path, Texture.TextureFilter filter) {
+            Texture texture = null;
             try {
-                Texture texture = new Texture(Gdx.files.internal(path));
-                texture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+                texture = new Texture(Gdx.files.internal(path));
+                texture.setFilter(filter, filter);
                 return texture;
             } catch (RuntimeException error) {
-                Gdx.app.error("RustFpsScene", "Missing tavern icon: " + path, error);
+                if (texture != null) texture.dispose();
+                Gdx.app.error("RustFpsScene", "Could not load HUD icon " + path, error);
                 return null;
             }
         }
@@ -8101,14 +7984,12 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private void disposeRadioUi() {
-            stopRadioStatic();
-            radioTexture.dispose();
+            radioStatic.close();
             if (inventoryIcons != null) inventoryIcons.dispose();
             if (watchIcons != null) watchIcons.dispose();
             if (wf516Icon != null) wf516Icon.dispose();
             if (tavernAleIcon != null) tavernAleIcon.dispose();
             if (tavernWolfIcon != null) tavernWolfIcon.dispose();
-            radioStaticSound.dispose();
             radioUiFont.dispose();
             radioUiShapes.dispose();
             radioUiBatch.dispose();
@@ -8346,12 +8227,12 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public void destroy() {
-        if (frameLayer != null) {
-            frameLayer.disposeRadioUi();
-        }
-
             try {
-                gpuRenderer.close();
+                try {
+                    disposeRadioUi();
+                } finally {
+                    gpuRenderer.close();
+                }
             } finally {
                 try {
                     font.dispose();

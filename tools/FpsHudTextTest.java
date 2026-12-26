@@ -5,6 +5,19 @@ import java.util.Locale;
 final class FpsHudTextTest {
     public static void main(String[] args) {
         FpsHudText text = new FpsHudText();
+        for (int mag = 0; mag <= 30; mag++) {
+            for (int reserve : new int[]{0, 1, 30, 65535}) {
+                FpsHudText.Ammo status = FpsHudText.ammo(false, false, false, mag, reserve);
+                check(mag == 0 ? (reserve == 0 ? "DRY" : "EMPTY")
+                        : reserve == 0 ? "LAST" : mag <= 5 ? "LOW" : "AMMO", status.heading);
+                check(mag == 0 && reserve == 0 ? "DRY" : "FIRE", status.fireLabel());
+                if (status.reloadHint != (mag <= 5 && reserve > 0)) throw new AssertionError();
+                check("AMMO", FpsHudText.ammo(true, false, false, mag, reserve).heading);
+                check("LOAD", FpsHudText.ammo(false, true, true, mag, reserve).heading);
+                check("JAM", FpsHudText.ammo(false, false, true, mag, reserve).heading);
+            }
+        }
+        check("NO AMMO / SWAP", FpsHudText.ammo(false, false, false, 0, 0).warning);
         check("01", text.packIndex(1));
         check("10", text.packIndex(10));
         check("123", text.packIndex(123));

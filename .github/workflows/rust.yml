@@ -85,5 +85,11 @@ jobs:
         working-directory: rust
         run: cargo test --locked --release -p dungeon-core --lib fracture_workload_bench -- --ignored --nocapture
 
+      - name: Set up the Android project's JDK for JNI tests
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - name: Test Java and Rust frame exchange on Linux
         run: bash tools/test_wolf_jni.sh

@@ -230,7 +230,8 @@ tasks.register('buildRustAndroid', Exec) {
     workingDir file("${rootProject.projectDir}/rust")
     inputs.files fileTree("${rootProject.projectDir}/rust") {
         exclude "target/**"
-        include "**/*.rs", "**/Cargo.toml", "Cargo.lock", "crates/dungeon-render/assets/models/**/*.bin"
+        // Track all compile-time inputs, including OBJ, materials and baked arms.
+        include "**/*.rs", "**/Cargo.toml", "Cargo.lock", "crates/dungeon-render/assets/models/**"
     }
     inputs.property("targetAbis", targetAbis)
     outputs.dir rustJniLibsDir

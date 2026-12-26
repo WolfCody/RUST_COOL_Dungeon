@@ -58,21 +58,30 @@ impl FixedStepClock {
 
         let accepted = frame_seconds.min(self.max_frame_seconds);
         let mut dropped = frame_seconds - accepted;
+        let carried = self.accumulator;
         self.accumulator += accepted;
 
-        let available_steps = (self.accumulator / self.step_seconds).floor() as u64;
-        let fixed_steps = available_steps.min(u64::from(self.max_steps_per_frame)) as u32;
-        self.accumulator -= f64::from(fixed_steps) * self.step_seconds;
-
-        if available_steps > u64::from(fixed_steps) {
-            let retained_fraction = self.accumulator.rem_euclid(self.step_seconds);
-            dropped += self.accumulator - retained_fraction;
-            self.accumulator = retained_fraction;
+        // Split once, before applying the catch-up budget. Taking a remainder
+        // after subtracting the budget can retain an entire extra tick when
+        // the elapsed time is an exact multiple (e.g. 75 ms at 120 Hz).
+        let available = (self.accumulator / self.step_seconds).floor();
+        let fixed_steps = available.min(f64::from(self.max_steps_per_frame)) as u32;
+        let remainder = if available.is_finite() {
+            self.accumulator - available * self.step_seconds
+        } else {
+            self.accumulator % self.step_seconds
+        };
+        self.accumulator = remainder.clamp(0.0, self.step_seconds);
+        if available > f64::from(fixed_steps) {
+            dropped +=
+                accepted - f64::from(fixed_steps) * self.step_seconds + carried - self.accumulator;
         }
 
+        // Conversion to f32 can round a legitimate near-one fraction to 1.
+        let alpha = (self.accumulator / self.step_seconds) as f32;
         Ok(FrameAdvance {
             fixed_steps,
-            interpolation_alpha: (self.accumulator / self.step_seconds) as f32,
+            interpolation_alpha: alpha.min(f32::from_bits(1.0_f32.to_bits() - 1)),
             dropped_seconds: dropped,
         })
     }
@@ -116,6 +125,65 @@ mod tests {
         assert_eq!(frame.fixed_steps, 8);
         assert!(frame.dropped_seconds >= 0.4);
         assert!((0.0..1.0).contains(&frame.interpolation_alpha));
+    }
+
+    #[test]
+    fn exact_stall_does_not_leave_a_phantom_tick() {
+        let mut clock = FixedStepClock::new(120, 0.25, 8).unwrap();
+        for ticks in 9..=30 {
+            let frame = clock.advance(f64::from(ticks) / 120.0).unwrap();
+            assert_eq!(frame.fixed_steps, 8);
+            assert!(frame.interpolation_alpha < 1e-6, "{ticks}: {frame:?}");
+            assert!((frame.dropped_seconds - f64::from(ticks - 8) / 120.).abs() < 1e-12);
+            assert_eq!(clock.advance(1. / 240.).unwrap().fixed_steps, 0);
+            clock.reset();
+        }
+    }
+
+    #[test]
+    fn variable_frames_conserve_time_and_keep_alpha_below_one() {
+        for rate in [30, 60, 90, 120, 144] {
+            let mut clock = FixedStepClock::new(rate, 0.25, 8).unwrap();
+            for i in 0..3000 {
+                let delta = f64::from(i * 73 % 500) * 0.001;
+                let total = delta + clock.accumulator;
+                let f = clock.advance(delta).unwrap();
+                assert!((0.0..1.0).contains(&f.interpolation_alpha));
+                assert!(f.fixed_steps <= 8 && f.dropped_seconds >= 0.);
+                let accounted = f64::from(f.fixed_steps) * clock.step_seconds()
+                    + clock.accumulator
+                    + f.dropped_seconds;
+                assert!((accounted - total).abs() < 1e-12);
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_limits_have_actionable_errors() {
+        let bad_rate = FixedStepClock::new(0, 0.25, 8).unwrap_err();
+        assert_eq!(bad_rate, ClockError::InvalidRate);
+        assert!(bad_rate.to_string().contains("rate"));
+        for (limit, steps) in [(0.0, 1), (f64::INFINITY, 1), (0.25, 0)] {
+            let error = FixedStepClock::new(120, limit, steps).unwrap_err();
+            assert_eq!(error, ClockError::InvalidLimits);
+            assert!(error.to_string().contains("limits"));
+        }
+        assert!(ClockError::InvalidDelta.to_string().contains("delta"));
+    }
+
+    #[test]
+    fn very_long_pause_and_almost_complete_tick_stay_bounded() {
+        let mut clock = FixedStepClock::new(120, f64::MAX, 8).unwrap();
+        let pause = clock.advance(f64::MAX).unwrap();
+        assert_eq!(pause.fixed_steps, 8);
+        assert!(pause.dropped_seconds.is_finite());
+        assert!((0.0..1.0).contains(&pause.interpolation_alpha));
+        clock.reset();
+        let step = clock.step_seconds();
+        let almost = clock.advance(step * (1. - 1e-10)).unwrap();
+        assert_eq!(almost.fixed_steps, 0);
+        assert!(almost.interpolation_alpha < 1.);
+        assert_eq!(clock.advance(step * 2e-10).unwrap().fixed_steps, 1);
     }
 
     #[test]

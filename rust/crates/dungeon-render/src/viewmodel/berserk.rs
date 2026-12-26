@@ -3,11 +3,8 @@
 use super::{ViewmodelError, GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE};
 
 pub(super) const TRIANGLES: usize = 7_208;
-const STRIDE: usize = 14;
 const JOINTS: usize = 9;
 const KEYS: usize = 272;
-const VERTICES: &[u8; TRIANGLES * 3 * STRIDE] =
-    include_bytes!("../../assets/models/berserk/vertices.bin");
 const POSES: &[u8; KEYS * JOINTS * 12 * 4] =
     include_bytes!("../../assets/models/berserk/poses.bin");
 
@@ -51,7 +48,7 @@ pub(super) fn render(out: &mut [f32]) -> Result<usize, ViewmodelError> {
     out[SIZE..].fill(0.);
     for (v, src) in out[..SIZE]
         .chunks_exact_mut(GPU_VIEWMODEL_VERTEX_STRIDE)
-        .zip(VERTICES.chunks_exact(STRIDE))
+        .zip(crate::packed_mesh::SWORD.vertices())
     {
         let pos = |i: usize| f32::from(i16::from_le_bytes([src[i], src[i + 1]])) / 16384.;
         let uv = |i: usize| f32::from(u16::from_le_bytes([src[i], src[i + 1]])) / 65536.;

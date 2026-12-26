@@ -22,7 +22,7 @@ tests=(
     FpsTitleNavigationTest
     FpsSpectatorFlightTest
     FpsWorldUploadTest
-    FpsContainerMeshTest
+    FpsContainerMeshTest FpsResourceTest
     FpsSnapshotReuseTest
     FpsRedMoonTest
     FpsRedMoonHudTest

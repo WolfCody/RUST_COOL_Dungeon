@@ -9,6 +9,7 @@ const FLIGHT_SPEED: f32 = 2.4;
 const MAX_FRAME_SECONDS: f32 = 0.064;
 const STRIDE: usize = 12;
 const TRIANGLES: usize = 7318;
+#[cfg(test)]
 const BODY: &[u8; 8 + TRIANGLES * 30] = include_bytes!("../assets/models/black_Wolf_Dzek/body.bin");
 const BODY_SCALE: f32 = 0.52;
 static VERTICES: OnceLock<Vec<f32>> = OnceLock::new();
@@ -17,10 +18,10 @@ static VERTICES: OnceLock<Vec<f32>> = OnceLock::new();
 pub fn body_vertices() -> &'static [f32] {
     VERTICES.get_or_init(|| {
         let mut out = Vec::with_capacity(TRIANGLES * 3 * STRIDE);
-        for triangle in BODY[8..].chunks_exact(30) {
+        for triangle in crate::packed_mesh::BODY.triangles() {
             let mut positions = [[0.; 3]; 3];
             let mut uv = [[0.; 2]; 3];
-            for (i, v) in triangle.chunks_exact(10).enumerate() {
+            for (i, v) in triangle.into_iter().enumerate() {
                 for axis in 0..3 {
                     positions[i][axis] =
                         f32::from(i16::from_le_bytes([v[axis * 2], v[axis * 2 + 1]])) / 8192.;

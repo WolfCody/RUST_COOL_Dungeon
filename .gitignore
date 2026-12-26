@@ -18,3 +18,10 @@ local.properties
 #intellij project files
 *.iml
 *.idea
+
+# Native workspace outputs
+/rust/target/
+/standalone/target/
+
+# Local script caches
+__pycache__/
