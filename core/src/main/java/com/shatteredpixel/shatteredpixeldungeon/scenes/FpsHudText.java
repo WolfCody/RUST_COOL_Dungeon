@@ -7,6 +7,40 @@ import java.util.Locale;
  * synchronously. Never retain a result for an overlay or across another call.
  */
 final class FpsHudText {
+    // Static labels keep the compact pad and the original HUD in sync without
+    // new strings per frame. Jam clearance works even with an empty reserve.
+    enum Ammo {
+        READY("AMMO", null, false),
+        LOAD("LOAD", null, false),
+        JAM("JAM", "STOPPAGE / RELOAD", true),
+        LOW("LOW", "LOW AMMO", true),
+        EMPTY("EMPTY", "MAGAZINE EMPTY", true),
+        LAST("LAST", "LAST MAGAZINE", false),
+        DRY("DRY", "NO AMMO / SWAP", false);
+
+        final String heading, warning;
+        final boolean reloadHint;
+
+        Ammo(String heading, String warning, boolean reloadHint) {
+            this.heading = heading;
+            this.warning = warning;
+            this.reloadHint = reloadHint;
+        }
+
+        String fireLabel() {
+            return this == DRY ? "DRY" : "FIRE";
+        }
+    }
+
+    static Ammo ammo(boolean blade, boolean reloading, boolean jammed, int magazine, int reserve) {
+        if (blade) return Ammo.READY;
+        if (reloading) return Ammo.LOAD;
+        if (jammed) return Ammo.JAM;
+        if (magazine <= 0) return reserve <= 0 ? Ammo.DRY : Ammo.EMPTY;
+        if (reserve <= 0) return Ammo.LAST;
+        return magazine <= 5 ? Ammo.LOW : Ammo.READY;
+    }
+
     private final StringBuilder buffer = new StringBuilder(96);
 
     StringBuilder begin() {

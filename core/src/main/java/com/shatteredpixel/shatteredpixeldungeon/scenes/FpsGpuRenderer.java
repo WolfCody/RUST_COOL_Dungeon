@@ -1093,9 +1093,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 -1.0f,  1.0f, 0.0f, 1.0f
         });
 
-        com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating GPU meshes");
-        enemyMesh = createDynamicWorldMesh(MAX_ENEMY_VERTICES);
-        itemMesh = createDynamicWorldMesh(MAX_ITEM_VERTICES);
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: constructor complete");
     }
 
@@ -1223,12 +1220,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
                 float worldFlash = flash;
                 Vector3 worldLight = flashPosition;
-                if (!inCabin && bridge.sceneFxVisible() && vehicleFrame == null) {
-                    prepareSceneFx(bridge);
-                    if (sceneFx[4] > 0f && sceneFx[5] == 0f) {
-                        worldLight = pulseCenter.set(sceneFx[0], sceneFx[1], sceneFx[2]);
-                        worldFlash = sceneFx[4] * sceneFx[4];
-                    }
+                boolean hasFx = !inCabin && vehicleFrame == null && bridge.sceneFxVisible()
+                        && prepareSceneFx(bridge);
+                if (hasFx && sceneFx[4] > 0f && sceneFx[5] == 0f) {
+                    worldLight = pulseCenter.set(sceneFx[0], sceneFx[1], sceneFx[2]);
+                    worldFlash = sceneFx[4] * sceneFx[4];
                 }
                 if (redMoon) {
                     float[] frame = bridge.moonBossFrame();
@@ -1256,7 +1252,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                         flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
                 drawWorldMesh(itemMesh, itemVertexCount, worldCamera, worldLight, worldFlash,
                         flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
-                if (!inCabin && bridge.sceneFxVisible() && vehicleFrame == null) {
+                if (hasFx) {
                     drawThrowable(flashlightIntensity);
                 }
                 drawRatBillboards(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
@@ -1357,12 +1353,27 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     private int sceneFxFloats;
 
-    private void prepareSceneFx(RustFpsBridge bridge) {
+    // Zero may mean a fresh grenade pose with no trail yet, or a native
+    // early return that did not touch the buffer. Invalidate just the header.
+    private boolean prepareSceneFx(RustFpsBridge bridge) {
         if (sceneFx == null) sceneFx = new float[(1 + FX_CAPACITY) * STRIDE];
+        sceneFx[0] = Float.NaN;
         sceneFxFloats = bridge.copySceneFx(sceneFx);
-        if (sceneFxFloats <= 0) return;
-        if (sceneFxMesh == null) sceneFxMesh = createDynamicWorldMesh(FX_CAPACITY);
-        uploadVertices(sceneFxMesh, sceneFx, STRIDE, sceneFxFloats);
+        if (!validSceneFx(sceneFx, sceneFxFloats)) return false;
+        if (sceneFxFloats > 0) {
+            sceneFxMesh = ensureBatch(sceneFxMesh, sceneFxFloats / STRIDE, FX_CAPACITY);
+            uploadVertices(sceneFxMesh, sceneFx, STRIDE, sceneFxFloats);
+        }
+        return true;
+    }
+
+    static boolean validSceneFx(float[] data, int count) {
+        if (count < 0 || count > FX_CAPACITY * STRIDE || count % (3 * STRIDE) != 0
+                || data.length < STRIDE + count) return false;
+        for (int i = 0; i < 6; i++) {
+            if (Float.isNaN(data[i]) || Float.isInfinite(data[i])) return false;
+        }
+        return true;
     }
 
     private void drawThrowable(float lamp) {
@@ -1387,7 +1398,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     private void drawCabin(RustFpsBridge bridge, int height) {
-        prepareSceneFx(bridge);
+        if (!prepareSceneFx(bridge) || sceneFxFloats == 0) return;
         cabinCamera.viewportWidth = sceneWidth;
         cabinCamera.viewportHeight = height;
         cabinCamera.fieldOfView = 74f;
@@ -3758,7 +3769,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (itemVertexCount > MAX_ITEM_VERTICES) {
             throw new IllegalStateException("FPS container mesh exceeded its bounded vertex budget");
         }
-        if (itemVertexCount > 0) uploadVertices(itemMesh, itemBuilder.data, itemBuilder.size);
+        if (itemVertexCount > 0) {
+            itemMesh = ensureBatch(itemMesh, itemVertexCount, MAX_ITEM_VERTICES);
+            uploadVertices(itemMesh, itemBuilder.data, itemBuilder.size);
+        }
         System.arraycopy(containerProps, 0, uploadedContainerProps, 0, floats);
         uploadedContainerFloats = floats;
     }
@@ -3823,6 +3837,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             throw new IllegalStateException("FPS enemy mesh exceeded its bounded vertex budget");
         }
         if (enemyVertexCount > 0) {
+            enemyMesh = ensureBatch(enemyMesh, enemyVertexCount, MAX_ENEMY_VERTICES);
             uploadVertices(enemyMesh, out.data, out.size);
             if (cratesOnly) uploadedCrateMask = visible;
         }
@@ -4057,6 +4072,18 @@ public final class FpsGpuRenderer implements AutoCloseable {
                                          float[] color) {
         out.vertex(x, y, z, nx, ny, nz, u, v,
                 color[0], color[1], color[2], 1.0f);
+    }
+
+    /** Grow only on a new high-water mark. Empty frames keep the previous VBO
+     * and the first upload skips all intermediate allocations. */
+    static Mesh ensureBatch(Mesh current, int required, int limit) {
+        if (required < 0 || required > limit) throw new IllegalArgumentException("Invalid vertex count");
+        if (required == 0 || (current != null && required <= current.getMaxVertices())) return current;
+        int capacity = 256;
+        while (capacity < required) capacity *= 2;
+        Mesh replacement = createDynamicWorldMesh(Math.min(limit, capacity));
+        if (current != null) current.dispose();
+        return replacement;
     }
 
     private static Mesh createDynamicWorldMesh(int vertexCount) {
