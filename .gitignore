@@ -22,3 +22,6 @@ local.properties
 # Native workspace outputs
 /rust/target/
 /standalone/target/
+
+# Local script caches
+__pycache__/
