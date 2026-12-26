@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
+import com.badlogic.gdx.Application;
 import com.badlogic.gdx.Audio;
 import com.badlogic.gdx.Files;
 import com.badlogic.gdx.Gdx;
@@ -54,6 +55,43 @@ public final class FpsResourceTest {
         check(calls[0] == 2 && calls[1] == 1 && calls[2] == 1);
     }
 
+    private static void testRadioRecovery(Path save) {
+        FileHandle file = new FileHandle(save.resolve("wolf_radio_static.wav").toFile());
+        check(file.delete());
+        int[] calls = new int[4];
+        Gdx.app = (Application) Proxy.newProxyInstance(Application.class.getClassLoader(),
+                new Class<?>[]{Application.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("error")) calls[3]++;
+                    return null;
+                });
+        Sound recovering = (Sound) Proxy.newProxyInstance(Sound.class.getClassLoader(),
+                new Class<?>[]{Sound.class}, (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "loop":
+                            if (++calls[0] == 1) throw new IllegalStateException("transient error");
+                            return 7L;
+                        case "stop": calls[1]++; return null;
+                        case "dispose": calls[2]++; return null;
+                        default: throw new AssertionError(method);
+                    }
+                });
+        Gdx.files = (Files) Proxy.newProxyInstance(Files.class.getClassLoader(),
+                new Class<?>[]{Files.class}, (proxy, method, args) -> file);
+        Gdx.audio = (Audio) Proxy.newProxyInstance(Audio.class.getClassLoader(),
+                new Class<?>[]{Audio.class}, (proxy, method, args) -> recovering);
+        try (FpsRadioStatic radio = FpsRadioStatic.load()) {
+            check(file.length() == 35324);
+            radio.stop();
+            radio.play();
+            radio.play();
+            radio.stop();
+            radio.play();
+        } finally {
+            Gdx.app = null;
+        }
+        check(calls[0] == 3 && calls[1] == 2 && calls[2] == 1 && calls[3] == 1);
+    }
+
     private static void testBuffers() {
         GdxNativesLoader.load();
         int[] buffers = new int[2];
@@ -76,11 +114,13 @@ public final class FpsResourceTest {
             check(m.getMaxVertices() == limit);
             m.setVertices(new float[limit * 12]);
             check(m.getNumVertices() == limit);
-            try {
-                FpsGpuRenderer.ensureBatch(m, limit + 1, limit);
-                throw new AssertionError();
-            } catch (IllegalArgumentException expected) {
-                check(m.getNumVertices() == limit);
+            for (int invalid : new int[]{-1, limit + 1}) {
+                try {
+                    FpsGpuRenderer.ensureBatch(m, invalid, limit);
+                    throw new AssertionError();
+                } catch (IllegalArgumentException expected) {
+                    check(m.getNumVertices() == limit);
+                }
             }
             m.dispose();
         }
@@ -92,6 +132,8 @@ public final class FpsResourceTest {
         fx[4] = -1f;
         check(FpsGpuRenderer.validSceneFx(fx, 0));
         check(FpsGpuRenderer.validSceneFx(fx, 4608 * 12));
+        check(!FpsGpuRenderer.validSceneFx(fx, -36));
+        check(!FpsGpuRenderer.validSceneFx(fx, 4608 * 12 + 36));
         check(!FpsGpuRenderer.validSceneFx(fx, 37));
         check(!FpsGpuRenderer.validSceneFx(new float[12], 36));
         fx[4] = Float.POSITIVE_INFINITY;
@@ -100,6 +142,7 @@ public final class FpsResourceTest {
 
     public static void main(String[] args) {
         testRadio(Path.of(args[0]));
+        testRadioRecovery(Path.of(args[0]));
         testBuffers();
         System.out.println("PASS: radio failures, mesh growth, disposal and FX headers");
     }

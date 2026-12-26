@@ -159,6 +159,34 @@ mod tests {
     }
 
     #[test]
+    fn invalid_limits_have_actionable_errors() {
+        let bad_rate = FixedStepClock::new(0, 0.25, 8).unwrap_err();
+        assert_eq!(bad_rate, ClockError::InvalidRate);
+        assert!(bad_rate.to_string().contains("rate"));
+        for (limit, steps) in [(0.0, 1), (f64::INFINITY, 1), (0.25, 0)] {
+            let error = FixedStepClock::new(120, limit, steps).unwrap_err();
+            assert_eq!(error, ClockError::InvalidLimits);
+            assert!(error.to_string().contains("limits"));
+        }
+        assert!(ClockError::InvalidDelta.to_string().contains("delta"));
+    }
+
+    #[test]
+    fn very_long_pause_and_almost_complete_tick_stay_bounded() {
+        let mut clock = FixedStepClock::new(120, f64::MAX, 8).unwrap();
+        let pause = clock.advance(f64::MAX).unwrap();
+        assert_eq!(pause.fixed_steps, 8);
+        assert!(pause.dropped_seconds.is_finite());
+        assert!((0.0..1.0).contains(&pause.interpolation_alpha));
+        clock.reset();
+        let step = clock.step_seconds();
+        let almost = clock.advance(step * (1. - 1e-10)).unwrap();
+        assert_eq!(almost.fixed_steps, 0);
+        assert!(almost.interpolation_alpha < 1.);
+        assert_eq!(clock.advance(step * 2e-10).unwrap().fixed_steps, 1);
+    }
+
+    #[test]
     fn rejects_invalid_frame_deltas() {
         let mut clock = FixedStepClock::new(60, 0.25, 8).unwrap();
         assert_eq!(clock.advance(f64::NAN), Err(ClockError::InvalidDelta));
