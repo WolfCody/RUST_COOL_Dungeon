@@ -29,15 +29,21 @@ saves at least 16% and passes the duration, level, stereo, decoded seam,
 clipping and spectral-balance guards.
 
 No encoder is needed on device or during a normal Gradle build. To re-run the
-offline conversion from the original bank, use FFmpeg/FFprobe with libopus
-and libmp3lame, plus NumPy:
+offline conversion from the original bank, use FFmpeg/FFprobe with libopus,
+libvorbis and libmp3lame, plus NumPy:
 
 ```sh
 # ORIGINAL is a separate copy of the unmodified shipped music directory.
 python3 tools/optimize_android_music.py "$ORIGINAL" core/src/main/assets/music
 python3 tools/optimize_android_music.py "$ORIGINAL" core/src/main/assets/music --apply
 python3 tools/check_night_score.py
+python3 tools/test_optimize_android_music.py
 ```
+
+The report compares installed bytes with projected bytes. A candidate must
+save at least 16% against the original and be smaller than the installed
+file. Each accepted file is replaced atomically. Keep exactly one original
+per target stem and use independent destination files.
 
 Keep the original render scripts as source-quality exporters; run them into
 a separate source bank, never over the shipped bank. The optimizer follows
@@ -52,3 +58,4 @@ bytes, container and ZIP_STORED flags with tools/check_apk_memory_waves.py.
 The archived score must not accidentally enter the APK. For release acceptance, check menu
 music, a floor cue, and all three tavern-jukebox tracks on Android, including
 one loop. Test both API 21/22 and a modern device, including seeking and switching cues. The asset checks do not substitute for a device listening test.
+

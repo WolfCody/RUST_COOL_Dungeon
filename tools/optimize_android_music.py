@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Prepare smaller Android music assets from a separate, unmodified source bank.
 
-Requires FFmpeg (libopus and libmp3lame), FFprobe and NumPy. Run with --apply
+Requires FFmpeg (libopus, libvorbis and libmp3lame), FFprobe and NumPy. Run with --apply
 to publish validated candidates to the destination (no runtime FFmpeg dependency).
 """
 import argparse
@@ -88,13 +88,14 @@ def check(source, candidate, channels):
 
 
 def optimize(source, destination, work):
-    before = source.stat().st_size
+    before = destination.stat().st_size
+    original_size = source.stat().st_size
     if source.name in UNCHANGED:
         return destination.name, before, before, "original score preserved"
     codec, channels, tags = info(source)
     if (codec, source.suffix) not in {("vorbis", ".ogg"), ("mp3", ".mp3")} or channels not in (1, 2):
         return destination.name, before, before, "not an unmodified supported source"
-    if before < 120000:
+    if original_size < 120000:
         return destination.name, before, before, "already small"
     # Respect the shipped filename layout. Ogg Opus is not supported by
     # stock Android 5's extractor. Only a Matroska file may contain Opus.
@@ -114,7 +115,9 @@ def optimize(source, destination, work):
         "-map_metadata", "0",
         "-map_metadata:s:a:0", "0:s:a:0", *params, str(candidate))
     after = candidate.stat().st_size
-    if after > before * (1 - MIN_SAVING):
+    if after >= before:
+        return destination.name, before, before, "no reduction vs installed track"
+    if after > original_size * (1 - MIN_SAVING):
         return destination.name, before, before, "less than 16% saving"
     new_codec, new_channels, new_tags = info(candidate)
     if new_codec != expected or channels != new_channels:
@@ -136,11 +139,19 @@ def main():
     args = parser.parse_args()
     if args.source.resolve() == args.target.resolve():
         parser.error("give a separate original source directory")
-    originals = {p.stem: p for p in args.source.iterdir() if p.suffix in {".mp3", ".ogg"}}
+    originals = {}
     layout = sorted(p for p in args.target.iterdir() if p.suffix in {".mp3", ".ogg", ".mka"})
-    if not layout or len({p.stem for p in layout}) != len(layout) or any(
-            p.stem not in originals for p in layout):
+    stems = {p.stem for p in layout}
+    for p in args.source.iterdir():
+        if p.stem in stems and p.suffix in {".mp3", ".ogg"} and p.is_file():
+            if p.stem in originals:
+                parser.error(f"ambiguous originals for {p.stem}")
+            originals[p.stem] = p
+    if not layout or len(stems) != len(layout) or any(
+            not p.is_file() or p.stem not in originals for p in layout):
         parser.error("each target cue must have one original .ogg or .mp3 and one destination")
+    if any(p.is_symlink() or p.samefile(originals[p.stem]) for p in layout):
+        parser.error("use independent regular files for the destination bank")
     with tempfile.TemporaryDirectory(prefix="dzek-music-") as tmp:
         with ThreadPoolExecutor(max_workers=args.jobs) as pool:
             results = list(pool.map(
@@ -148,7 +159,13 @@ def main():
         if args.apply:
             for name, old, new, _ in results:
                 if new < old:
-                    shutil.copyfile(Path(tmp) / name, args.target / name)
+                    target = args.target / name
+                    # Stage on the target filesystem so interruption cannot truncate a cue.
+                    with tempfile.TemporaryDirectory(dir=args.target) as staging:
+                        staged = Path(staging) / name
+                        shutil.copyfile(Path(tmp) / name, staged)
+                        shutil.copymode(target, staged)
+                        staged.replace(target)
     for name, old, new, outcome in results:
         print(f"{name:32} {old:>8} -> {new:>8}  {outcome}", flush=True)
     print(f"Total: {sum(t[1] for t in results)} -> {sum(t[2] for t in results)} bytes; "
@@ -157,3 +174,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
