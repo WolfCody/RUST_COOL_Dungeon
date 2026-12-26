@@ -33,6 +33,9 @@ fn main() -> io::Result<()> {
         let mut ids = HashMap::new();
         let mut table = Vec::new();
         let mut indices = Vec::with_capacity(triangles * 6);
+        // Adjacent corners often use the previous vertex or the next one.
+        // Wrapping differences allow both directions with a fixed two bytes.
+        let mut previous = 0_u16;
         for vertex in vertices.chunks_exact(stride) {
             // First occurrence determines the index, independent of map order.
             let id = ids.entry(vertex).or_insert_with(|| {
@@ -40,7 +43,8 @@ fn main() -> io::Result<()> {
                 table.extend_from_slice(vertex);
                 id
             });
-            indices.extend_from_slice(&id.to_le_bytes());
+            indices.extend_from_slice(&id.wrapping_sub(previous).to_le_bytes());
+            previous = *id;
         }
         fs::write(out.join(format!("{name}.indices")), indices)?;
         fs::write(out.join(format!("{name}.table")), table)?;

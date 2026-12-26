@@ -53,18 +53,23 @@ mesh!(BODY, body, "body", 10, 7318, "black_Wolf_Dzek/body.bin", 8);
 mesh!(ARMS, arms, "arms", 10, 880, "black_Wolf_Dzek/arms.bin", 8);
 
 impl PackedMesh {
-    fn vertex(&self, index: &[u8]) -> &'static [u8] {
-        let start = usize::from(u16::from_le_bytes([index[0], index[1]])) * self.stride;
+    fn vertex(&self, previous: &mut u16, delta: &[u8]) -> &'static [u8] {
+        *previous = previous.wrapping_add(u16::from_le_bytes([delta[0], delta[1]]));
+        let start = usize::from(*previous) * self.stride;
         &self.table[start..start + self.stride]
     }
 
     pub(crate) fn vertices(&self) -> impl Iterator<Item = &'static [u8]> + '_ {
-        self.indices.chunks_exact(2).map(|i| self.vertex(i))
+        let mut previous = 0;
+        self.indices
+            .chunks_exact(2)
+            .map(move |d| self.vertex(&mut previous, d))
     }
 
     pub(crate) fn triangles(&self) -> impl Iterator<Item = [&'static [u8]; 3]> + '_ {
-        self.indices
-            .chunks_exact(6)
-            .map(|triangle| std::array::from_fn(|corner| self.vertex(&triangle[corner * 2..])))
+        let mut previous = 0;
+        self.indices.chunks_exact(6).map(move |triangle| {
+            std::array::from_fn(|corner| self.vertex(&mut previous, &triangle[corner * 2..]))
+        })
     }
 }
