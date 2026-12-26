@@ -20,6 +20,7 @@ pub mod moon_fx;
 pub mod moon_slash;
 mod moon_weapon_stage;
 pub mod operator;
+mod packed_mesh;
 pub mod projection;
 pub mod raycast;
 pub mod surface_lighting;

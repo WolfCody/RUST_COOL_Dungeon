@@ -28,20 +28,15 @@ impl ViewmodelAvatar {
 
 const ARM_TRIANGLES: usize = 440;
 const TRIANGLES: usize = ARM_TRIANGLES * 2;
-const SOURCE: &[u8; 8 + TRIANGLES * 30] =
-    include_bytes!("../../assets/models/black_Wolf_Dzek/arms.bin");
 static ARMS: OnceLock<Result<Vec<MeshTriangle>, ViewmodelError>> = OnceLock::new();
 static MESHES: OnceLock<[OnceLock<Result<ViewmodelMesh, ViewmodelError>>; 5]> = OnceLock::new();
 
 fn decode() -> Result<Vec<MeshTriangle>, ViewmodelError> {
-    if &SOURCE[..4] != b"DWZ2" || SOURCE[4..8] != [184, 1, 184, 1] {
-        return Err(ViewmodelError::InvalidWolfArmAsset);
-    }
     let mut triangles = Vec::with_capacity(TRIANGLES);
-    for (index, record) in SOURCE[8..].chunks_exact(30).enumerate() {
+    for (index, record) in crate::packed_mesh::ARMS.triangles().enumerate() {
         let mut points = [[0.0; 3]; 3];
         let mut uv = [[0.0; 2]; 3];
-        for (corner, vertex) in record.chunks_exact(10).enumerate() {
+        for (corner, vertex) in record.into_iter().enumerate() {
             let signed = |i| f32::from(i16::from_le_bytes([vertex[i], vertex[i + 1]])) / 8192.0;
             let unsigned = |i| f32::from(u16::from_le_bytes([vertex[i], vertex[i + 1]])) / 65535.0;
             points[corner] = [signed(0), signed(2), signed(4)];

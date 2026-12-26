@@ -5,9 +5,6 @@
 use super::{ViewmodelError, ViewmodelPose, GPU_VIEWMODEL_VERTEX_STRIDE};
 
 pub(super) const TRIANGLES: usize = 7_718;
-const PACKED_STRIDE: usize = 12;
-const VERTICES: &[u8; TRIANGLES * 3 * PACKED_STRIDE] =
-    include_bytes!("../../assets/models/jack_the_ripper/vertices.bin");
 
 pub(super) const JOINTS: usize = 10;
 const FLOATS: usize = 3 + JOINTS * 16;
@@ -70,7 +67,7 @@ pub(super) fn render(pose: ViewmodelPose, out: &mut [f32]) -> Result<usize, View
     // rigid joint index and a black tint for the inverted outline.
     for (v, src) in out[..SIZE]
         .chunks_exact_mut(GPU_VIEWMODEL_VERTEX_STRIDE)
-        .zip(VERTICES.chunks_exact(PACKED_STRIDE))
+        .zip(crate::packed_mesh::JACK.vertices())
     {
         let pos = |i: usize| f32::from(i16::from_le_bytes([src[i], src[i + 1]])) / 32767.0;
         let uv = |i: usize| f32::from(u16::from_le_bytes([src[i], src[i + 1]])) / 65536.0;

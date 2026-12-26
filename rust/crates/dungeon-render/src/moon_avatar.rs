@@ -8,8 +8,6 @@ use std::sync::OnceLock;
 pub const PALETTE_FLOATS: usize = 10 * 16;
 use dungeon_core::red_moon_floor::{DUEL_SCALE as SCALE, DUEL_TIP};
 const STRIDE: usize = 12;
-const KATANA: &[u8; 1728 * 3 * 20] =
-    include_bytes!("../assets/models/moon_katana/katana_vertices.bin");
 static KATANA_MESH: OnceLock<Vec<f32>> = OnceLock::new();
 static SCABBARD_MESH: OnceLock<Vec<f32>> = OnceLock::new();
 const DRAW_LENGTH: f32 = DUEL_TIP + 0.03;
@@ -21,7 +19,6 @@ fn steel_y(y: f32) -> f32 {
 }
 pub const WEAPON_PALETTE_FLOATS: usize = 32;
 use crate::moon_weapon_stage::{self, Beat};
-const BLADE: &[u8; 7208 * 3 * 14] = include_bytes!("../assets/models/berserk/vertices.bin");
 static MESH: OnceLock<Vec<f32>> = OnceLock::new();
 
 type V = [f32; 3];
@@ -358,7 +355,7 @@ pub fn vertices() -> &'static [f32] {
         let axis = unit([-0.447, 0.91, -1.21]);
         let normal = unit(cross([0.09, 0.30, 0.13], axis));
         let edge = cross(axis, normal);
-        for v in BLADE.chunks_exact(14) {
+        for v in crate::packed_mesh::SWORD.vertices() {
             if v[13] != 0 || matches!(v[10], 1 | 2) {
                 continue;
             }
@@ -396,7 +393,7 @@ pub fn weapon_vertices(part: i32) -> Option<&'static [f32]> {
     match part {
         0 => Some(KATANA_MESH.get_or_init(|| {
             let mut out = Vec::with_capacity(1728 * 3 * STRIDE);
-            for v in KATANA.chunks_exact(20) {
+            for v in crate::packed_mesh::KATANA.vertices() {
                 let f = |i: usize| f32::from_le_bytes(v[4 * i..4 * i + 4].try_into().unwrap());
                 out.extend_from_slice(&[
                     f(0),
