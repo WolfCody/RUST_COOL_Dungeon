@@ -322,6 +322,22 @@ impl WeaponState {
         self.overheat_remaining > 0.0
     }
 
+    pub const fn is_jammed(self) -> bool {
+        self.jammed
+    }
+
+    /// Current pose when resuming a holstered weapon. A completed reload's
+    /// one-frame endpoint is emitted only by the tick that completed it.
+    pub fn reload_progress(self) -> f32 {
+        self.reload_remaining
+            .map(|remaining| (1.0 - remaining / self.spec.reload_seconds).clamp(0.0, 1.0))
+            .unwrap_or_else(|| {
+                self.jam_clear_remaining
+                    .map(|remaining| (1.0 - remaining / 0.55) * 0.25)
+                    .unwrap_or(0.0)
+            })
+    }
+
     pub const fn is_reloading(self) -> bool {
         self.reload_remaining.is_some() || self.jam_clear_remaining.is_some()
     }
@@ -517,13 +533,7 @@ impl WeaponState {
         let reload_progress = if reload_finished {
             1.0
         } else {
-            self.reload_remaining
-                .map(|remaining| (1.0 - remaining / self.spec.reload_seconds).clamp(0.0, 1.0))
-                .unwrap_or_else(|| {
-                    self.jam_clear_remaining
-                        .map(|remaining| (1.0 - remaining / 0.55) * 0.25)
-                        .unwrap_or(0.0)
-                })
+            self.reload_progress()
         };
 
         let trigger_ready = input.trigger_held

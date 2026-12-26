@@ -1816,7 +1816,9 @@ impl AndroidFpsSession {
         self.refresh_training();
         self.dzek_motion.clear_kick();
         self.pending_reload = false;
-        self.last_reload_progress = 0.0;
+        // A switch can be rendered before the next fixed step. Restore the
+        // selected slot's pose, including the insert-event threshold.
+        self.last_reload_progress = self.runtime.weapon().reload_progress();
         self.frame_event_flags = 0;
         self.extra_audio_flags = if blade { BladeSound::Draw as u32 } else { 0 };
     }
@@ -4038,7 +4040,7 @@ impl AndroidFpsSession {
 
         let blade = self.active_weapon.blade();
         let mut event_flags = self.frame_event_flags;
-        if !blade && frame.is_some_and(|value| value.weapon.jammed) {
+        if !blade && weapon.is_jammed() {
             event_flags |= EVENT_WEAPON_JAMMED;
         }
         let mut snapshot = [0.0_f32; OUTPUT_FLOATS];
@@ -4107,8 +4109,8 @@ impl AndroidFpsSession {
             muzzle_flash,
             self.runtime.player_health().vitals().is_alive() as u8 as f32,
             enemy_alive as u8 as f32,
-            (!blade && frame.is_some_and(|value| value.weapon.reloading)) as u8 as f32,
-            (!blade && frame.is_some_and(|value| value.weapon.empty)) as u8 as f32,
+            (!blade && weapon.is_reloading()) as u8 as f32,
+            (!blade && weapon.magazine() == 0) as u8 as f32,
             render_camera.bob_phase,
             render_camera.roll_radians,
             render_camera.offset_x,
@@ -4123,7 +4125,7 @@ impl AndroidFpsSession {
             if blade {
                 self.runtime.blade_action_progress()
             } else {
-                frame.map_or(0., |value| value.weapon.reload_progress)
+                self.last_reload_progress
             },
             event_flags as f32,
         ]);
@@ -4176,9 +4178,7 @@ impl AndroidFpsSession {
             bob_phase: render_camera.bob_phase,
             camera_pitch: render_camera.pose.pitch_radians,
             camera_yaw_sway: render_camera.camera_yaw_sway,
-            reload_progress: frame
-                .map(|value| value.weapon.reload_progress)
-                .unwrap_or(0.0),
+            reload_progress: self.last_reload_progress,
             bolt_cycle,
             muzzle_flash,
         };
@@ -11675,6 +11675,35 @@ mod tests {
         session.step(0.0, firing, false, false).unwrap();
         assert_eq!(session.state_snapshot()[30] as u32 & EVENT_SHOT, 0);
         assert_eq!(session.runtime.weapon().magazine(), 28);
+    }
+
+    #[test]
+    fn switching_slots_without_a_tick_preserves_each_reload_pose() {
+        let mut session = test_session();
+        let idle = FrameControls {
+            move_forward: 0.,
+            move_right: 0.,
+            look_x: 0.,
+            look_y: 0.,
+            sprint: false,
+            trigger_held: false,
+        };
+        let empty = session.runtime.weapon().with_saved_ammo(0, 30).unwrap();
+        session.runtime.replace_weapon(empty);
+        session
+            .step(1. / f64::from(SIMULATION_HZ), idle, true, false)
+            .unwrap();
+        let before = session.state_snapshot();
+        assert_eq!(&before[17..19], &[1., 1.]);
+        assert!(before[29] > 0.);
+        session.select_weapon(ViewmodelKind::Saiga12);
+        let other = session.state_snapshot();
+        assert_eq!(&other[17..19], &[0., 0.]);
+        assert_eq!(other[29], 0.);
+        session.select_weapon(ViewmodelKind::Ak102);
+        let resumed = session.state_snapshot();
+        assert_eq!(&resumed[17..19], &before[17..19]);
+        assert_eq!(resumed[29], before[29]);
     }
 
     #[test]
