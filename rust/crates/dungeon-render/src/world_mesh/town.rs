@@ -295,7 +295,7 @@ pub(super) fn append_furniture(
 ) -> Result<bool, WorldMeshError> {
     match (x, y, tile) {
         (10 | 14, 3, 25) => campfire(v, x, y, floor)?,
-        (12, 9, 25) => fountain(v, x, y, floor)?,
+        (12, 9, 25) => new_year_tree(v, x, y, floor)?,
         (12, _, 25) if FIRE_ROWS.contains(&y) => campfire(v, x, y, floor)?,
         (12, 40 | 87 | 112, 25) => pine(v, x, y, floor)?,
         (2 | 22, _, 25) if LAMP_ROWS.contains(&y) => {
@@ -557,10 +557,18 @@ fn campfire(v: &mut Mesh, x: usize, y: usize, z: f32) -> Draw {
     Ok(())
 }
 
-fn fountain(v: &mut Mesh, x: usize, y: usize, z: f32) -> Draw {
+const BULBS: [Color; 4] = [
+    [1.0, 0.055, 0.045, GLOW],
+    AMBER,
+    [0.25, 0.74, 1.0, GLOW],
+    [1.0, 0.88, 0.52, GLOW],
+];
+
+/// Keep the stone basin and the original statue footprint, including on old saves.
+fn new_year_tree(v: &mut Mesh, x: usize, y: usize, z: f32) -> Draw {
     let stone = [0.35, 0.34, 0.30];
-    let rim = [0.50, 0.42, 0.28];
-    let pool = [0.085, 0.285, 0.33];
+    let snow = [0.81, 0.91, 0.99];
+    let bark = [0.27, 0.13, 0.06];
     append_profile(
         v,
         x,
@@ -568,35 +576,70 @@ fn fountain(v: &mut Mesh, x: usize, y: usize, z: f32) -> Draw {
         z,
         &[
             ring(0., 0.40, stone),
-            ring(0.31, 0.48, rim),
-            ring(0.37, 0.48, rim),
-            ring(0.37, 0.41, stone),
-            ring(0.31, 0.41, pool),
-            ring(0.31, 0.086, stone),
-            ring(0.87, 0.105, stone),
-            ring(1.07, 0.30, rim),
-            ring(1.12, 0.30, pool),
-            ring(1.12, 0.055, pool),
-            ring(1.50, 0., pool),
+            ring(0.24, 0.48, stone),
+            ring(0.30, 0.48, snow),
+            ring(0.34, 0.11, bark),
+            ring(0.68, 0.10, bark),
         ],
         12,
     )?;
     let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
-    let foam = [0.32, 0.61, 0.62, PROP_MATERIAL];
-    for d in [-1.0, 1.0] {
-        let edge = 0.308 * d;
-        append_solid_box(
+    for (tier, (h, r)) in [(0.55, 0.48), (0.97, 0.42), (1.39, 0.34), (1.81, 0.25)]
+        .into_iter()
+        .enumerate()
+    {
+        let needles = [0.035, 0.22 + tier as f32 * 0.035, 0.155];
+        append_profile(
             v,
-            [cx - 0.041, cy + edge - 0.015, z + 0.31],
-            [cx + 0.041, cy + edge + 0.015, z + 1.12],
-            foam,
+            x,
+            y,
+            z,
+            &[
+                ring(h, 0., [0.02, 0.09, 0.06]),
+                ring(h, r, snow),
+                ring(h + 0.055, r * 0.93, needles),
+                ring(h + 0.73, 0., needles),
+            ],
+            12,
         )?;
-        append_solid_box(
-            v,
-            [cx + edge - 0.015, cy - 0.041, z + 0.31],
-            [cx + edge + 0.015, cy + 0.041, z + 1.12],
-            foam,
-        )?;
+        for i in 0..8 {
+            let angle = (i as f32 + tier as f32 * 0.5) * core::f32::consts::FRAC_PI_4;
+            let rise = if i % 2 == 0 { 0.12 } else { 0.21 };
+            let radius = r * (1. - rise / 0.73);
+            let a = cx + radius * angle.cos();
+            let b = cy + radius * angle.sin();
+            let c = z + h + rise;
+            append_solid_box(
+                v,
+                [a - 0.035, b - 0.035, c - 0.035],
+                [a + 0.035, b + 0.035, c + 0.035],
+                BULBS[(tier + i) % 4],
+            )?;
+        }
+    }
+    // A faceted gold star, visible from both approaches to the square.
+    let tip = |i: usize| {
+        let angle = i as f32 * core::f32::consts::TAU / 10.;
+        let r = if i % 2 == 0 { 0.19 } else { 0.084 };
+        [cx + r * angle.sin(), cy, z + 2.59 + r * angle.cos()]
+    };
+    for side in [-1., 1.] {
+        for i in 0..10 {
+            let (a, b) = if side > 0. {
+                (tip(i), tip(i + 1))
+            } else {
+                (tip(i + 1), tip(i))
+            };
+            for point in [[cx, cy + side * 0.065, z + 2.59], a, b] {
+                append_vertex(
+                    v,
+                    point,
+                    [0., side, 0.],
+                    [0., 0.],
+                    if i % 2 == 0 { AMBER } else { BULBS[3] },
+                )?;
+            }
+        }
     }
     Ok(())
 }
@@ -901,6 +944,17 @@ fn facade(v: &mut Mesh, x: usize, y: usize, title: &str, tint: Color) -> Draw {
         BLACK,
     )?;
     sign.panel(v, [-half + 0.04, -0.238, half - 0.04, 0.238], 0.076, tint)?;
+    // Hang a shallow arc of lights below the lettering, clear of the doorway.
+    for i in 0..17 {
+        let u = (i as f32 - 8.) * 0.21;
+        let h = -0.37 + 0.04 * u * u;
+        sign.panel(
+            v,
+            [u - 0.038, h - 0.044, u + 0.038, h + 0.044],
+            0.09,
+            BULBS[i % 4],
+        )?;
+    }
     let trim = if shop {
         [0.18, 0.62, 0.24, GLOW]
     } else {
@@ -1138,6 +1192,20 @@ mod tests {
     }
 
     #[test]
+    fn new_year_tree_has_lights_and_a_star_above_the_branches() {
+        let mut v = Vec::new();
+        assert!(append_furniture(&mut v, 12, 9, 0., 25).unwrap());
+        for color in BULBS {
+            assert!(v
+                .chunks_exact(WORLD_VERTEX_STRIDE)
+                .any(|p| p[8..12] == color));
+        }
+        assert!(v
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .any(|p| p[2] > 2.75 && p[11] == GLOW));
+    }
+
+    #[test]
     fn street_and_shop_fixtures_fit_their_solid_tiles() {
         let mut v = Vec::new();
         let mut count = 0;
@@ -1164,7 +1232,7 @@ mod tests {
                 }
             }
         }
-        // 5 fires, 12 lamps, 3 pines, a fountain, 8 shelves, a till.
+        // 5 fires, 12 lamps, 3 pines, a festive tree, 8 shelves, a till.
         assert_eq!(count, 38);
     }
 

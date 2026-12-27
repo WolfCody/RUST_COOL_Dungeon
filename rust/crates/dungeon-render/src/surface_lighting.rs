@@ -47,7 +47,7 @@ fn texel(finish: Finish, x: usize, y: usize) -> [u8; 4] {
             let (w, h, base) = match finish {
                 Brick => (16, 8, [159, 79, 53]),
                 Slate => (16, 16, [99, 109, 125]),
-                _ => (8, 8, [137, 136, 125]),
+                _ => (8, 8, [153, 172, 191]),
             };
             let u = (x + w / 2 * (y / h % 2)) % TILE;
             let bevel = match (u % w, y % h) {
@@ -95,8 +95,12 @@ fn texel(finish: Finish, x: usize, y: usize) -> [u8; 4] {
             }
         }
         Grass => {
-            let blade = noise((x + y / 2) % TILE, y / 3) > 8;
-            ([66, 105, 64], grain + patch + if blade { 26 } else { 0 })
+            // Wind-packed snow with scattered ice crystals on the verges.
+            let crystal = grain > 10 && patch > 5;
+            (
+                [196, 216, 231],
+                grain / 2 + patch + if crystal { 24 } else { 0 },
+            )
         }
         Clinic | Market | Grocery => {
             let dark = (x / 16 + y / 16) % 2 == 1;
@@ -119,7 +123,7 @@ fn texel(finish: Finish, x: usize, y: usize) -> [u8; 4] {
             };
             (base, grain + patch / 3)
         }
-        Gravel => ([125, 113, 95], grain + patch),
+        Gravel => ([169, 191, 211], grain + patch),
     };
     let [r, g, b] = base.map(|v| (v + light).clamp(0, 255) as u8);
     [r, g, b, 255]
