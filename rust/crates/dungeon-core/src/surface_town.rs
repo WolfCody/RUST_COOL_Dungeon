@@ -17,6 +17,24 @@ pub const LARGE_COURT_HEIGHT: usize = 51;
 pub const LEGACY_HEIGHT: usize = 19;
 pub const SMALL_COURT_HEIGHT: usize = 31;
 pub const GATE: usize = 12 + 17 * WIDTH;
+/// Calendar is supplied by the Android device in its local time zone.
+/// The single active campaign sets this snapshot before the town mesh and atlas load.
+static FESTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub const fn holiday_date(month: i32, day: i32) -> bool {
+    matches!((month, day), (12, 1..=31) | (1, 1..=15))
+}
+
+pub fn set_holiday_date(month: i32, day: i32) -> bool {
+    let active = holiday_date(month, day);
+    FESTIVE.store(active, std::sync::atomic::Ordering::Release);
+    active
+}
+
+pub fn festive() -> bool {
+    FESTIVE.load(std::sync::atomic::Ordering::Acquire)
+}
+
 /// Paired primary and spare spots for each tavern guest, leaving the axes open.
 pub const NEW_YEAR_GUESTS: [usize; 12] = [
     10 + 8 * WIDTH,
@@ -27,9 +45,9 @@ pub const NEW_YEAR_GUESTS: [usize; 12] = [
     9 + 10 * WIDTH,
     14 + 10 * WIDTH,
     15 + 10 * WIDTH,
-    11 + 11 * WIDTH,
+    11 + 7 * WIDTH,
     10 + 11 * WIDTH,
-    13 + 11 * WIDTH,
+    13 + 7 * WIDTH,
     14 + 11 * WIDTH,
 ];
 
@@ -414,6 +432,16 @@ mod tests {
             barricade: 8,
             water: 9,
             exit: 10,
+        }
+    }
+
+    #[test]
+    fn winter_calendar_includes_both_endpoints() {
+        for (month, day) in [(12, 1), (12, 31), (1, 1), (1, 7), (1, 15)] {
+            assert!(holiday_date(month, day));
+        }
+        for (month, day) in [(11, 30), (1, 16), (2, 1), (12, 0), (12, 32)] {
+            assert!(!holiday_date(month, day));
         }
     }
 

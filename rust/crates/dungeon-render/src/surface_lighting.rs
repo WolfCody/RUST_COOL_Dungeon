@@ -38,7 +38,7 @@ fn noise(x: usize, y: usize) -> i16 {
 }
 
 /// One square metre per swatch. Mortar and grain repeat at tile boundaries.
-fn texel(finish: Finish, x: usize, y: usize) -> [u8; 4] {
+fn texel(finish: Finish, x: usize, y: usize, winter: bool) -> [u8; 4] {
     use Finish::*;
     let grain = noise(x, y);
     let patch = noise(x / 4, y / 4);
@@ -47,7 +47,8 @@ fn texel(finish: Finish, x: usize, y: usize) -> [u8; 4] {
             let (w, h, base) = match finish {
                 Brick => (16, 8, [159, 79, 53]),
                 Slate => (16, 16, [99, 109, 125]),
-                _ => (8, 8, [153, 172, 191]),
+                _ if winter => (8, 8, [153, 172, 191]),
+                _ => (8, 8, [137, 136, 125]),
             };
             let u = (x + w / 2 * (y / h % 2)) % TILE;
             let bevel = match (u % w, y % h) {
@@ -94,6 +95,10 @@ fn texel(finish: Finish, x: usize, y: usize) -> [u8; 4] {
                 ([67, 72, 83], grain + patch / 3)
             }
         }
+        Grass if !winter => {
+            let blade = noise((x + y / 2) % TILE, y / 3) > 8;
+            ([66, 105, 64], grain + patch + if blade { 26 } else { 0 })
+        }
         Grass => {
             // Wind-packed snow with scattered ice crystals on the verges.
             let crystal = grain > 10 && patch > 5;
@@ -123,6 +128,7 @@ fn texel(finish: Finish, x: usize, y: usize) -> [u8; 4] {
             };
             (base, grain + patch / 3)
         }
+        Gravel if !winter => ([125, 113, 95], grain + patch),
         Gravel => ([169, 191, 211], grain + patch),
     };
     let [r, g, b] = base.map(|v| (v + light).clamp(0, 255) as u8);
@@ -131,6 +137,7 @@ fn texel(finish: Finish, x: usize, y: usize) -> [u8; 4] {
 
 pub fn material_atlas() -> Vec<u8> {
     use Finish::*;
+    let winter = dungeon_core::surface_town::festive();
     let mut rgba = vec![0; ATLAS * ATLAS * 4];
     for swatch in [
         Brick, Boards, Setts, Clinic, Asphalt, Divider, Zebra, Curb, Grass, Plaster, Slate, Market,
@@ -140,7 +147,7 @@ pub fn material_atlas() -> Vec<u8> {
         for y in 0..TILE {
             for x in 0..TILE {
                 let i = ((slot / 4 * TILE + y) * ATLAS + slot % 4 * TILE + x) * 4;
-                rgba[i..i + 4].copy_from_slice(&texel(swatch, x, y));
+                rgba[i..i + 4].copy_from_slice(&texel(swatch, x, y, winter));
             }
         }
     }

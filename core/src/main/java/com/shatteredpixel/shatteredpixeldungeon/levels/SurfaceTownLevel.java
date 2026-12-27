@@ -49,6 +49,9 @@ public class SurfaceTownLevel extends Level {
     private static native int[] nativeInnCells();
     private static native int[] nativeDzekCells();
     private static native int[] nativeNewYearGuests();
+    private static native boolean nativeHolidayDate(int month, int day);
+    private boolean holiday;
+    public boolean holiday() { return holiday; }
     private static native float[] nativeInnElevations();
 
     // These are indices in the Rust layout descriptor, never Java map coordinates.
@@ -324,7 +327,9 @@ public class SurfaceTownLevel extends Level {
             addServiceResident(TownResident.Role.DEALER, 18, 158, 18, 18, 157, 160, reservedCell);
             addServiceResident(TownResident.Role.MINER, 22, 158, 22, 22, 157, 160, reservedCell);
         }
-        int[] square = nativeNewYearGuests();
+        java.util.Calendar now = java.util.Calendar.getInstance();
+        holiday = nativeHolidayDate(now.get(java.util.Calendar.MONTH) + 1, now.get(java.util.Calendar.DAY_OF_MONTH));
+        int[] square = holiday ? nativeNewYearGuests() : null;
         placeGuest(TownResident.Role.WARRIOR, square, 0, 17, 13, reservedCell);
         placeGuest(TownResident.Role.MAGE, square, 1, 19, 13, reservedCell);
         placeGuest(TownResident.Role.ROGUE, square, 2, 21, 13, reservedCell);
@@ -460,6 +465,11 @@ public class SurfaceTownLevel extends Level {
             }
         }
         if (guest == null) addResident(role, barX, barY, reservedCell);
+        else if (!holiday && (guest.pos / WIDTH < 12 || guest.pos % WIDTH < 17)) {
+            // A saved visitor keeps dialogue progress when returning to the tavern.
+            int seat = barX + barY * WIDTH;
+            if (residentCellFree(seat, reservedCell) && plants.get(seat) == null) guest.pos = seat;
+        }
     }
 
     private void addResident(TownResident.Role role, int x, int y, int reservedCell) {

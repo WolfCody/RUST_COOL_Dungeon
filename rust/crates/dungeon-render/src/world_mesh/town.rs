@@ -295,7 +295,8 @@ pub(super) fn append_furniture(
 ) -> Result<bool, WorldMeshError> {
     match (x, y, tile) {
         (10 | 14, 3, 25) => campfire(v, x, y, floor)?,
-        (12, 9, 25) => new_year_tree(v, x, y, floor)?,
+        (12, 9, 25) if dungeon_core::surface_town::festive() => new_year_tree(v, x, y, floor)?,
+        (12, 9, 25) => fountain(v, x, y, floor)?,
         (12, _, 25) if FIRE_ROWS.contains(&y) => campfire(v, x, y, floor)?,
         (12, 40 | 87 | 112, 25) => pine(v, x, y, floor)?,
         (2 | 22, _, 25) if LAMP_ROWS.contains(&y) => {
@@ -553,6 +554,50 @@ fn campfire(v: &mut Mesh, x: usize, y: usize, z: f32) -> Draw {
     }
     for vertex in v[begin..].chunks_exact_mut(WORLD_VERTEX_STRIDE) {
         vertex[11] = GLOW;
+    }
+    Ok(())
+}
+
+fn fountain(v: &mut Mesh, x: usize, y: usize, z: f32) -> Draw {
+    let stone = [0.35, 0.34, 0.30];
+    let rim = [0.50, 0.42, 0.28];
+    let pool = [0.085, 0.285, 0.33];
+    append_profile(
+        v,
+        x,
+        y,
+        z,
+        &[
+            ring(0., 0.40, stone),
+            ring(0.31, 0.48, rim),
+            ring(0.37, 0.48, rim),
+            ring(0.37, 0.41, stone),
+            ring(0.31, 0.41, pool),
+            ring(0.31, 0.086, stone),
+            ring(0.87, 0.105, stone),
+            ring(1.07, 0.30, rim),
+            ring(1.12, 0.30, pool),
+            ring(1.12, 0.055, pool),
+            ring(1.50, 0., pool),
+        ],
+        12,
+    )?;
+    let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+    let foam = [0.32, 0.61, 0.62, PROP_MATERIAL];
+    for d in [-1.0, 1.0] {
+        let edge = 0.308 * d;
+        append_solid_box(
+            v,
+            [cx - 0.041, cy + edge - 0.015, z + 0.31],
+            [cx + 0.041, cy + edge + 0.015, z + 1.12],
+            foam,
+        )?;
+        append_solid_box(
+            v,
+            [cx + edge - 0.015, cy - 0.041, z + 0.31],
+            [cx + edge + 0.015, cy + 0.041, z + 1.12],
+            foam,
+        )?;
     }
     Ok(())
 }
@@ -944,16 +989,18 @@ fn facade(v: &mut Mesh, x: usize, y: usize, title: &str, tint: Color) -> Draw {
         BLACK,
     )?;
     sign.panel(v, [-half + 0.04, -0.238, half - 0.04, 0.238], 0.076, tint)?;
-    // Hang a shallow arc of lights below the lettering, clear of the doorway.
-    for i in 0..17 {
-        let u = (i as f32 - 8.) * 0.21;
-        let h = -0.37 + 0.04 * u * u;
-        sign.panel(
-            v,
-            [u - 0.038, h - 0.044, u + 0.038, h + 0.044],
-            0.09,
-            BULBS[i % 4],
-        )?;
+    if dungeon_core::surface_town::festive() {
+        // Hang a shallow arc of lights below the lettering, clear of the doorway.
+        for i in 0..17 {
+            let u = (i as f32 - 8.) * 0.21;
+            let h = -0.37 + 0.04 * u * u;
+            sign.panel(
+                v,
+                [u - 0.038, h - 0.044, u + 0.038, h + 0.044],
+                0.09,
+                BULBS[i % 4],
+            )?;
+        }
     }
     let trim = if shop {
         [0.18, 0.62, 0.24, GLOW]
@@ -1194,7 +1241,7 @@ mod tests {
     #[test]
     fn new_year_tree_has_lights_and_a_star_above_the_branches() {
         let mut v = Vec::new();
-        assert!(append_furniture(&mut v, 12, 9, 0., 25).unwrap());
+        new_year_tree(&mut v, 12, 9, 0.).unwrap();
         for color in BULBS {
             assert!(v
                 .chunks_exact(WORLD_VERTEX_STRIDE)

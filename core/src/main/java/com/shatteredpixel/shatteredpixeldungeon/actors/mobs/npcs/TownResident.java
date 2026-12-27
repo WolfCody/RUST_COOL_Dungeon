@@ -311,7 +311,11 @@ public class TownResident extends NPC {
     }
 
     public String nextDialogue() {
-        String line = Messages.get(TownResident.class, role.name() + "_line" + nextLine);
+        boolean winter = Dungeon.level instanceof com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel
+                && ((com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel) Dungeon.level).holiday();
+        String key = role.name() + "_line" + nextLine;
+        String line = winter && role.isGuard() ? Messages.get(TownResident.class, key + "_winter") : Messages.NO_TEXT_FOUND;
+        if (Messages.NO_TEXT_FOUND.equals(line)) line = Messages.get(TownResident.class, key);
         if (Messages.NO_TEXT_FOUND.equals(line)) line = role.lines[nextLine];
         nextLine = (nextLine + 1) % role.lines.length;
         return line;
