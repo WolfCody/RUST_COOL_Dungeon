@@ -48,6 +48,7 @@ public class SurfaceTownLevel extends Level {
     private static native int nativeGrocerCell(boolean fallback);
     private static native int[] nativeInnCells();
     private static native int[] nativeDzekCells();
+    private static native int[] nativeNewYearGuests();
     private static native float[] nativeInnElevations();
 
     // These are indices in the Rust layout descriptor, never Java map coordinates.
@@ -323,12 +324,13 @@ public class SurfaceTownLevel extends Level {
             addServiceResident(TownResident.Role.DEALER, 18, 158, 18, 18, 157, 160, reservedCell);
             addServiceResident(TownResident.Role.MINER, 22, 158, 22, 22, 157, 160, reservedCell);
         }
-        addResident(TownResident.Role.WARRIOR, 17, 13, reservedCell);
-        addResident(TownResident.Role.MAGE, 19, 13, reservedCell);
-        addResident(TownResident.Role.ROGUE, 21, 13, reservedCell);
-        addResident(TownResident.Role.HUNTRESS, 17, 15, reservedCell);
-        addResident(TownResident.Role.DUELIST, 19, 15, reservedCell);
-        addResident(TownResident.Role.CLERIC, 21, 15, reservedCell);
+        int[] square = nativeNewYearGuests();
+        placeGuest(TownResident.Role.WARRIOR, square, 0, 17, 13, reservedCell);
+        placeGuest(TownResident.Role.MAGE, square, 1, 19, 13, reservedCell);
+        placeGuest(TownResident.Role.ROGUE, square, 2, 21, 13, reservedCell);
+        placeGuest(TownResident.Role.HUNTRESS, square, 3, 17, 15, reservedCell);
+        placeGuest(TownResident.Role.DUELIST, square, 4, 19, 15, reservedCell);
+        placeGuest(TownResident.Role.CLERIC, square, 5, 21, 15, reservedCell);
         addResident(TownResident.Role.BARKEEP, 21, 12, reservedCell);
         addResident(TownResident.Role.LIBRARIAN, 19, 4, reservedCell);
         addResident(TownResident.Role.GUARD_REIN, 10, 17, reservedCell);
@@ -441,6 +443,23 @@ public class SurfaceTownLevel extends Level {
             }
         }
         if (best >= 0) mobs.add(new TownResident(role, best));
+    }
+
+    // Creation and restore run before the scene attaches sprites to the actors.
+    private void placeGuest(TownResident.Role role, int[] square, int index,
+                            int barX, int barY, int reservedCell) {
+        TownResident guest = residentWithRole(role);
+        if (square != null && square.length == 12) {
+            for (int i = 2 * index; i < 2 * index + 2; i++) {
+                int cell = square[i];
+                if (guest != null && guest.pos == cell) return;
+                if (!residentCellFree(cell, reservedCell) || plants.get(cell) != null) continue;
+                if (guest == null) mobs.add(new TownResident(role, cell));
+                else guest.pos = cell;
+                return;
+            }
+        }
+        if (guest == null) addResident(role, barX, barY, reservedCell);
     }
 
     private void addResident(TownResident.Role role, int x, int y, int reservedCell) {

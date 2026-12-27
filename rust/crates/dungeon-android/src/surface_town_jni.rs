@@ -156,7 +156,20 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_Surf
     env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jintArray {
-    let values = dungeon_core::surface_town::DZEK_CELLS.map(|cell| cell as jint);
+    guest_cells(env, dungeon_core::surface_town::DZEK_CELLS)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_SurfaceTownLevel_nativeNewYearGuests(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jintArray {
+    guest_cells(env, dungeon_core::surface_town::NEW_YEAR_GUESTS)
+}
+
+fn guest_cells<const N: usize>(env: JNIEnv<'_>, cells: [usize; N]) -> jintArray {
+    let values = cells.map(|cell| cell as jint);
     let Ok(out) = env.new_int_array(values.len() as jint) else {
         return std::ptr::null_mut();
     };

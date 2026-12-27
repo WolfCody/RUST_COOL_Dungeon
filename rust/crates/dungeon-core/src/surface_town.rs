@@ -17,6 +17,22 @@ pub const LARGE_COURT_HEIGHT: usize = 51;
 pub const LEGACY_HEIGHT: usize = 19;
 pub const SMALL_COURT_HEIGHT: usize = 31;
 pub const GATE: usize = 12 + 17 * WIDTH;
+/// Paired primary and spare spots for each tavern guest, leaving the axes open.
+pub const NEW_YEAR_GUESTS: [usize; 12] = [
+    10 + 8 * WIDTH,
+    10 + 7 * WIDTH,
+    14 + 8 * WIDTH,
+    14 + 7 * WIDTH,
+    10 + 10 * WIDTH,
+    9 + 10 * WIDTH,
+    14 + 10 * WIDTH,
+    15 + 10 * WIDTH,
+    11 + 11 * WIDTH,
+    10 + 11 * WIDTH,
+    13 + 11 * WIDTH,
+    14 + 11 * WIDTH,
+];
+
 // A courtyard off the main route; do not obstruct the gate, doors or fountain.
 pub const DZEK_CELLS: [usize; 6] = [
     15 + 15 * WIDTH,
@@ -398,6 +414,18 @@ mod tests {
             barricade: 8,
             water: 9,
             exit: 10,
+        }
+    }
+
+    #[test]
+    fn holiday_guests_have_distinct_dry_spots_off_the_main_paths() {
+        let t = tiles();
+        let map = new_town(t);
+        for (i, &cell) in NEW_YEAR_GUESTS.iter().enumerate() {
+            assert!(!NEW_YEAR_GUESTS[..i].contains(&cell));
+            assert!(map[cell] == t.paving || map[cell] == t.ground);
+            assert_ne!(cell % WIDTH, 12);
+            assert_ne!(cell / WIDTH, 9);
         }
     }
 
