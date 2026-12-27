@@ -276,11 +276,22 @@ public class AboutScene extends PixelScene {
 		content.add(wolfHavenMusic);
 
 		addLine(wolfHavenMusic.bottom() + 4, content);
+		CreditsBlock winter = new CreditsBlock(true, Window.TITLE_COLOR,
+				"Wolf Haven · Winter", null,
+				"_Auld Lang Syne_ (traditional Scottish melody)\n" +
+				"_Silent Night_ (Franz Xaver Gruber)\n" +
+				"Instrumental arrangements recorded for Wolf Haven.\n" +
+				"Listening inspiration: _Flying Home for the Holidays_ by Fox Amoore and Pepper Coyote.",
+				"Foxes and Peppers · Bandcamp",
+				"https://peppercoyote.bandcamp.com/album/flying-home-for-the-holidays");
+		winter.setRect(wolfHavenMusic.left(), wolfHavenMusic.bottom() + 8, wolfHavenMusic.width(), 0);
+		content.add(winter);
+		addLine(winter.bottom() + 4, content);
 		CreditsBlock jack = new CreditsBlock(true, Window.TITLE_COLOR,
 				"Джек Потрошитель", null,
 				"Game sound effects by _Sound Effects Factory_ and _jeseid77_.",
 				"soundeffectsfactory.com", "https://soundeffectsfactory.com/");
-		jack.setRect(wolfHavenMusic.left(), wolfHavenMusic.bottom() + 8, wolfHavenMusic.width(), 0);
+		jack.setRect(winter.left(), winter.bottom() + 8, winter.width(), 0);
 		content.add(jack);
 		content.setSize( fullWidth, jack.bottom()+10 + insets.bottom );
 

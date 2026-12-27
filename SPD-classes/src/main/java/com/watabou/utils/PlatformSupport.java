@@ -121,6 +121,7 @@ public abstract class PlatformSupport {
 		float positionSeconds();
 		boolean finished();
 		void close();
+		default void fadeOutAndClose() { close(); }
 	}
 
 	/** Events are delivered on the render thread, never inline with openSpatialTrack. */

@@ -271,6 +271,15 @@ final class AndroidJukeboxTrack implements SpatialTrack {
     }
 
     @Override
+    public void fadeOutAndClose() {
+        if (closed) return;
+        // Allow the existing 48 ms ramp to finish on the audio thread, even
+        // when the scene no longer receives frames after a skip.
+        mix(0f, 0f, false);
+        AUDIO.postDelayed(this::close, JukeboxVolumeRamp.DURATION_MS + 24L);
+    }
+
+    @Override
     public void close() {
         if (closed) return;
         closed = true;

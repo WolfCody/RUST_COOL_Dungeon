@@ -1316,6 +1316,7 @@ public final class RustFpsScene extends PixelScene {
     public void onPause() {
         copyCampaignLoadout();
         score.pause();
+        if (holidayShow != null) holidayShow.pauseMusic(true);
         if (townJukebox != null) townJukebox.pause();
         clearInputState();
         if (drivingSurfaceCar) stopSurfaceDrive(false);
@@ -1324,6 +1325,7 @@ public final class RustFpsScene extends PixelScene {
 
     @Override
     public void onResume() {
+        if (holidayShow != null) holidayShow.pauseMusic(false);
         clearInputState();
         if (bridge != null && runtimeFailure == null) refreshClawHud();
         // A tap can still be queued in Rust if pause followed a zero-tick frame.
@@ -3800,6 +3802,7 @@ public final class RustFpsScene extends PixelScene {
     private HolidayShow holidayShow;
 
     private void endHolidayShow() {
+        if (holidayShow != null) holidayShow.stopMusic();
         holidayShow = null;
         clearInputState();
         if (bridge != null) bridge.resetClock();
@@ -4130,6 +4133,9 @@ public final class RustFpsScene extends PixelScene {
             clearInputState();
             positionInteractionLabel(null);
             holidayShow = show;
+            score.pause();
+            if (townJukebox != null) townJukebox.pause();
+            show.startMusic();
             com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.CHARGEUP, .42f);
             return true;
         }
@@ -6673,6 +6679,7 @@ public final class RustFpsScene extends PixelScene {
                     runtimeFailure = error;
                     if (drivingSurfaceCar && audio != null) audio.suspendVehicle();
                     if (townJukebox != null) townJukebox.pause();
+                    if (holidayShow != null) endHolidayShow();
                     Gdx.app.error("RustFpsScene", "FPS GPU render failed", error);
                     drawFailure(width, height);
                     return;
@@ -8372,6 +8379,7 @@ public final class RustFpsScene extends PixelScene {
             bridge = null;
         }
         RustGameModeBridge.leaveFpsMode();
+        if (holidayShow != null) holidayShow.stopMusic();
         score.close();
         if (townJukebox != null) townJukebox.detach();
         if (musicStateCaptured) {

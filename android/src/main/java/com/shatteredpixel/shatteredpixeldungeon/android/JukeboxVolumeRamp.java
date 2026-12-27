@@ -3,7 +3,7 @@ package com.shatteredpixel.shatteredpixeldungeon.android;
 
 /** Short monotonic stereo ramp on the audio worker, independent of frame rate. */
 final class JukeboxVolumeRamp {
-    private static final long DURATION_MS = 48L;
+    static final long DURATION_MS = 48L;
     private long since;
     private float fromLeft, fromRight, toLeft, toRight;
     float left, right;
