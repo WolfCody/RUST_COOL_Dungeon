@@ -10,6 +10,7 @@ const GOLD: Color = [1., 0.57, 0.09, GLOW];
 const ICE: Color = [0.20, 0.68, 1., GLOW];
 const RED: Color = [1., 0.045, 0.025, GLOW];
 const SNOW: Color = [0.92, 0.96, 1., GLOW];
+const FROST: Color = [0.028, 0.19, 0.64, GLOW];
 const COAT: Color = [0.58, 0.017, 0.026, GLOW];
 const WOOD: Color = [0.44, 0.18, 0.055, GLOW];
 const DARK: Color = [0.09, 0.035, 0.025, PROP_MATERIAL];
@@ -106,7 +107,75 @@ pub(super) fn launcher(v: &mut Vec<f32>, x: f32, z: f32, color: usize) -> Draw {
     Ok(())
 }
 
-fn sleigh(v: &mut Vec<f32>, t: f32) -> Draw {
+// Rotate a rigid box in the vertical plane, including normals. Local +Z
+// follows the limb, so the cuff and thumb stay attached throughout the wave.
+fn joint_box(
+    v: &mut Vec<f32>,
+    pivot: Point,
+    angle: f32,
+    offset: Point,
+    size: Point,
+    color: Color,
+) -> Draw {
+    let start = v.len();
+    block(v, offset, size, color)?;
+    let (sin, cos) = angle.sin_cos();
+    for vertex in v[start..].chunks_exact_mut(super::WORLD_VERTEX_STRIDE) {
+        for xyz in vertex[..6].chunks_exact_mut(3) {
+            (xyz[0], xyz[2]) = (cos * xyz[0] - sin * xyz[2], sin * xyz[0] + cos * xyz[2]);
+        }
+        for axis in 0..3 {
+            vertex[axis] += pivot[axis];
+        }
+    }
+    Ok(())
+}
+
+fn along(p: Point, angle: f32, length: f32) -> Point {
+    [
+        p[0] - angle.sin() * length,
+        p[1],
+        p[2] + angle.cos() * length,
+    ]
+}
+
+fn wave(v: &mut Vec<f32>, shoulder: Point, t: f32, coat: Color) -> Draw {
+    let phase = TAU * 1.05 * (t - 8.);
+    let upper = 1.48 + 0.07 * (phase - 0.65).sin();
+    let forearm = 0.16 + 0.39 * phase.sin();
+    let hand = forearm + 0.19 * (phase - 0.52).sin();
+    let elbow = along(shoulder, upper, 0.31);
+    let wrist = along(elbow, forearm, 0.30);
+    joint_box(
+        v,
+        shoulder,
+        upper,
+        [0., 0., 0.155],
+        [0.18, 0.21, 0.39],
+        coat,
+    )?;
+    joint_box(v, elbow, forearm, [0., 0., 0.12], [0.16, 0.18, 0.36], coat)?;
+    joint_box(
+        v,
+        elbow,
+        forearm,
+        [0., 0., 0.269],
+        [0.195, 0.20, 0.083],
+        SNOW,
+    )?;
+    joint_box(v, wrist, hand, [0., 0., 0.075], [0.148, 0.145, 0.18], coat)?;
+    joint_box(
+        v,
+        wrist,
+        hand,
+        [0.084, 0.025, 0.058],
+        [0.067, 0.10, 0.085],
+        coat,
+    )
+}
+
+fn sleigh(v: &mut Vec<f32>, t: f32, kind: i32) -> Draw {
+    let coat = if kind == 1 { FROST } else { COAT };
     let x = 12.5 + (9.0 - t) * 2.8;
     let z = 5.08 + 0.28 * (t * 2.2).sin();
     let p = |u: f32, d: f32, h: f32| [x - u, 8.9 + d, z + h];
@@ -133,8 +202,8 @@ fn sleigh(v: &mut Vec<f32>, t: f32) -> Draw {
     block(v, p(-0.54, 0., 0.82), [0.52, 0.5, 0.47], WOOD)?;
     block(v, p(-0.54, 0., 1.08), [0.24, 0.26, 0.08], GOLD)?;
     block(v, p(-0.54, 0., 1.18), [0.34, 0.34, 0.13], WOOD)?;
-    // Ded Moroz, fur-trimmed coat, long white beard, hat and waving mitten.
-    block(v, p(0.24, 0., 0.88), [0.64, 0.40, 0.59], COAT)?;
+    // Driver with a fur-trimmed coat, long white beard, hat and waving mitten.
+    block(v, p(0.24, 0., 0.88), [0.64, 0.40, 0.59], coat)?;
     block(
         v,
         p(0.24, 0., 1.35),
@@ -160,22 +229,42 @@ fn sleigh(v: &mut Vec<f32>, t: f32) -> Draw {
             SNOW,
         )?;
     }
-    // Crystal staff held in the other hand.
-    streak(v, p(-0.19, 0.28, 0.62), p(-0.29, 0.28, 1.88), 0.027, ICE)?;
-    block(v, p(-0.23, 0.29, 1.01), [0.16, 0.14, 0.16], COAT)?;
-    for i in 0..4 {
-        let a = i as f32 * TAU / 8.;
-        let ray = |s: f32| p(-0.29 + s * a.cos(), 0.28, 1.88 + s * a.sin());
-        streak(v, ray(-0.16), ray(0.16), 0.02, ICE)?;
+    // The other sleeve joins the shoulder to the hand on the staff or reins.
+    joint_box(
+        v,
+        p(-0.02, 0.14, 1.04),
+        -1.70,
+        [0., 0., 0.10],
+        [0.16, 0.19, 0.28],
+        coat,
+    )?;
+    block(v, p(-0.23, 0.24, 1.01), [0.16, 0.17, 0.16], coat)?;
+    if kind == 1 {
+        // Ded Moroz: blue fur cap and an ice crystal staff.
+        streak(v, p(-0.19, 0.28, 0.62), p(-0.29, 0.28, 1.88), 0.027, ICE)?;
+        for i in 0..4 {
+            let a = i as f32 * TAU / 8.;
+            let ray = |s: f32| p(-0.29 + s * a.cos(), 0.28, 1.88 + s * a.sin());
+            streak(v, ray(-0.16), ray(0.16), 0.02, ICE)?;
+        }
+        halo(v, p(-0.29, 0.30, 1.88), 0.35, ICE)?;
+        block(v, p(0.24, 0., 1.64), [0.49, 0.43, 0.24], coat)?;
+        block(v, p(0.24, 0., 1.77), [0.32, 0.30, 0.06], coat)?;
+    } else {
+        // Santa: red stocking cap folded back over the sack.
+        streak(v, p(-0.23, 0.31, 1.01), p(0.87, 0.31, 0.64), 0.016, GOLD)?;
+        for (u, h, w) in [
+            (0.23, 1.63, 0.46),
+            (0.15, 1.73, 0.34),
+            (0.01, 1.77, 0.24),
+            (-0.10, 1.70, 0.13),
+        ] {
+            block(v, p(u, 0., h), [w, w, 0.14], coat)?;
+        }
+        block(v, p(-0.13, 0., 1.59), [0.15; 3], SNOW)?;
     }
-    halo(v, p(-0.29, 0.30, 1.88), 0.35, ICE)?;
-    block(v, p(0.24, 0., 1.64), [0.49, 0.43, 0.24], COAT)?;
     block(v, p(0.24, 0., 1.53), [0.55, 0.48, 0.10], SNOW)?;
-    block(v, p(0.24, 0., 1.78), [0.17, 0.16, 0.13], SNOW)?;
-    let hand = 0.91 + 0.115 * (t * 7.).sin();
-    streak(v, p(0.5, 0.1, 1.04), p(hand, 0.1, 1.42), 0.092, COAT)?;
-    block(v, p(hand, 0.1, 1.41), [0.19, 0.2, 0.1], SNOW)?;
-    block(v, p(hand, 0.1, 1.55), [0.17, 0.16, 0.18], COAT)?;
+    wave(v, p(0.48, 0.09, 1.065), t, coat)?;
     streak(v, p(0.87, 0., 0.64), p(2.54, 0., 0.73), 0.018, GOLD)?;
     // Galloping reindeer with articulated legs and branching antlers.
     for i in 0..2 {
@@ -390,7 +479,7 @@ pub fn frame(v: &mut Vec<f32>, kind: i32, previous: f32, dt: f32) -> Result<bool
         }
     }
     if (5.2..13.).contains(&t) {
-        sleigh(v, t)?;
+        sleigh(v, t, kind)?;
     }
     for i in 0..96 {
         let f = i as f32;
@@ -405,6 +494,35 @@ pub fn frame(v: &mut Vec<f32>, kind: i32, previous: f32, dt: f32) -> Result<bool
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn waving_sleeves_cuffs_and_mittens_keep_rigid_edges() {
+        let mut v = Vec::new();
+        let mut reference = Vec::new();
+        for i in 0..240 {
+            v.clear();
+            wave(&mut v, [12., 9., 6.], 8. + i as f32 / 120., FROST).unwrap();
+            let lengths: Vec<_> = v
+                .chunks_exact(36)
+                .flat_map(|tri| {
+                    [(0, 12), (12, 24), (24, 0)].map(|(a, b)| {
+                        (0..3)
+                            .map(|k| (tri[a + k] - tri[b + k]).powi(2))
+                            .sum::<f32>()
+                    })
+                })
+                .collect();
+            if i == 0 {
+                reference = lengths;
+            } else {
+                assert_eq!(lengths.len(), reference.len());
+                assert!(reference
+                    .iter()
+                    .zip(lengths)
+                    .all(|(a, b)| (a - b).abs() < 0.00001));
+            }
+        }
+    }
+
     #[test]
     fn both_shows_stay_below_sky_and_fit_one_upload() {
         let mut v = Vec::new();
