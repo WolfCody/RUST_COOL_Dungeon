@@ -189,3 +189,37 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_Surf
 ) -> jboolean {
     dungeon_core::surface_town::set_holiday_date(month, day) as jboolean
 }
+
+// Reuse a bounded scratch stream. Only the used portion crosses JNI once per frame.
+thread_local! {
+    static SHOW: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_scenes_HolidayShow_nativeFrame(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    kind: jint,
+    elapsed: f32,
+    dt: f32,
+    out: jni::objects::JFloatArray<'_>,
+) -> jint {
+    use dungeon_render::world_mesh::holiday;
+    if !dungeon_core::surface_town::festive() || out.is_null() {
+        return 0;
+    }
+    SHOW.with(|scratch| {
+        let Ok(mut v) = scratch.try_borrow_mut() else {
+            return 0;
+        };
+        if !matches!(holiday::frame(&mut v, kind, elapsed, dt), Ok(true))
+            || v.len() > holiday::HEADER + holiday::MAX_VERTICES * 12
+            || (env.get_array_length(&out).unwrap_or(0) as usize) < v.len()
+            || env.set_float_array_region(&out, 0, &v).is_err()
+        {
+            return 0;
+        }
+        (v.len() - holiday::HEADER) as jint
+    })
+}

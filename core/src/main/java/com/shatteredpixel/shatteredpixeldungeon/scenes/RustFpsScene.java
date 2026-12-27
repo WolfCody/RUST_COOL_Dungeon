@@ -3796,6 +3796,16 @@ public final class RustFpsScene extends PixelScene {
     private static final int INTERACTION_CAR = 9;
     private static final int INTERACTION_DUNGEON_UI = 10;
     private static final int INTERACTION_DARTS = 11;
+    private static final int INTERACTION_FIREWORKS = 32;
+    private HolidayShow holidayShow;
+
+    private void endHolidayShow() {
+        holidayShow = null;
+        clearInputState();
+        if (bridge != null) bridge.resetClock();
+        hideOverlayLabels();
+    }
+
     private static final int INTERACTION_ARCADE = 31;
     private int arcadeCabinetCell;
     private boolean arcadeSpinning;
@@ -3940,6 +3950,11 @@ public final class RustFpsScene extends PixelScene {
             return null;
         }
 
+        int launcher = HolidayShow.launcher(level, cell);
+        if (launcher != 0 && !dartsEquipped) {
+            return new FpsInteractionTarget(cell, INTERACTION_FIREWORKS,
+                    townText(launcher == 1 ? "new_year" : "christmas"), null);
+        }
         if (townJukebox != null && townJukebox.reachable(cell, Dungeon.hero.pos)) {
             return new FpsInteractionTarget(cell, INTERACTION_JUKEBOX, townJukebox.text("panel"), null);
         }
@@ -4105,6 +4120,18 @@ public final class RustFpsScene extends PixelScene {
         }
         if (target.kind == INTERACTION_DUNGEON_UI) {
             return openCampaignDialogue(target);
+        }
+        if (target.kind == INTERACTION_FIREWORKS) {
+            int kind = HolidayShow.launcher(Dungeon.level, target.cell);
+            if (kind == 0 || bridge == null || (target.cell != Dungeon.hero.pos
+                    && target.cell != bridge.facingCell())) return false;
+            HolidayShow show = new HolidayShow(kind);
+            if (!show.advance(0f)) return false;
+            clearInputState();
+            positionInteractionLabel(null);
+            holidayShow = show;
+            com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.CHARGEUP, .42f);
+            return true;
         }
         if (target.kind == INTERACTION_JUKEBOX) {
             if (townJukebox == null || !townJukebox.reachable(target.cell, Dungeon.hero.pos)) return false;
@@ -5036,6 +5063,13 @@ public final class RustFpsScene extends PixelScene {
         if (ascensionPromptOpen() || reunionVignette != null || bridge == null || runtimeFailure != null) {
             return;
         }
+        // The cinematic owns only the render pose. Freeze the campaign clock and
+        // leave the player's position, view angles and save data untouched.
+        if (holidayShow != null) {
+            if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE) || Game.switchingScene()
+                    || !holidayShow.advance(Game.elapsed)) endHolidayShow();
+            return;
+        }
         if (presentYogGate()) return;
         if (clawMetrics[0] != Gdx.graphics.getWidth() || clawMetrics[1] != Gdx.graphics.getHeight()
                 || clawMetrics[2] != Gdx.graphics.getSafeInsetLeft()
@@ -5451,7 +5485,8 @@ public final class RustFpsScene extends PixelScene {
                         && state[RustFpsBridge.PLAYER_GROUNDED] > 0.5f) {
                     FpsInteractionTarget target = currentInteractionTarget(state);
                     if (target != null && performFpsInteraction(target)) {
-                        if (target.kind == INTERACTION_DUNGEON_UI || target.kind == INTERACTION_ALCHEMY) return;
+                        if (target.kind == INTERACTION_FIREWORKS || target.kind == INTERACTION_DUNGEON_UI
+                                || target.kind == INTERACTION_ALCHEMY) return;
                         if (target.kind == INTERACTION_TRANSITION) {
                             if (bridge == null || launchFpsAfterGeneratedFloor) {
                                 return;
@@ -5916,6 +5951,10 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean keyDown(int keycode) {
+            if (holidayShow != null) {
+                if (keycode == Input.Keys.BACK || keycode == Input.Keys.ESCAPE) endHolidayShow();
+                return true;
+            }
             if (yogEye >= 0) return true;
             if (bossIntro != null) bossIntro.dismissOnPress();
             return false;
@@ -5923,6 +5962,12 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean touchDown(int screenX, int screenY, int pointer, int button) {
+            if (holidayShow != null) {
+                if (HolidayShow.SKIP.contains(screenX, screenY, Gdx.graphics.getWidth(), Gdx.graphics.getHeight()))
+                    endHolidayShow();
+                if (pointer >= 0 && pointer < MAX_POINTERS) consumePointer(pointer);
+                return true;
+            }
             if (yogEye >= 0) return true;
             if (bossIntro != null) bossIntro.dismissOnPress();
             if (inCabin && runtimeFailure == null) return true;
@@ -6607,6 +6652,7 @@ public final class RustFpsScene extends PixelScene {
                 try {
                     if (stats != null) stats.begin(System.nanoTime());
                     state = drivingSurfaceCar ? surfaceDriveRenderState() : bridge.state();
+                    gpuRenderer.setHolidayShow(holidayShow);
                     gpuRenderer.setSurfaceVehiclePose(drivingSurfaceCar ? vehicleFrame : null);
                     // nativeStep already produced the camera snapshot and animated
                     // model-space AK + attached wolf-paw vertex stream together.
@@ -6647,7 +6693,30 @@ public final class RustFpsScene extends PixelScene {
                             && !dzekInspectionOpen() && !devConsoleOpen && !radioShopOpen && !inventoryOpen;
                 }
 
-                if (bridge.yogGateFrame() != null) {
+                if (holidayShow != null) {
+                    positionInteractionLabel(null);
+                    if (bossIntro != null) bossIntro.visible = false;
+                    float[] shot = holidayShow.frame;
+                    float band = height * .12f * shot[6];
+                    shapes.begin(ShapeRenderer.ShapeType.Filled);
+                    shapes.setColor(0f, 0f, 0f, 1f);
+                    shapes.rect(0f, 0f, width, band);
+                    shapes.rect(0f, height - band, width, band);
+                    shapes.end();
+                    if (shot[6] > .95f) {
+                        positionOverlayLabel(0, townText("skip_show"), HolidayShow.SKIP);
+                        if (shot[9] > 0f) positionOverlayLabel(1,
+                                townText(holidayShow.kind == 1 ? "happy_year" : "merry_christmas"), HolidayShow.TITLE);
+                    }
+                    if (shot[7] > 0f) {
+                        batch.begin();
+                        font.getData().setScale(uiScale * 2.2f);
+                        font.setColor(1f, .81f, .35f, 1f);
+                        drawLabel(batch, font, Integer.toString((int)shot[7]), 0f, height * .76f, width, Align.center);
+                        font.getData().setScale(uiScale);
+                        batch.end();
+                    }
+                } else if (bridge.yogGateFrame() != null) {
                     positionInteractionLabel(null);
                     if (bossIntro != null) bossIntro.visible = false;
                 } else if (inCabin) {
@@ -6716,7 +6785,7 @@ public final class RustFpsScene extends PixelScene {
                     if (devAvailable() && !tacticalWheelOpen) drawDevButton(width, height);
                     showDevProfile = !tacticalWheelOpen && bridge.profileLine() != null;
                 }
-                if (labPhotoAvailable() && !chasmFalling()) drawLabPhotoButton(width, height);
+                if (holidayShow == null && labPhotoAvailable() && !chasmFalling()) drawLabPhotoButton(width, height);
                 if (stats != null) {
                     long hudEnd = System.nanoTime();
                     if (showDevProfile) drawDevProfile(width, height, uiScale);

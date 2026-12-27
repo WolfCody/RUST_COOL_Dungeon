@@ -19,6 +19,7 @@ pub mod throwable;
 pub mod transit;
 pub use chunks::DRAW_BOUNDS_FLOATS;
 mod gallery;
+pub mod holiday;
 mod highlands;
 mod owner_art;
 pub mod red_moon;

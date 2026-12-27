@@ -311,6 +311,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform vec2 u_waterUvScale;",
             "uniform float u_waterOffset;",
             "uniform float u_useTileAtlas;",
+            "uniform float u_celebration;",
             "uniform sampler2D u_surfaceAtlas;",
             "uniform sampler2D u_gallery;",
             SCENE_LIGHT,
@@ -426,6 +427,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  }",
             "  bool town = u_townScale.x > 0.0 && u_viewmodelPass < 0.5;",
             "  bool surface = town && u_useTileAtlas > 0.5;",
+            "  if (u_celebration > 0.0 && abs(v_color.a - 0.74) < 0.002) {",
+            "    vec2 r = v_uv * 2.0 - 1.0;",
+            "    float falloff = max(1.0 - dot(r,r),0.0);",
+            "    if (falloff <= 0.0) discard;",
+            "    fragColor = vec4(v_color.rgb * (0.48 * falloff * falloff * falloff), 0.0);",
+            "    return;",
+            "  }",
             // Opaque materials emitted only by the Rust Red Moon mesh.
             "  if (u_redMoon > 0.5 && abs(v_color.a - 0.66) < 0.002) {",
             "    vec3 d = normalize(v_worldPos - u_cameraPos);",
@@ -496,7 +504,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "    vec3 dusk = mix(vec3(0.39,0.22,0.24), vec3(0.045,0.08,0.17), smoothstep(0.0,0.7,dir.z));",
             "    vec3 star = floor(dir * 136.0);",
             "    float glint = fract(sin(dot(star, vec3(19.61,72.43,8.71))) * 13187.0);",
-            "    if (u_dzekDawn > 0.5) {",
+            "    if (u_celebration > 0.0) {",
+            "      vec3 night = mix(vec3(0.13,0.066,0.15),vec3(0.012,0.024,0.084),smoothstep(0.0,0.8,dir.z));",
+            "      night += vec3(0.55,0.67,0.88)*smoothstep(0.996,1.0,glint);",
+            "      night += u_flashIntensity * vec3(0.12,0.055,0.032);",
+            "      fragColor = vec4(mix(dusk,night,u_celebration),1.0);",
+            "    } else if (u_dzekDawn > 0.5) {",
             "      vec3 sun = normalize(vec3(-0.92,0.25,0.16));",
             "      float facing = max(dot(dir,sun),0.0);",
             "      float horizon = smoothstep(0.0,0.65,dir.z);",
@@ -539,7 +552,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "    vec3 dusk = vec3(0.50, 0.57, 0.75) * (0.85 + 0.45 * diffuse);",
             "    vec3 dawn = vec3(0.70,0.65,0.59) + vec3(0.55,0.31,0.12) * diffuse;",
             "    lit = albedo * (mix(dusk,dawn,u_dzekDawn) + townLight(v_worldPos + normal * 0.12));",
-            "    if (surface && abs(v_color.a - 0.76) < 0.002) lit = albedo * 1.55;",
+            "    if ((surface || u_celebration > 0.0) && abs(v_color.a - 0.76) < 0.002) lit = albedo * 1.55;",
             "  }",
             "  vec3 toFlash = u_flashPos - v_worldPos;",
             "  float flashDistance = length(toFlash);",
@@ -563,7 +576,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
             "  float outputAlpha = (fractureFace || fractureEdge || surface || (u_useTileAtlas > 0.5 && v_color.a > 0.45 && v_color.a < 0.55)) ? 1.0 : v_color.a;",
-            "  fragColor = vec4(colour, outputAlpha);",
+            "  fragColor = vec4(colour, u_celebration > 0.0 && town ? 1.0 : outputAlpha);",
             "}");
 
     private static final String RAT_BILLBOARD_VERTEX = String.join("\n",
@@ -834,6 +847,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Mesh doorPanelMesh;
     private final Map<Long, Mesh> fracturedDoorMeshes = new HashMap<>();
     private float[] lastFractureData;
+    private Mesh holidayMesh;
+    private HolidayShow holiday;
+    void setHolidayShow(HolidayShow show) {
+        if (show == null && holidayMesh != null) {
+            holidayMesh.dispose();
+            holidayMesh = null;
+        }
+        holiday = show;
+    }
     private Mesh fractureDebrisMesh;
     private final Mesh flashlightBeamMesh;
     private Mesh challengeMesh;
@@ -1176,7 +1198,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float[] inspection = bridge.dzekInspectorFrame();
         yogGate = bridge.yogGateFrame();
         java.util.Arrays.fill(cuts, 0f);
-        updateCamera(state, yogGate != null ? yogGate : inspection, targetWidth, targetHeight);
+        updateCamera(state, holiday != null ? holiday.frame : yogGate != null ? yogGate : inspection,
+                targetWidth, targetHeight);
         // Opaque containers use the same fixed world pose from any camera.
         updateDynamicItems(state);
         updateItemSprites(state, itemSpriteIds);
@@ -1236,8 +1259,26 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     else worldShader.setUniformf("u_moonShadow", pose[12], pose[13],
                             pose[RustFpsBridge.MOON_GLOW], 1f);
                 }
+                if (holiday != null) {
+                    flashlightIntensity = 0f;
+                    worldFlash = holiday.frame[10];
+                    worldLight = pulseCenter.set(12.5f, 9.5f, 2.8f);
+                }
                 drawWorldMesh(worldMesh, worldVertexCount, worldCamera, worldLight, worldFlash,
                         flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f, true);
+                if (holiday != null) {
+                    if (holidayMesh == null) holidayMesh = createDynamicWorldMesh(HolidayShow.MAX_VERTICES);
+                    uploadVertices(holidayMesh, holiday.frame, HolidayShow.HEADER, holiday.floats);
+                    gl.glEnable(GL20.GL_BLEND);
+                    gl.glBlendFunc(GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA);
+                    try {
+                        drawWorldMesh(holidayMesh, holiday.floats / STRIDE, worldCamera, worldLight, 0f,
+                                flashlightPosition, flashlightDirection, 0f, .012f);
+                    } finally {
+                        gl.glDisable(GL20.GL_BLEND);
+                        gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+                    }
+                }
                 drawWorldMesh(dungeonTorchMesh, dungeonTorchVertices, worldCamera, flashPosition, flash,
                         flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
                 if (surfaceCarMesh != null) {
@@ -1286,7 +1327,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 if (inCabin) {
                     gl.glClear(GL30.GL_DEPTH_BUFFER_BIT);
                     drawCabin(bridge, targetHeight);
-                } else if (vehicleFrame == null && yogGate == null) {
+                } else if (vehicleFrame == null && yogGate == null && holiday == null) {
                     drawTracer(gl, state);
                     drawImpactSparks(gl, state);
                     drawCasingsAndPelletImpacts(gl, state);
@@ -2212,6 +2253,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         worldShader.setUniformf("u_flashPos",
                 flashPosition.x, flashPosition.y, flashPosition.z);
         worldShader.setUniformf("u_flashColor", 1.0f, 0.34f, 0.12f);
+        worldShader.setUniformf("u_celebration", holiday == null ? 0f : holiday.frame[6]);
         worldShader.setUniformf("u_flashRadius", 3.8f);
         worldShader.setUniformf("u_flashIntensity", flash);
         worldShader.setUniformf("u_flashlightPos",
@@ -2251,7 +2293,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         worldCamera.viewportHeight = height;
         // The project camera convention specifies a vertical 72-degree FOV.
         // Keep it constant across landscape aspect ratios.
-        worldCamera.fieldOfView = 72.0f;
+        worldCamera.fieldOfView = holiday == null ? 72.0f : holiday.frame[11];
         worldCamera.near = 0.05f;
         worldCamera.far = redMoon ? 110.0f : highlandTown ? 390.0f : 48.0f;
         // Apply Rust's bodycam lateral sway along the actual camera-right
@@ -4137,6 +4179,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             batch.dispose();
         }
         enemySpriteBatches.clear();
+        setHolidayShow(null);
         if (sceneFxMesh != null) sceneFxMesh.dispose();
         if (throwModel != null) throwModel.dispose();
         if (enemyMesh != null) {

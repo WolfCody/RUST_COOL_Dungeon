@@ -124,6 +124,14 @@ pub(super) fn append_details(
     walls: &[bool],
     show_upper_inn: bool,
 ) -> Draw {
+    if dungeon_core::surface_town::festive() && tiles[9 * WIDTH + 12] == 25 {
+        for (x, kind) in [(11, 1), (13, 2)] {
+            let cell = 10 * WIDTH + x;
+            if !walls[cell] && tiles[cell] == 29 {
+                super::holiday::launcher(v, x as f32 + 0.5, floors[cell], kind)?;
+            }
+        }
+    }
     for [x, y, z, fire] in town_lights(height) {
         if fire > 0.0 || z > 3.0 {
             continue;
@@ -686,7 +694,7 @@ fn new_year_tree(v: &mut Mesh, x: usize, y: usize, z: f32) -> Draw {
             }
         }
     }
-    Ok(())
+    super::holiday::gifts(v, z)
 }
 
 // The window-facing checkout and aisle-facing packages stay inside their
