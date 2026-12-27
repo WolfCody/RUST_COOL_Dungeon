@@ -120,34 +120,34 @@ public class Assets {
 		public static final String SEWERS_1             = "music/under_the_stone.ogg";
 		public static final String SEWERS_2             = "music/spillway.ogg";
 		public static final String SEWERS_3             = "music/waterline.ogg";
-		public static final String SEWERS_TENSE         = "music/undertow.ogg";
-		public static final String SEWERS_BOSS          = "music/sludge.ogg";
+		public static final String SEWERS_TENSE         = "music/undertow.mka";
+		public static final String SEWERS_BOSS          = "music/sludge.mka";
 
 		public static final String PRISON_1             = "music/third_watch.ogg";
 		public static final String PRISON_2             = "music/numbered.ogg";
 		public static final String PRISON_3             = "music/yard.ogg";
-		public static final String PRISON_TENSE         = "music/wiretap.ogg";
-		public static final String PRISON_BOSS          = "music/sentence.ogg";
+		public static final String PRISON_TENSE         = "music/wiretap.mka";
+		public static final String PRISON_BOSS          = "music/sentence.mka";
 
-		public static final String CAVES_1              = "music/hollow_veins.ogg";
+		public static final String CAVES_1              = "music/hollow_veins.mka";
 		public static final String CAVES_2              = "music/geode.ogg";
-		public static final String CAVES_3              = "music/bore.ogg";
+		public static final String CAVES_3              = "music/bore.mka";
 		public static final String CAVES_TENSE          = "music/fault.ogg";
 		public static final String CAVES_BOSS           = "music/turbine.ogg";
-		public static final String CAVES_BOSS_FINALE    = "music/last_shift.ogg";
+		public static final String CAVES_BOSS_FINALE    = "music/last_shift.mka";
 
 		public static final String WOLF_HAVEN_NORDIC     = "music/wolf_haven_viking_intro.mp3";
 		public static final String CITY_1               = "music/ashen_foundry.ogg";
 		public static final String CITY_2               = "music/balcony.ogg";
 		public static final String CITY_3               = "music/procession.ogg";
-		public static final String CITY_TENSE           = "music/bell.ogg";
+		public static final String CITY_TENSE           = "music/bell.mka";
 		public static final String CITY_BOSS            = "music/crown.ogg";
 		public static final String CITY_BOSS_FINALE     = "music/blood_meridian.ogg";
 
 		public static final String HALLS_1              = "music/no_sun_below.ogg";
 		public static final String HALLS_2              = "music/exile.ogg";
 		public static final String HALLS_3              = "music/static.ogg";
-		public static final String HALLS_TENSE          = "music/eclipse.ogg";
+		public static final String HALLS_TENSE          = "music/eclipse.mka";
 		public static final String HALLS_BOSS           = "music/blind_orbit.ogg";
 		public static final String HALLS_BOSS_FINALE    = "music/threshold.ogg";
 	}

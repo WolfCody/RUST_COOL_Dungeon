@@ -92,6 +92,9 @@ android {
     sourceSets.main.assets.srcDirs = [new File(project(':core').projectDir, "/src/main/assets")]
 
     androidResources {
+        // MediaPlayer opens the score by AssetFileDescriptor, not an inflated stream.
+        // Matroska Opus is supported by Android 5; Ogg Opus is not.
+        noCompress += ['mka']
         // Archived source takes and paintings stay outside the Android package.
         ignoreAssetsPatterns.addAll(["splice.ogg", "ak102_item.png", "wolf_operator_portrait.png"])
         ignoreAssetsPatterns.addAll(['night_wolf.jpg', 'field_unit.jpg'])
